@@ -452,8 +452,10 @@ sudo chmod 600 /etc/lkp-stream.env
 sudo cp deploy/systemd/lkp.service /etc/systemd/system/lkp.service
 sudo cp deploy/systemd/lkp-internet.service /etc/systemd/system/lkp-internet.service
 sudo cp deploy/systemd/lkp-funnel.service /etc/systemd/system/lkp-funnel.service
+sudo install -D -m 644 deploy/systemd/lkp.service.d/media-mount.conf /etc/systemd/system/lkp.service.d/media-mount.conf
+sudo cp deploy/systemd/lkp.target /etc/systemd/system/lkp.target
 sudo systemctl daemon-reload
-sudo systemctl enable --now lkp-internet.service lkp.service lkp-funnel.service
+sudo systemctl enable --now lkp-internet.service lkp.service lkp-funnel.service lkp.target
 
 journalctl -u lkp.service -u lkp-internet.service -u lkp-funnel.service -f
 ```
@@ -462,7 +464,10 @@ The player binds only to `127.0.0.1`; Tailscale Funnel is the public TLS
 boundary. HTTP Basic authentication is enforced before the HTML, schedule API,
 HLS playlist, and every media segment. Review `/etc/lkp.env`, especially the RF
 acknowledgement and 21 dB gain, before enabling a mode containing DVB-T. Services
-restart after failure and terminate supervised children cleanly on stop. See
+restart after failure and terminate supervised children cleanly on stop.
+Enabled units start on boot, so playout resumes after a power cut; the
+`media-mount.conf` drop-in orders playout after the media drive's mount and its
+NTFS repair (see [ACQUISITION.md](ACQUISITION.md)). See
 [`INTERNET_STREAMING.md`](INTERNET_STREAMING.md) for installation and checks.
 
 ## Verification

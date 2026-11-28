@@ -105,6 +105,23 @@ conflicting mounts/configuration and never force-mounts, repairs or formats a
 disk. It does not control the broadcaster or start a content job. The existing
 timer resumes acquisition after the mount is restored.
 
+A power cut leaves the NTFS volume marked dirty, and the kernel `ntfs3` driver
+then refuses to mount it ("volume is dirty and force flag is not set"). The
+`lkp-media-repair@UUID.service` unit runs before every start of the
+`/mnt/lkp-media` mount: when `ntfsinfo` reports the volume dirty it runs
+`ntfsfix -d`, which repairs basic NTFS inconsistencies, resets the journal and
+clears the flag. It never formats, never touches a mounted volume and always
+lets the mount report any remaining error (a Windows hibernation file, for
+example). Install it once, which also mounts the drive now:
+
+```bash
+sudo sh /home/lundenburg/lundenburg/scripts/install-media-repair.sh
+journalctl -b -u 'lkp-media-repair@*' --no-pager
+```
+
+`ntfsfix` is not a full `chkdsk`; after repeated outages, check the drive on
+Windows when convenient.
+
 The first acquisition job can take considerably longer than a minute. Run it on
 the Pi yourself when ready; systemd applies the production resource limits:
 

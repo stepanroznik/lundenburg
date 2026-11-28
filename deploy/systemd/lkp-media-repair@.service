@@ -1,0 +1,17 @@
+# Instance name: the NTFS volume UUID of the LKP media drive.
+# Enabled by scripts/install-media-repair.sh.
+[Unit]
+Description=Clear the LKP media drive's NTFS dirty flag after power loss (%I)
+DefaultDependencies=no
+BindsTo=dev-disk-by\x2duuid-%i.device
+After=dev-disk-by\x2duuid-%i.device
+Before=mnt-lkp\x2dmedia.mount shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/local/lib/lkp/media-repair.sh /dev/disk/by-uuid/%i
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=mnt-lkp\x2dmedia.mount
