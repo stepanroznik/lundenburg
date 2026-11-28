@@ -78,7 +78,8 @@ export function createCastHandler(options: {
     }
     // Relative master/media playlist URIs retain the capability path. Keep
     // signed media uncached so expiry and server-restart revocation stay intact.
-    void serveHlsFile(request, response, path.join(options.hlsDirectory, match[2]!), match[2]!.endsWith('.m3u8'), 'no-store');
+    serveHlsFile(request, response, path.join(options.hlsDirectory, match[2]!), match[2]!.endsWith('.m3u8'), 'no-store')
+      .catch(() => response.destroy());
     return true;
   };
 }

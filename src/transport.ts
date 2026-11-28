@@ -11,7 +11,8 @@ export class TransportPacer extends Transform {
   private readonly startsAtMonotonicMs: number;
 
   constructor(private readonly bitrate: number, startsAtMs: number,
-    private readonly continuity = new Map<number, number>(), private readonly timestampOffsetMs = 0) {
+    private readonly continuity = new Map<number, number>(), private readonly timestampOffsetMs = 0,
+    private readonly onEmit?: () => void) {
     super({ highWaterMark: 188 * 64 });
     if (!Number.isFinite(bitrate) || bitrate <= 0) throw new Error('Invalid transport bitrate');
     // NTP or host clock corrections must never interrupt constant-rate output.
@@ -41,6 +42,7 @@ export class TransportPacer extends Transform {
         this.bytes += packets.length;
         offset += packets.length;
         this.push(packets);
+        this.onEmit?.();
         next();
       };
       const delayMs = this.startsAtMonotonicMs + this.bytes * 8000 / this.bitrate - performance.now();

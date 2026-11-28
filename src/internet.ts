@@ -9,6 +9,7 @@ import { loadConfig } from './config.js';
 import { createPlaybackHealthHandler } from './internet-health.js';
 import { serveHlsFile } from './internet-hls.js';
 import { createCastHandler } from './internet-cast.js';
+import { guardRequestHandler } from './internet-guard.js';
 import { castPlayerJs } from './internet-cast-player.js';
 import { player, playerJs } from './internet-player.js';
 
@@ -56,7 +57,7 @@ const hlsPattern = /^\/(hls)\/((?:master|stream)\.m3u8|segment-\d+\.ts)$/;
 
 const handleHealth = createPlaybackHealthHandler({ authorized, security });
 const handleCast = createCastHandler({ hlsDirectory: config.internet.hlsDirectory, authorized, security });
-const server = http.createServer((request, response) => {
+const server = http.createServer(guardRequestHandler((request, response) => {
   let url: URL;
   try { url = new URL(request.url ?? '/', 'http://localhost'); }
   catch { return send(response, 400, 'text/plain; charset=utf-8', 'Invalid URL'); }
@@ -91,16 +92,17 @@ const server = http.createServer((request, response) => {
   if (match) {
     const file = path.join(config.internet.hlsDirectory, match[2]!);
     security(response);
-    void serveHlsFile(request, response, file, match[2]!.endsWith('.m3u8'));
-    return;
+    return serveHlsFile(request, response, file, match[2]!.endsWith('.m3u8'));
   }
   return send(response, 404, 'text/plain; charset=utf-8', 'Not found');
-});
+}));
 // HLS requests arrive roughly every four seconds. Keep idle connections long
 // enough for playlist and segment reuse instead of racing a five-second close.
 server.keepAliveTimeout = 30000;
 server.headersTimeout = 60000;
-server.on('clientError', (_error, socket) => socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'));
+server.on('clientError', (_error, socket) => {
+  if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); else socket.destroy();
+});
 server.listen(config.internet.port, config.internet.bind, () => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), level: 'info', message: 'Authenticated LKP player listening', bind: config.internet.bind, port: config.internet.port })}\n`));
 const stop = () => server.close(() => { database.close(); process.exit(0); });
 process.once('SIGTERM', stop); process.once('SIGINT', stop);

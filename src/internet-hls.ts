@@ -13,6 +13,8 @@ export async function serveHlsFile(
   response.setHeader('Cache-Control', playlist ? 'no-store' : segmentCache);
   const fail = (status: number, message: string) => {
     if (response.destroyed) return;
+    // A failure after streaming began cannot change the status; end the socket.
+    if (response.headersSent) { response.destroy(); return; }
     response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(request.method === 'HEAD' ? undefined : message);
   };

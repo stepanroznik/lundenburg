@@ -14,6 +14,12 @@ ExecStartPre=/usr/bin/npm run doctor
 ExecStart=/usr/bin/node --import tsx src/cli.ts broadcast start --i-understand-rf
 Restart=on-failure
 RestartSec=3
+# Playout arms a 90 s watchdog (LKP_WATCHDOG_SECONDS; 0 disables) once transport
+# first flows, and feeds it only while output keeps flowing. No WatchdogSec here,
+# so startup work cannot trip it. systemd-notify runs as a child process, which
+# requires NotifyAccess=all. SIGTERM lets the transmitter stop RF cleanly.
+NotifyAccess=all
+WatchdogSignal=SIGTERM
 TimeoutStopSec=20
 KillMode=control-group
 NoNewPrivileges=true

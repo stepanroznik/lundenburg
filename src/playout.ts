@@ -18,6 +18,7 @@ import { stationAssets } from './channel-schedule.js';
 import { locatePlayoutPosition } from './editorial.js';
 import { TransportPacer } from './transport.js';
 import { writePlayoutStatus, type PlayoutStatus } from './playout-status.js';
+import { EncoderStallError, OutputHeartbeat, OutputStallError, startSystemdWatchdog } from './playout-watchdog.js';
 import { recoveryIntermission } from './continuity.js';
 import { readRotationLibrary, type RotationClip } from './intermissions/rotation.js';
 import { comingUpFilter, comingUpForPiece, type ComingUpOverlay } from './coming-up.js';
@@ -32,7 +33,13 @@ export interface BroadcastOptions {
   maxSeconds?: number;
   pastOffsetMs?: number;
   mode?: OutputMode;
+  /** No transport for this long ends the current piece (encoder) or the service (outputs). */
+  outputStallMs?: number;
 }
+
+// Long enough for a cold FFmpeg seek on the USB media drive; prepared pieces
+// start immediately. The systemd watchdog is a slower backstop.
+const defaultOutputStallMs = 20_000;
 
 function log(level: string, message: string, fields: Record<string, unknown> = {}): void {
   process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), level, message, ...fields })}\n`);
@@ -193,10 +200,12 @@ class EncoderQueue {
   private active: PreparedEncoder | undefined;
   stopped = false;
   readonly continuity = new Map<number, number>();
+  readonly heartbeat = new OutputHeartbeat();
   private nachtLogo: PreparedLogo | undefined;
 
   constructor(private readonly config: AppConfig, private readonly logo: PreparedLogo,
-    private readonly verbose: boolean, private readonly clips: RotationClip[], private readonly db: LkpDatabase) {
+    private readonly verbose: boolean, private readonly clips: RotationClip[], private readonly db: LkpDatabase,
+    readonly outputStallMs = defaultOutputStallMs) {
     this.nachtLogo = config.station?.enabled ? prepareLogo(profileConfig(config, 'ln')) : undefined;
   }
 
@@ -328,8 +337,10 @@ async function transcodeEntry(
   const actualClockMs = target.entry.startsAtMs + target.outputOffsetMs;
   const sourceClockMs = source.target.entry.startsAtMs + source.target.outputOffsetMs;
   const timestampOffsetMs = (actualClockMs % 86_400_000) - (sourceClockMs % 86_400_000);
+  let lastEmitMs = Date.now();
   const pacer = new TransportPacer(config.video.muxRate,
-    actualClockMs + pastOffsetMs, queue.continuity, timestampOffsetMs);
+    actualClockMs + pastOffsetMs, queue.continuity, timestampOffsetMs,
+    () => { lastEmitMs = Date.now(); queue.heartbeat.beat(); });
   const drained = finished(pacer, { cleanup: true });
   void drained.catch(() => {});
   for (const sink of sinks) pacer.pipe(sink, { end: false });
@@ -340,10 +351,26 @@ async function transcodeEntry(
   const timer = Number.isFinite(deadline) ? setInterval(() => {
     if (Date.now() >= deadline) { clearInterval(timer); queue.release(source); pacer.destroy(); }
   }, 10) : undefined;
+  // Liveness: a hung encoder (e.g. a stalled USB read) would otherwise leave the
+  // channel silent until the scheduled boundary. Data held in the pacer means
+  // the outputs stopped consuming instead; restarting the encoder cannot fix that.
+  let stall: Error | undefined;
+  const stallTimer = setInterval(() => {
+    const silentMs = Date.now() - lastEmitMs;
+    if (queue.stopped || silentMs < queue.outputStallMs || Date.now() >= deadline) return;
+    clearInterval(stallTimer);
+    const seconds = Math.round(silentMs / 1000);
+    stall = pacer.readableLength > 0
+      ? new OutputStallError(`Broadcast outputs accepted no transport for ${seconds} s`)
+      : new EncoderStallError(`Programme encoder produced no transport for ${seconds} s`);
+    log('error', 'Playout stalled', { scheduleEntryId: target.entry.id, kind: stall.name, silentMs });
+    queue.release(source); pacer.destroy(stall);
+  }, 1000);
   try {
     const code = await source.done;
     try { await drained; }
-    catch (error) { if (!queue.stopped && Date.now() < deadline) throw error; }
+    catch (error) { if (!stall && !queue.stopped && Date.now() < deadline) throw error; }
+    if (stall) throw stall;
     const earlyByMs = deadline - Date.now();
     if (!queue.stopped && code !== 0 && earlyByMs > 1000) {
       throw new Error(`FFmpeg exited ${Math.round(earlyByMs)} ms before boundary (code ${code}): ${source.stderr.trim()}`);
@@ -352,7 +379,7 @@ async function transcodeEntry(
     // timing reference for later recovery, never a reason to reopen this item.
     return { code, endedAtMs: Date.now() };
   } finally {
-    clearInterval(timer);
+    clearInterval(timer); clearInterval(stallTimer);
     source.transport.unpipe(pacer);
     for (const sink of sinks) pacer.unpipe(sink);
     pacer.destroy(); queue.release(source); onChild(undefined);
@@ -508,6 +535,31 @@ function startInternetPipeline(config: AppConfig): { sink: Writable; relay: Chil
   return { sink: relay.stdin, relay };
 }
 
+// The relay can stay alive yet stop publishing (e.g. a full disk). While paced
+// transport has been flowing long enough for several segments, an unchanged
+// playlist means viewers are frozen; fail so systemd restarts the pipeline.
+export function hlsPlaylistStale(config: AppConfig, heartbeat: OutputHeartbeat, now = Date.now()): string | undefined {
+  const limitMs = Math.max(45_000, config.internet.segmentSeconds * 8000);
+  if (heartbeat.flowingForMs(now) < limitMs) return undefined;
+  let modifiedMs = 0;
+  try { modifiedMs = fs.statSync(path.join(config.internet.hlsDirectory, 'stream.m3u8')).mtimeMs; }
+  catch { /* never written */ }
+  const ageMs = now - modifiedMs;
+  return ageMs > limitMs ? `Internet HLS relay has not updated its playlist for ${Math.round(Math.min(ageMs, now - heartbeat.flowingSinceMs) / 1000)} s` : undefined;
+}
+
+function watchHlsPlaylist(config: AppConfig, heartbeat: OutputHeartbeat, fail: (error: Error) => void): () => void {
+  const timer = setInterval(() => {
+    const stale = hlsPlaylistStale(config, heartbeat);
+    if (!stale) return;
+    clearInterval(timer);
+    log('error', 'Internet HLS output stalled', { reason: stale });
+    fail(new OutputStallError(stale));
+  }, 5000);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: BroadcastOptions): Promise<void> {
   if (config.station?.enabled && (config.station.activateAtMs ?? 0) > Date.now()) config.station = { ...config.station, enabled: false };
   const pastOffsetMs = options.pastOffsetMs ?? 0;
@@ -529,16 +581,21 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   let internetRelay: ChildProcess | undefined;
   let currentFfmpeg: ChildProcess | undefined;
   const serviceDeadline = options.maxSeconds ? Date.now() + options.maxSeconds * 1000 : Number.POSITIVE_INFINITY;
-  const encoderQueue = new EncoderQueue(config, logo, options.verbose, readRotationLibrary(config), db);
+  const stallMs = options.outputStallMs ?? defaultOutputStallMs;
+  const encoderQueue = new EncoderQueue(config, logo, options.verbose, readRotationLibrary(config), db, stallMs);
+  const heartbeat = encoderQueue.heartbeat;
   let stopping = false;
   let outputFailure: Error | undefined;
   const sinks: Writable[] = [];
+  const failOutput = (error: Error): void => {
+    if (stopping || outputFailure) return;
+    outputFailure = error;
+    encoderQueue.stop(); stopChild(currentFfmpeg);
+  };
   const watch = (child: ChildProcess, name: string) => child.once('close', (code, signal) => {
-    if (!stopping) {
-      outputFailure = new Error(`${name} stopped unexpectedly (code ${code ?? 'none'}, signal ${signal ?? 'none'})`);
-      encoderQueue.stop(); stopChild(currentFfmpeg);
-    }
+    failOutput(new Error(`${name} stopped unexpectedly (code ${code ?? 'none'}, signal ${signal ?? 'none'})`));
   });
+  const monitors: Array<() => void> = [];
   if (options.dryRun) {
     const output = path.resolve(options.output ?? path.join(config.storage.runtimeDirectory, 'preview.ts'));
     fs.mkdirSync(path.dirname(output), { recursive: true });
@@ -556,9 +613,15 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       const pipeline = startInternetPipeline(config);
       internetRelay = pipeline.relay; sinks.push(pipeline.sink);
       watch(internetRelay, 'Internet HLS relay');
+      monitors.push(watchHlsPlaylist(config, heartbeat, failOutput));
       log('info', 'Internet HLS output started', { directory: config.internet.hlsDirectory, videoCodec: 'copy', audioCodec: 'aac' });
     }
     if (!sinks.length) throw new Error(`No output sink for mode ${mode}`);
+    const watchdogSeconds = Number(process.env.LKP_WATCHDOG_SECONDS ?? 90);
+    monitors.push(startSystemdWatchdog(heartbeat, {
+      timeoutMs: Number.isFinite(watchdogSeconds) ? watchdogSeconds * 1000 : 90_000,
+      stallMs: stallMs + 10_000, log,
+    }));
   }
 
   const stop = (): void => { stopping = true; encoderQueue.stop(); stopChild(currentFfmpeg); stopChild(tsp); stopChild(transmitter); stopChild(internetRelay); };
@@ -600,7 +663,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       if (entry && committedProfileEntryId && config.station?.enabled && completedProfileEntries.has(committedProfileEntryId)) {
         const window = profileWindow(scheduleNowMs, config.station), end = Math.min(entry.endsAtMs, window.endsAtMs);
         if (end - scheduleNowMs <= 80) {
-          await waitUntil(end + pastOffsetMs, () => stopping);
+          await heartbeat.idle(waitUntil(end + pastOffsetMs, () => stopping));
           continue;
         }
         const asset = stationAssets(config).get(window.profile === 'ln' ? 'continuity' : 'day-continuity')!;
@@ -634,7 +697,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       if(entry?.presentation?.kind==='gap'){const {playoutPlan:_plan,...plain}=entry;entry=plain;}
       if(entry?.presentation?.kind==='gap' && entry.durationMs>5000)entry=recover(entry,scheduleNowMs,entry.endsAtMs);
       if (!entry) throw new Error(`Schedule does not cover ${new Date(scheduleNowMs).toISOString()}`);
-      if (first && entry.startsAtMs > scheduleNowMs) await waitUntil(entry.startsAtMs + pastOffsetMs, () => stopping);
+      if (first && entry.startsAtMs > scheduleNowMs) await heartbeat.idle(waitUntil(entry.startsAtMs + pastOffsetMs, () => stopping));
       if (stopping || Date.now() >= serviceDeadline) break;
       const actualStartMs = Date.now();
       const actualScheduleStartMs = scheduleTimeForBroadcast(actualStartMs, pastOffsetMs);
@@ -682,6 +745,8 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
         if (config.station?.enabled && committedProfileEntryId) completedProfileEntries.add(committedProfileEntryId);
         log('error', 'Programme playout failed; wall-clock schedule remains authoritative', { scheduleEntryId: entry.id, error: String(error) });
         if (stopping) break;
+        // Blocked outputs need their processes restarted; exit for systemd.
+        if (error instanceof OutputStallError) failOutput(error);
         if (outputFailure) throw outputFailure;
         phase.leadMs = entry.endsAtMs + pastOffsetMs - Date.now();
         if (config.station?.enabled) {
@@ -705,7 +770,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
             await transcodePlayout(recovery, mediaById.get(recovery.mediaId), 0, false, config, sinks, Math.min(serviceDeadline,recovery.endsAtMs+pastOffsetMs), pastOffsetMs,
               child => { currentFfmpeg = child; }, encoderQueue, () => undefined, phase);
           } else if (fallbackDeadline > Date.now()) {
-            await waitUntil(fallbackDeadline, () => stopping);
+            await heartbeat.idle(waitUntil(fallbackDeadline, () => stopping));
           }
         }
       }
@@ -721,6 +786,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
     }
   } finally {
     stopping = true;
+    for (const stopMonitor of monitors) stopMonitor();
     clearInterval(statusTimer);
     phase.current = undefined;
     publishStatus('stopped');
