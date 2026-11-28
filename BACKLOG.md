@@ -71,3 +71,37 @@ Added 2026-11-28. Every video acquired from YouTube should be checked against
 Done when: new YouTube downloads arrive without sponsor and self-promotion
 segments, the existing library has been processed, and the schedule has been
 re-planned with the trimmed lengths.
+
+## 5. Add Claude Haiku as a second LN curation provider
+
+Added 2026-11-29. LN curation (the automatic suitability check for Lundenburg
+Nacht candidates, `src/acquisition/nacht-classification.ts`) currently uses
+only the ChatGPT sign-in. Add Claude Haiku (`claude-haiku-5-5`) as a second
+provider: each request picks OpenAI or Claude at random and, if the chosen one
+is out of usage, falls back to the other.
+
+Checked 2026-11-29; it fits the existing design:
+
+- The classifier already goes through one provider interface
+  (`NachtClassifierProvider.decide`, built in `configuredNachtProvider`), so a
+  Claude provider and a random-with-fallback wrapper slot in there without
+  touching the acquisition logic.
+- "Out of usage" is already a distinct error: `AiError` kind `allowance`
+  (`src/ai/errors.ts`). Fall back on `allowance`, `rate-limit` and `service`;
+  don't fall back on `configuration` or `output`.
+- Use the official `@anthropic-ai/sdk` with structured output
+  (`output_config.format`) against the existing `nachtSchema`, and keep the Ajv
+  validation (`validateNachtClassification`) as the final check for both
+  providers.
+- Claude needs an Anthropic API key (`ANTHROPIC_API_KEY` in
+  `runtime/weather/credentials.env`; a Claude.ai subscription can't be used
+  here). It is pay-per-use, but Haiku is cheap: the 120 requests/day cap costs
+  a few cents a day at most.
+- Record which provider decided in the cached classification and the
+  acquisition history, and keep the shared daily request cap.
+- `npm run acquisition` should show whether each provider is available.
+
+Done when: LN candidates are classified by either provider at random, an
+exhausted provider falls back to the other automatically, both paths are
+covered by tests with mocked providers, and it runs on the Pi with the key in
+place.
