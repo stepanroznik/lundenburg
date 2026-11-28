@@ -66,7 +66,7 @@ broadcast:
   # dvb = HackRF only; internet = authenticated HLS only; both = shared encode to both.
   mode: both
   frequencyHz: 634000000
-  gainDb: 16
+  gainDb: 14
   amplitude: 0.8
   fifo: ./runtime/lkp.ts
   transmitter: ./scripts/transmit.py
