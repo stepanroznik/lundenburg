@@ -6,6 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { parse, stringify } from 'yaml';
 import { liveLeaseOwner } from '../dist/src/acquisition/io.js';
+import { archiveOldBackups, requireBackupSpace, LOCAL_DIR } from './acquisition-backup-storage.mjs';
 
 const [prepared, release] = process.argv.slice(2, 4).map(p => path.resolve(p));
 const afterCurrentBatch = process.argv.includes('--after-current-batch');
@@ -41,6 +42,21 @@ const config = parse(fs.readFileSync(path.join(release, 'config/lkp.yaml'), 'utf
 if (config.storage.database !== '/home/lundenburg/lundenburg/data/lkp.sqlite')
   throw new Error('Unexpected acquisition catalogue path');
 const db = new Database(config.storage.database, { fileMustExist: true });
+async function createDeploymentBackup() {
+  fs.mkdirSync(LOCAL_DIR, { recursive: true, mode: 0o700 });
+  archiveOldBackups();
+  const backup = path.join(LOCAL_DIR, `${path.basename(release)}.sqlite`);
+  if (fs.existsSync(backup)) throw new Error('Acquisition deployment backup already exists');
+  const size = fs.statSync(config.storage.database).size;
+  const wal = `${config.storage.database}-wal`;
+  const walSize = fs.existsSync(wal) ? fs.statSync(wal).size : 0;
+  requireBackupSpace(LOCAL_DIR, size + walSize + 64 * 1024 ** 2);
+  try { await db.backup(backup); }
+  catch (error) { fs.rmSync(backup, { force: true }); throw error; }
+  fs.chmodSync(backup, 0o600);
+  archiveOldBackups();
+  return backup;
+}
 const owner = `release-activation:${process.pid}`;
 let leased = false, switched = false;
 try {
@@ -49,12 +65,7 @@ try {
   // The next worker performs migrations after acquiring the normal lease.
   const activeLease = db.prepare('SELECT owner,expires FROM acquisition_lock WHERE id=1').get();
   if (afterCurrentBatch && (activeLease?.expires > Date.now()||liveLeaseOwner(activeLease))) {
-    const backups = '/home/lundenburg/lundenburg/runtime/acquisition/backups';
-    fs.mkdirSync(backups, { recursive: true, mode: 0o700 });
-    const backup = path.join(backups, `${path.basename(release)}.sqlite`);
-    if (fs.existsSync(backup)) throw new Error('Acquisition deployment backup already exists');
-    await db.backup(backup);
-    fs.chmodSync(backup, 0o600);
+    const backup = await createDeploymentBackup();
     if (fs.realpathSync(current) !== previous) throw new Error('Active release changed');
     switchTo(release);
     switched = true;
@@ -71,12 +82,7 @@ try {
     db.prepare('INSERT INTO acquisition_lock VALUES(1,?,?)').run(owner, Date.now() + 300000);
   }).immediate();
   leased = true;
-  const backups = '/home/lundenburg/lundenburg/runtime/acquisition/backups';
-  fs.mkdirSync(backups, { recursive: true, mode: 0o700 });
-  const backup = path.join(backups, `${path.basename(release)}.sqlite`);
-  if (fs.existsSync(backup)) throw new Error('Acquisition deployment backup already exists');
-  await db.backup(backup);
-  fs.chmodSync(backup, 0o600);
+  const backup = await createDeploymentBackup();
   switchTo(release);
   switched = true;
   db.transaction(() => {
