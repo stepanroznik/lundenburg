@@ -464,7 +464,7 @@ tsp -I file runtime/preview.ts -P analyze -O drop
 tsp -I file runtime/preview.ts -P eit --summary --epg-dump -O drop
 ```
 
-Automated coverage includes determinism, persistence, extension, episode order, no gaps/overlaps, exact programme boundaries, cold-start seek inputs, Prague DST transitions, EPG values, filename parsing, logo animation endpoints, encoder stall recovery, the systemd watchdog, web-player error handling, and the DVB-T elastic buffer under simulated clock drift. The GNU Radio transmitter itself cannot run without GNU Radio and a HackRF.
+Automated coverage includes determinism, persistence, extension, episode order, no gaps/overlaps, exact programme boundaries, cold-start seek inputs, Prague DST transitions, EPG values, filename parsing, logo animation endpoints, encoder stall recovery, the systemd watchdog, web-player error handling, and the DVB-T elastic buffer under simulated clock drift. Where GNU Radio is installed (the Pi), `test/test_elastic_ts_gnuradio.py` also runs the elastic block and the full modulator chain in real flowgraphs with a null sink instead of the HackRF. RF output itself still needs a HackRF.
 
 Real-TV verification remains mandatory before unattended RF operation: tune persistence, H.264 decode/load, logo animation, p/f and future EPG, descriptions, prepared bitmap subtitles, restart seeking, and programme transitions all need observation on the target set.
 

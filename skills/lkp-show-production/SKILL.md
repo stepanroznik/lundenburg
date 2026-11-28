@@ -196,7 +196,11 @@ playout and systemd sections before touching delivery. The essentials:
   and feeds a 90 s systemd watchdog (needs `NotifyAccess=all` in the installed
   unit). The transmitter's elastic buffer absorbs Pi/HackRF clock drift and logs
   `DVB-T elastic buffer` every minute. `scripts/transmit.py` imports
-  `scripts/elastic_ts.py`; deploy them together.
+  `scripts/elastic_ts.py`; deploy them together. Python GNU Radio blocks must
+  stay referenced from the top block (`self.source`), or they are
+  garbage-collected and the flowgraph crashes; run
+  `test/test_elastic_ts_gnuradio.py` on the Pi (null sink, no HackRF) before
+  deploying transmitter changes.
 - Diagnosing lag: follow the troubleshooting steps in INTERNET_STREAMING.md
   (playout status, segment freshness, `HLS delivery health` and
   `Playback health` journal lines, CPU contention, storage, network) before
