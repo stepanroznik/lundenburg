@@ -22,6 +22,7 @@ The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s.
 | [AI.md](AI.md) | ChatGPT-plan AI integration |
 | [`skills/lkp-show-production`](skills/lkp-show-production/SKILL.md) | Maintained production workflow for agents and operators |
 | [`docs/`](docs/) | Dated audits and reviews (historical records, not instructions) |
+| [BACKLOG.md](BACKLOG.md) | Requested features not yet scheduled |
 
 ## What is implemented
 
