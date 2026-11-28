@@ -4,7 +4,24 @@ LKP uses its SQLite schedule as the reference television timeline. A cold start 
 
 The application is TypeScript. FFmpeg/ffprobe handle media. The same encoded H.264/MP2 transport stream can feed TSDuck/GNU Radio for DVB-T, a lightweight HLS relay for Internet viewing, or both. RF is never used by tests and requires an explicit acknowledgement. The configured and transmitter-level default gain is **16 dB**.
 
-The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 0–1, leaving cores 2–3 available to GNU Radio and the HackRF path. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
+The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 0–1, leaving cores 2–3 available to GNU Radio and the HackRF path. Weather rendering and content acquisition also run on cores 0–1, at idle CPU and I/O priority. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
+
+## Documentation
+
+| Document | Covers |
+| --- | --- |
+| This README | Installation, media library, catalogue and schedule, export, playout, systemd, verification |
+| [INTERNET_STREAMING.md](INTERNET_STREAMING.md) | Authenticated HLS player, Tailscale Funnel, Chromecast, password rotation, lag troubleshooting |
+| [WIFI_RECOVERY.md](WIFI_RECOVERY.md) | Pi Wi-Fi watchdog |
+| [CHILDREN-SCHEDULING.md](CHILDREN-SCHEDULING.md) | Age-aware daytime programming |
+| [NACHT.md](NACHT.md), [NACHT-DESIGN.md](NACHT-DESIGN.md) | Lundenburg Nacht evening profile and its visual language |
+| [INTERMISSIONS.md](INTERMISSIONS.md) | Intermission films, seasonal continuity and the December 1–25 Christmas collection with Jeschischek |
+| [ADVERTISING.md](ADVERTISING.md) | Ad inventory, seasonal tags, downloading, bumpers |
+| [WEATHER.md](WEATHER.md) | Weather programme, voices, scheduling, isolated Pi service |
+| [ACQUISITION.md](ACQUISITION.md) | Automated content acquisition worker |
+| [AI.md](AI.md) | ChatGPT-plan AI integration |
+| [`skills/lkp-show-production`](skills/lkp-show-production/SKILL.md) | Maintained production workflow for agents and operators |
+| [`docs/`](docs/) | Dated audits and reviews (historical records, not instructions) |
 
 ## What is implemented
 
@@ -18,15 +35,14 @@ The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s.
 - rolling TSDuck EIT input containing full event times and descriptions;
 - sidecar and embedded subtitle discovery (`cs`, `de`, `en`), with pass-through of genuine DVB bitmap inputs;
 - XLSX worksheets for Schedule, Playback Log, and Comparison;
-- dry-run MPEG-TS output, diagnostics, systemd unit, and automated tests.
+- dry-run MPEG-TS output, diagnostics, systemd units, and automated tests;
 - configurable `dvb`, `internet`, and `both` output modes from one playout source;
-- an authenticated HLS player exposed through Tailscale Funnel HTTPS.
+- an authenticated HLS player exposed through Tailscale Funnel HTTPS;
+- playout stall detection with a systemd watchdog, and an elastic DVB-T buffer
+  that absorbs clock drift between the Pi and the HackRF;
 - configurable Lundenburg Nacht and daytime profiles sharing the catalogue,
   schedule, EPG, and continuous broadcast pipeline. See [NACHT.md](NACHT.md) and its
   [design language](NACHT-DESIGN.md).
-
-For NetworkManager disconnect recovery, installation and read-only checks, see
-[WIFI_RECOVERY.md](WIFI_RECOVERY.md).
 
 ## Installation on the Pi
 
@@ -241,104 +257,10 @@ manual incoming files without prompts. It uses low-priority resource limits and
 regenerates only safe future scheduling without restarting playout. See
 [ACQUISITION.md](ACQUISITION.md) for policy, deployment, commands and limitations.
 
-## Advertising inventory
+## Advertising
 
-Advertising commands use the `ads:*` prefix, matching the other `area:action`
-npm scripts. List the inventory or add one German TV spot with:
-
-```bash
-npm run ads:list
-npm run ads:add -- 'https://www.youtube.com/watch?v=VIDEO_ID'
-# Optional metadata:
-npm run ads:add -- 'https://www.youtube.com/watch?v=VIDEO_ID' --advertiser 'Brand' --language de
-# Annual Christmas window, December 1–25 inclusive in Europe/Prague:
-npm run ads:add -- 'https://www.youtube.com/watch?v=VIDEO_ID' --tag christmas
-# Annual summer window, June 1–August 31 inclusive in Europe/Prague:
-npm run ads:add -- 'https://www.youtube.com/watch?v=VIDEO_ID' --tag summer
-```
-
-The list includes enabled and disabled spots with IDs, durations, languages and
-titles. `npm run add-ad -- URL` remains available as a compatibility alias.
-Use `npm run` to see all shortcuts and `npm run ads:add -- --help` for add options.
-
-The `christmas` tag restricts the whole spot to December 1–25 each year; the
-`summer` tag restricts it to June 1–August 31. Both embedded ad breaks and
-children's programme fillers enforce these windows, including spots that would
-cross the seasonal boundary. Plans retain the tag, and playout checks the real
-Prague date again before playing a seasonal spot.
-
-`yt-dlp` downloads the source and the ingest service atomically creates a
-1920x1080 H.264/yuv420p 25 fps, AAC 48 kHz playout copy under the generated media
-root. To ingest the six approved initial spots, use `npm run ads:bootstrap`.
-The CLI automatically uses `runtime/tools/yt-dlp/bin/yt-dlp` when present, so the Pi can keep the downloader project-local without a system package installation.
-
-For YouTube playback attestation and account authentication, use the maintained
-ad downloader. It uses the `mweb`/`web_safari` clients and the upstream-listed
-BgUtils PO-token provider, bound only to `127.0.0.1:4416`. Tokens stay in memory
-and helper output is discarded. Install its isolated dependencies with:
-
-```bash
-LKP_DENO=/path/to/deno bash scripts/setup-youtube-ads.sh
-npm run ads:add -- 'https://www.youtube.com/watch?v=VIDEO_ID'
-```
-
-Once installed, ad ingestion selects this downloader automatically.
-`LKP_YT_DLP` remains an explicit override.
-
-The same 360p–1080p selection applies to ad metadata and download, choosing the
-highest available resolution before codec preference. Ads may use 360p only when
-no higher resolution is available; other acquisition retains its 480p minimum.
-A playback token does not supply account login. YouTube OAuth login is no longer supported
-by yt-dlp; use a signed-in browser's cookies when sign-in is required.
-
-Follow yt-dlp's [YouTube cookie export procedure](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies):
-sign in in one private browser tab, navigate that tab to
-`https://www.youtube.com/robots.txt`, export only YouTube cookies in Netscape
-format using an extension recommended in the
-[cookie FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp),
-and close the private window. Save the export locally as
-`runtime/youtube/cookies.txt`, mode 600; transfer it to the matching private path
-on the Pi over SSH. Never paste cookies into chat, logs or Git. The downloader
-automatically uses this file when present. A normal signed-in Brave profile
-can also be read directly with yt-dlp's `--cookies-from-browser brave` option;
-run the native Windows build for a Windows Brave profile. Private
-window cookies cannot be exported that way. See the upstream
-[PO-token guide](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide).
-
-Current Windows Brave uses app-bound (`v20`) cookie encryption, which can prevent
-direct yt-dlp export even after the browser is closed. On the Windows/WSL PC,
-close Brave and run `python3 scripts/export-brave-youtube.py`. This opens Brave
-with a temporary local extension that uses the browser's documented cookie API
-to export only `youtube.com` cookies to `runtime/youtube/cookies.txt` (mode 600).
-The receiver listens only on localhost, checks a random one-use endpoint and
-validates every cookie's domain. Cookie values are never printed, and extension
-files are removed when the helper exits. No browser encryption setting changes.
-Transfer this file privately to the Pi's matching path; do not commit it.
-
-The four five-second bumpers use the weather/intermission character rig, cached
-alignment-driven lip sync, a held prop for each presenter, original Foley, the
-pale weather-stage palette and the animated channel-ident logo. Characters stay
-visible throughout. Review action frames before rendering masters. Speech is
-cache-only by default; TTS is only needed if a one-word voice is missing:
-
-```bash
-npm run ads:bumpers -- --stills
-npm run ads:bumpers
-npm run ads:bumpers -- --audio tts
-# Back up and retime only future entries when replacing ident masters/durations:
-npm run lkp -- schedule replan --refresh-bumpers
-```
-
-On the Pi, `bash scripts/finish-ad-bumpers-pi.sh` renders all four cached-voice
-masters, validates 1080p30 H.264/AAC, refreshes future plans (with a database
-backup), and writes EPG/Excel exports. Review frames are in `bumpers/review-animated-v2`;
-superseded static files are removed once no current/future plans reference them. New files and
-the published manifest are activated only when every render succeeds.
-
-Ads, bumpers, intermissions, and other `lkp-*` continuity items remain in the
-authoritative internal schedule but are folded into the preceding public event
-in EPG and XLSX. `lkp-weather` is the explicit visible exception. Embedded ad
-blocks remain inside their parent programme event.
+Advertising inventory, seasonal tags, YouTube download setup and the animated
+bumpers are documented in [ADVERTISING.md](ADVERTISING.md).
 
 ## Export
 
@@ -404,6 +326,11 @@ All modes use one programme clock and one H.264 encoder. Internet output copies
 that video bitstream and converts only the small MP2 audio stream to browser-safe
 AAC. `dvb` and `both` require the RF acknowledgement; `internet` does not.
 
+In `both` mode the two outputs are coupled: one paced stream feeds both, so if
+either output stops accepting data, both stall, and if either output process
+exits, playout stops and systemd restarts the whole service (which also clears
+the HLS window). Choose `dvb` or `internet` when only one is needed.
+
 Run diagnostics first:
 
 ```bash
@@ -418,7 +345,57 @@ npm run broadcast:start -- --dry-run --max-seconds 15 --output runtime/preview.t
 ffprobe runtime/preview.ts
 ```
 
-Long-running dry-run omits `--once`. At startup the service locates the stored current event, seeks by `now - startsAt`, and shows a static logo. Later scheduled boundaries receive the transition animation. Transport output is paced at the configured mux rate in every mode. The next programme or editorial segment opens and starts encoding as soon as the current piece starts, held in a bounded memory buffer until the switch. A clean EOF immediately advances the sequence without holding the final frame or reopening the same item. Known early running can replace an upcoming short intermission with a whole, season-appropriate longer published clip that fits the recovery time. Late running can use a suitable shorter whole clip. Programmes, ads and sketches are never cut for timing recovery. If none fits, the timing difference carries forward. A newly discovered shortfall may be recovered at a later intermission so an already-prepared next piece can start immediately. Prepared transport timestamps are shifted at acquisition to match the actual handoff time. Transport counters remain continuous across encoders. Live signed timing (positive lead means ahead, negative means behind), current piece and next-piece readiness update once per second in `runtime/playout-status.json`. Use `npm run lkp -- broadcast status --watch` or the authenticated player’s timing line; `/api/playout` provides JSON. Stale status is explicitly reported. Dry-runs use a separate preview status file. Each actual attempt and its initial seek/result are stored in `playback_log`.
+Long-running dry-run omits `--once`.
+
+### How continuous playout behaves
+
+- **Cold start.** The service finds the stored current event, seeks by
+  `now - startsAt`, and shows a static logo. Later scheduled boundaries get the
+  logo transition animation.
+- **Pacing.** Transport leaves the process at the configured mux rate in every
+  mode, including dry runs.
+- **Preparation.** The next programme or editorial segment starts encoding as
+  soon as the current piece starts, held in a bounded memory buffer until the
+  switch. Prepared transport timestamps are shifted at acquisition to match the
+  actual handoff time, and transport continuity counters stay continuous across
+  encoders.
+- **End of file.** A clean EOF advances immediately, without holding the final
+  frame or reopening the same item.
+- **Timing recovery.** Early running can replace an upcoming short intermission
+  with a whole, season-appropriate longer published clip; late running can use a
+  shorter one. Programmes, ads and sketches are never cut for timing. If nothing
+  fits, the difference carries forward, possibly to a later intermission.
+- **Stall detection.** If no transport leaves the process for 20 seconds, playout
+  decides which side is stuck. A silent encoder (for example a read blocked on
+  the media drive) is killed and recorded as a failed attempt, and playout
+  continues as after any encoder failure. Outputs that stop accepting data
+  (TSDuck, the HackRF transmitter or the HLS relay) cannot be fixed in place, so
+  the service exits and systemd restarts it. In Internet modes the HLS playlist
+  must also keep updating while transport flows (45 s limit).
+- **systemd watchdog.** Once transport first flows, playout arms a 90-second
+  systemd watchdog (`LKP_WATCHDOG_SECONDS` in `/etc/lkp.env`; `0` disables it)
+  and feeds it only while output keeps flowing. A wedged process is therefore
+  restarted even if the in-process checks cannot run. Startup work is never
+  judged by it, and it is inactive outside systemd.
+- **DVB-T clock drift.** The Pi paces the stream on its own clock, while the
+  HackRF consumes it on its crystal, which can differ by tens of ppm. The
+  transmitter reads the FIFO into an elastic buffer, about 0.5 s by default
+  (`--elastic-target-ms`), that the HackRF clock pulls from. It inserts null
+  packets when the backlog runs low and removes input null packets when it
+  grows. Programme packets are never removed or rewritten. If input stops, null
+  packets keep a valid carrier on air and the buffer refills before content
+  resumes. Once a minute the transmitter logs `DVB-T elastic buffer` with its
+  level and counters; an `underruns` increase is logged as a warning.
+
+### Status and logs
+
+- Live signed timing (positive lead means ahead), the current piece and
+  next-piece readiness update once per second in `runtime/playout-status.json`.
+  Read them with `npm run lkp -- broadcast status --watch`, the authenticated
+  player's timing line, or `/api/playout` (JSON). Stale status is reported
+  explicitly. Dry runs use a separate preview status file.
+- Each actual attempt, its initial seek and its result are stored in
+  `playback_log`, including stall failures.
 
 For debugging, shift the broadcast clock into the past. Hours and minutes may be used separately or together; the stored schedule is not changed. Programme boundaries remain aligned with real playback time. A dry-run leaves the live EPG on its normal clock; an RF run shifts its generated EPG to match the replay:
 
@@ -442,8 +419,10 @@ The command above starts the continuous TSDuck/GNU Radio pipeline with an explic
 
 ## systemd
 
-The supplied units supervise playout, the authenticated local player, and public
-HTTPS ingress. Generate the stream password on the host and keep it out of Git:
+The supplied units supervise playout (`lkp.service`), the authenticated local
+player (`lkp-internet.service`), and public HTTPS ingress (`lkp-funnel.service`).
+Generate the stream password on the host and keep it out of Git (see
+[password rotation](INTERNET_STREAMING.md#rotate-the-stream-password)):
 
 ```bash
 sudo cp deploy/lkp.env.example /etc/lkp.env
@@ -467,236 +446,66 @@ acknowledgement and 16 dB gain, before enabling a mode containing DVB-T. Service
 restart after failure and terminate supervised children cleanly on stop.
 Enabled units start on boot, so playout resumes after a power cut; the
 `media-mount.conf` drop-in orders playout after the media drive's mount and its
-NTFS repair (see [ACQUISITION.md](ACQUISITION.md)). See
-[`INTERNET_STREAMING.md`](INTERNET_STREAMING.md) for installation and checks.
+NTFS repair (see [ACQUISITION.md](ACQUISITION.md)).
+`lkp.service` sets `NotifyAccess=all` for the playout watchdog described above;
+reinstall the unit and run `sudo systemctl daemon-reload` after updating it. The
+transmitter, TSDuck and FFmpeg run as children of `lkp.service` and log to its
+journal. See [`INTERNET_STREAMING.md`](INTERNET_STREAMING.md) for installation,
+checks and troubleshooting.
 
 ## Verification
 
 ```bash
 npm run check
 npm test
+python3 -m unittest discover -s test -p 'test_*.py'
 ffprobe runtime/preview.ts
 tsp -I file runtime/preview.ts -P analyze -O drop
 tsp -I file runtime/preview.ts -P eit --summary --epg-dump -O drop
 ```
 
-Automated coverage includes determinism, persistence, extension, episode order, no gaps/overlaps, exact programme boundaries, cold-start seek inputs, Prague DST transitions, EPG values, filename parsing, and logo animation endpoints. Real-TV verification remains mandatory before unattended RF operation: tune persistence, H.264 decode/load, logo animation, p/f and future EPG, descriptions, prepared bitmap subtitles, restart seeking, and programme transitions all need observation on the target set.
+Automated coverage includes determinism, persistence, extension, episode order, no gaps/overlaps, exact programme boundaries, cold-start seek inputs, Prague DST transitions, EPG values, filename parsing, logo animation endpoints, encoder stall recovery, the systemd watchdog, web-player error handling, and the DVB-T elastic buffer under simulated clock drift. The GNU Radio transmitter itself cannot run without GNU Radio and a HackRF.
+
+Real-TV verification remains mandatory before unattended RF operation: tune persistence, H.264 decode/load, logo animation, p/f and future EPG, descriptions, prepared bitmap subtitles, restart seeking, and programme transitions all need observation on the target set.
 
 ## Layout
 
+Broadcast path:
+
+- `src/playout.ts` — wall-clock supervisor, encoder queue, FFmpeg/TSDuck/HLS orchestration, stall detection
+- `src/playout-watchdog.ts` — output heartbeat and systemd watchdog
+- `src/playout-status.ts` — `runtime/playout-status.json` writer and reader
+- `src/transport.ts` — constant-rate MPEG-TS pacer and continuity counters
+- `src/continuity.ts` — timing-recovery intermissions and transport clock shifting
+- `src/runtime-recovery.ts` — playable fallback content after failures
+- `src/logo.ts`, `src/coming-up.ts`, `src/subtitles.ts` — overlays and subtitle tracks
+- `src/epg.ts`, `src/epg-refresh.ts` — rolling TSDuck EIT event XML
+- `scripts/transmit.py` — GNU Radio/HackRF DVB-T transmitter
+- `scripts/elastic_ts.py` — elastic transport buffer between the playout FIFO and the modulator
+
+Internet player:
+
+- `src/internet.ts` — authenticated loopback web server (entry point of `lkp-internet.service`)
+- `src/internet-guard.ts` — turns request errors into 500 responses instead of crashes
+- `src/internet-hls.ts` — playlist and segment delivery with ranges and backpressure
+- `src/internet-cast.ts`, `src/internet-cast-player.ts` — signed Chromecast capabilities and sender
+- `src/internet-player.ts`, `src/internet-health.ts` — browser player and playback diagnostics
+
+Catalogue and schedule:
+
 - `src/media.ts` — discovery, metadata, ffprobe, subtitles
 - `src/database.ts` — SQLite persistence boundary
-- `src/schedule.ts` — deterministic append-only scheduling
-- `src/playout.ts` — wall-clock supervisor and FFmpeg/TSDuck orchestration
-- `src/epg.ts` — rolling TSDuck EIT event XML
-- `src/export.ts` — XLSX audit export
-- `scripts/transmit.py` — minimal GNU Radio/HackRF integration retained from the proven PoC
-- `deploy/systemd` — production service definition
+- `src/schedule.ts`, `src/children-schedule.ts`, `src/channel-schedule.ts` — scheduling
+- `src/export.ts`, `src/weekly-guide.ts` — XLSX and printed guide export
+- `src/doctor.ts`, `src/cli.ts` — diagnostics and command line
+
+Elsewhere:
+
+- `deploy/systemd` — production service, timer and target definitions
+- `deploy/*.env.example` — templates for root-owned environment files
 - `data` and `runtime` — ignored mutable state
 
 ## Weather show
 
-The weather module prepares standalone 1080p30 H.264/AAC MP4 programmes. It
-does not start DVB or RF. Four layered SVG presenters share a recurring studio
-with a real OpenStreetMap railway/river map and a **Lundenburg** label.
-
-The initial voiced render has been reviewed. The revised atlas, character details
-and explicitly future-tense narration need a new complete render. The commands
-below can take several minutes.
-
-### First episode
-
-Use Node 24 for this checkout (its existing SQLite addon was compiled for Node
-24), or rebuild `better-sqlite3` when switching Node major versions. FFmpeg, ffprobe and a
-Chromium browser are required. Set `WEATHER_BROWSER` to an existing executable
-if it is not `/usr/bin/google-chrome`; otherwise Remotion may download its own
-browser. Store `ELEVENLABS_API_KEY` in the environment or in the ignored,
-owner-only `runtime/weather/credentials.env` file. Only TTS access is needed:
-the code never requests voice lists, voice metadata or account information.
-
-```bash
-# Once: download real geographic features, cached for offline rendering.
-npm run weather:map
-
-# Real weather, automatically fetched; no fixture option:
-npm run weather:generate -- --render
-
-# Deliberately fictional mixed weather ONLY for clothing/graphics review:
-npm run weather:generate -- --edition evening --fixture mixed --render
-
-# No API charges: visual-only timeline, then render one representative frame.
-npm run weather:preview -- --edition evening
-npm run weather:render -- \
-  --episode /mnt/lkp-media/LKP/.generated/lkp-wetterfreunde/episodes/YYYY-MM-DD/evening-preview --still 150
-
-# Re-render cached speech without regenerating any narration:
-npm run weather:render -- \
-  --episode /mnt/lkp-media/LKP/.generated/lkp-wetterfreunde/episodes/YYYY-MM-DD/evening-preview
-```
-
-The generation command prints the exact episode directory. Do not run the
-silent preview command over a voiced preview you want to preserve: it replaces
-that edition's preview timeline (the permanent speech cache remains intact).
-For quick visual work, `--presenter sisi`, `--scale 0.5` and `--frames 90-180`
-are available on generation/render commands as appropriate. `--audio cache`
-uses only existing speech; `--audio silent` produces clearly marked previews.
-The fixture label appears on the opening card, not throughout the forecast.
-`mixed` includes snow at -2°C in Bratislava by design. It is never live weather.
-Fixtures: `sunny`, `rainy`, `storm`, `snow`, `heatwave`, `windy`, `mixed`.
-Mock/silent/single-presenter/partial renders cannot be published.
-
-### Voices and cached audio
-
-| Presenter | Language | Voice ID | Speed | Processing |
-| --- | --- | --- | --- | --- |
-| Knurpsi | German | `eerdi6005Xy1VVWpejx6` | 0.84 | Warm, clear |
-| Sisi | German | `AAiTaAHdZuRZAfYWRq5V` | 0.82 | Slightly brighter EQ |
-| Schalinka | Czech | `6Aa0226VrdZ4mFzZjj82` | 0.90 | Balanced EQ |
-| Haluschka | Slovak | `AAiTaAHdZuRZAfYWRq5V` | 0.88 | Slightly warmer EQ |
-
-Sisi and Haluschka intentionally share a raw voice. No pitch shift is applied.
-All four voices receive measured two-pass loudness normalization to -18 LUFS
-with a -2 dBTP target, including Schalinka. The content hash includes text,
-language, voice ID, model, speed, voice settings, processing profile, actual EQ,
-loudness targets, output format and lip-sync version. Completed speech and
-analysis are retained indefinitely. Failed processing can reuse its saved raw
-TTS response. A failed provider request stops generation; there are no automatic
-paid retries or substitute voices. Existing scheduled programmes are unaffected.
-
-Mouth shapes use actual character timestamps from ElevenLabs, with six mouth
-states and silence/rest handling. This is a lightweight grapheme-to-mouth
-approximation, not phoneme recognition; judge German/Czech/Slovak alignment in
-the first render before deciding whether to add Rhubarb. Speech is generated
-at natural sentence boundaries, never spliced from isolated words.
-
-`npm run weather:usage` shows local daily/monthly requested characters and cache
-hits by presenter. This is diagnostic accounting, not the provider's invoice.
-Locks record process identity and boot ID: a new run recovers locks left by a
-killed process or Pi reboot. A lock still owned by a running process is respected.
-Empty legacy locks from older versions require manual inspection/removal.
-
-### Fresh weather and scheduling
-
-`config/weather.yaml` defines Prague edition windows, generation lead time,
-maximum forecast age, voice model/settings, loudness and render concurrency.
-Morning covers now/afternoon/evening/tomorrow; afternoon covers
-now/evening/tomorrow; evening covers now/tomorrow. Open-Meteo is fetched once for
-all four cities for each generation. Hourly data is normalized deterministically;
-future-period icons summarize the most significant condition and temperature
-labels show that period's maximum. Recent cached source data is allowed only
-within the configured age and only if it covers every required forecast hour.
-Unavailable/expired weather stops generation instead of inventing a forecast.
-Current-period conditions use present tense; future periods use explicit future
-tense in all three languages, including German temperature sentences. Changes
-generate only the newly required sentence atoms; no outdated present-tense atom
-is substituted for a future forecast. The large map heading/date and every city's
-card all show the same period. Tomorrow advances the date in Prague local time.
-
-```bash
-# Supply the intended future broadcast time (Prague local time if no offset):
-npm run weather:generate -- \
-  --edition afternoon --at 'YYYY-MM-DDT14:15:00+02:00' --render
-
-# Explicitly insert the completed edition into the authoritative schedule:
-npm run weather:publish -- \
-  --episode /mnt/lkp-media/LKP/.generated/lkp-wetterfreunde/episodes/YYYY-MM-DD/afternoon
-
-# Or prepare, render and publish the due edition near a future boundary:
-npm run weather:auto
-```
-
-**With the children’s clock enabled, publishing replaces ordinary programming
-inside a reserved weather window and preserves all later programme times.**
-Legacy installations without the station clock insert at a future programme
-boundary and shift later programmes by the edition duration. It keeps programmes whole and changes no past or
-currently playing event. The operation is transactional, rejects duplicate or
-expired editions, and refreshes EPG. Normal append-only schedule generation is
-unchanged. Weather stays outside the weighted catalogue so it cannot repeat a
-year later. Publishing also checks that shifted weather remains valid. These
-commands must access the same SQLite schedule and media filesystem as playout.
-
-The timer starts generation at **05:00, 14:00 and 17:00 Europe/Prague**, before the reserved 06:05, 15:00 and 18:30 weather slots. The isolated weather
-worker shares the station and audience policies; generation and publication
-select the same reserved window. It fetches fresh data on each run and selects
-a future programme boundary from the existing schedule. If preparation finishes
-late, publication uses the next safe boundary within validity; if none exists,
-ordinary programming continues. When changing the window/lead settings, adjust
-`OnCalendar` in the timer to match. If an existing system timer still runs
-at noon and root access is unavailable, run
-`bash scripts/install-weather-afternoon-timer.sh` on the Pi. It adds a user timer
-at 14:00 with the same renderer resource limits; the system timer keeps its
-morning/evening runs. The noon run finds no due reserved window. Disable
-`lkp-weather-afternoon.timer` in the user manager after upgrading the system timer
-to 14:00, to keep a single afternoon activation. `Persistent=true` checks a missed activation
-after reboot. No weather is inserted until the entire render succeeds.
-
-### Independent Pi service
-
-From the development workstation in this repository—not from an SSH shell on the
-Pi—run the following deployer (package installation and copying cached speech can
-exceed 30 seconds):
-
-```bash
-bash scripts/deploy-weather.sh
-```
-
-It creates `/home/lundenburg/lkp-weather` on the Pi as a **separate installation**,
-copies the geographic snapshot and permanent speech cache, installs Chromium and
-the renderer dependencies, and enables `lkp-weather.timer`. It does not restart
-or replace the existing playout installation. Its generated `config/lkp.yaml`
-points to the broadcaster's existing SQLite database and EPG output, respecting
-the paths in `/etc/lkp.env`. The supplied credentials file is transferred with
-owner-only permissions. No API key is embedded in the service or repository.
-The installer reuses an existing browser when possible. Otherwise it prefers the
-minimal Debian Chromium package rather than depending on Raspberry Pi's package
-mirror, and retries transient package downloads.
-
-Rendering uses one worker, idle CPU scheduling on cores 0–1 (the playout cores),
-a one-core CPU quota, idle I/O, a 768 MB soft memory limit and a 1 GB hard limit, with
-swap disabled. Radio cores 2–3 are excluded. These controls prioritize playout;
-Pi render duration and broadcast stability still need to be measured together.
-Do not infer a throughput guarantee from workstation timings. If rendering is
-killed or a provider is unavailable, the existing schedule continues unchanged.
-
-The cached 2200×1520 atlas replaces per-frame processing of thousands of OSM paths
-without lowering output resolution. Fully opaque intro/outro scenes skip drawing
-the hidden studio. Measurements on the current workstation showed that two workers
-were faster than eight, so the checked-in default remains two.
-`WEATHER_RENDER_CONCURRENCY` overrides this, and the Pi service always uses one.
-`render-timing.json` records setup, frame rendering, encoding,
-worker count and the slowest frames, so a full render can be compared without
-generating any more speech. Short previews write `preview-render-timing.json`.
-Programme output remains 1080p30 at the same encoding settings. Optional
-`lkp.target` groups the existing broadcaster and weather timer for a single boot
-target; the installer does not start that target or start RF transmission.
-
-```bash
-# On the Pi:
-systemctl list-timers lkp-weather.timer
-journalctl -u lkp-weather.service -n 50
-# Manual generation uses the same protected resource limits:
-sudo systemctl start lkp-weather.service
-```
-
-Each episode directory archives the raw source, normalized forecast, script,
-timeline, original-language VTT, per-language SRT, MP4, programme metadata,
-generation report and (after publication) schedule entry. Subtitles remain text
-sidecars. When the optional DVB converter is installed, weather generation also
-prepares selectable bitmap caption tracks as described in the DVB subtitle section. The
-soundtrack has an original quiet opening/closing sting; continuous background
-music and extra effects are deliberately deferred until voice intelligibility
-has been reviewed.
-
-The first version needs no OpenAI key. `WeatherCopyGenerator` can optionally
-choose among approved character reactions; failures/invalid choices use the
-deterministic fallback. Unrestricted LLM rewrites and an OpenAI adapter are not
-enabled. Weather facts, temperatures and temporal wording remain deterministic.
-
-Implementation: `src/weather/{forecast,narration,speech,episode,render,publish}.ts`,
-the CLI in `src/weather/cli.ts`, and SVG studio/characters in
-`src/weather/video`. The map data licence and attribution are documented in
-`assets/weather/README.md`. The maintained
-[production skill](skills/lkp-show-production/SKILL.md) covers weather,
-intermissions and Nacht branding.
-
-Christmas intermissions introduce Jeschischek, the Czech-speaking Christmas hedgehog. Four pre-rendered films join the existing preferred seasonal rotation each December 1–25 in Europe/Prague, without fixed Christmas clock slots. See [INTERMISSIONS.md](INTERMISSIONS.md#christmas-jeschischek) for the films, preview gallery, captions and production commands.
+The weather programme, its voices, scheduling and isolated Pi service are
+documented in [WEATHER.md](WEATHER.md).

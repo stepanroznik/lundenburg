@@ -1,5 +1,13 @@
 # LKP Internet streaming
 
+LKP can send its channel to browsers and Chromecasts as authenticated HLS over
+public HTTPS, alongside or instead of DVB-T. This document covers how that path
+works, how to install and operate it, and how to troubleshoot lag.
+
+## Architecture
+
+### Output modes
+
 `broadcast.mode` in `config/lkp.yaml` is the only persistent output switch:
 
 | Mode | DVB-T / HackRF | Authenticated HLS |
@@ -8,164 +16,304 @@
 | `internet` | off | on |
 | `both` | on | on |
 
-Playout encodes each programme once to H.264/MP2 MPEG-TS. In Internet modes a
-long-lived FFmpeg process copies H.264 without re-encoding, converts MP2 audio to
-AAC, and maintains a short rolling HLS window under `runtime/internet/hls`.
+In `both` mode one paced stream feeds both outputs. If either output stops
+accepting data, both stall; if either output process exits, playout stops and
+systemd restarts `lkp.service`, which also clears the HLS window.
 
-The Node player listens only on `127.0.0.1:8080`. It serves the live player,
-current/next schedule data, the HLS playlist, and segments behind the same HTTP
-Basic authentication check. Tailscale Funnel forwards public HTTPS to that
-loopback listener, so no router forwarding, purchased domain, or public IPv4 is
-needed.
+### Media path
 
-## Host installation
+```text
+lkp.service (playout)                                lkp-internet.service       Tailscale
+ FFmpeg per programme ─► pacer ─► FFmpeg HLS relay ─► runtime/internet/hls ─► Node player ─► Funnel ─► viewers
+ H.264 + MP2 MPEG-TS              copy H.264,          master.m3u8              127.0.0.1:8080   public HTTPS
+                                  MP2 → AAC 128k       stream.m3u8, segments
+```
+
+- Playout encodes each programme once to H.264/MP2 MPEG-TS. A long-lived FFmpeg
+  relay copies the H.264 video without re-encoding and converts only the audio
+  to AAC.
+- The relay writes a single-rendition `master.m3u8` that declares codec
+  profile/level, resolution and bitrate. Google's Cast HLS player otherwise
+  assumes H.264 Main Profile Level 3.0, unlike this channel (see
+  [Google's HLS reference](https://developers.google.com/cast/docs/media/streaming_protocols)).
+  The master references `stream.m3u8` by relative URI, so signed Cast paths
+  stay attached to every request.
+- `stream.m3u8` lists 30 four-second segments (two minutes). Another 30 stay on
+  disk for slow or retried downloads. Segment numbers are epoch-based, so a
+  producer restart never reuses a cached filename. Playlists and segments are
+  cleared, by a fixed filename whitelist, when playout starts.
+- There is one rendition at broadcast resolution and bitrate, intended for about
+  zero to two concurrent viewers. Subtitle streams stay separate inside the
+  pipeline, but the web player has no subtitle selector yet.
+
+### Web player and access control
+
+- The Node player listens only on `127.0.0.1:8080`. Tailscale Funnel forwards
+  public HTTPS to it, so no router forwarding, domain or public IPv4 is needed.
+- HTTP Basic authentication protects the page, scripts, schedule and catalogue
+  APIs, playlists and every segment. Only the signed `/cast/TOKEN/...` routes
+  (below) work without it.
+- A request that throws returns `500 Temporary server error` and logs only the
+  error class and message, never the URL, which may contain a Cast capability.
+  An error after streaming began closes that response. The server keeps running,
+  so active Cast links stay valid.
+- Media is served from open file descriptors with socket backpressure, `HEAD`
+  and byte ranges. A segment stays readable for the rest of a download even if
+  the relay deletes it. Cancelled requests stop disk reads.
+- Caching: playlists and signed Cast media are `no-store`; regular segments are
+  `private, max-age=20`. Idle HTTP connections are kept for 30 s, longer than
+  the four-second request rhythm.
+
+### Browser playback
+
+- Native HLS (Safari, iOS) is preferred where available; elsewhere the page uses
+  hls.js. hls.js starts five segments (about 20 s) behind the playlist's live
+  edge and keeps up to 45 s buffered.
+- Network errors reconnect with backoff (1, 2, 4, then 8 s); media errors try
+  in-place recovery first. If the picture does not advance for 12 s while
+  playing, the page rebuilds the player.
+- The programme card refreshes every 15 s and the timing line every 5 s. Both
+  pause while the page is hidden.
+
+### Expected latency and bandwidth
+
+| | Typical value |
+| --- | --- |
+| Browser with hls.js, behind real time | about 25–30 s (20 s player offset, plus segment production) |
+| Safari / iOS native player | about 15–20 s; the player chooses its own offset |
+| Chromecast | chosen by Google's receiver; usually similar to native players |
+| Per viewer or Chromecast | about 4.1 Mb/s (3.8 Mb/s video, 128 kb/s AAC, TS overhead), about 1.9 GB per hour |
+| HLS writes on the Pi | the same 4.1 Mb/s, about 44 GB per day, on the disk holding `runtime/` |
+
+The DVB-T picture therefore leads the Internet stream by tens of seconds; this is
+normal. Every viewer downloads separately from the Pi through Funnel, so the Pi's
+upstream must carry about 4.5 Mb/s per simultaneous viewer. A Chromecast on the
+home network also fetches through the public Funnel URL. Its traffic leaves the
+house and comes back, so it counts as a full viewer. Funnel traffic passes
+through Tailscale's relay infrastructure, and its throughput is not guaranteed.
+
+## Installation
 
 Install Tailscale from its official Debian repository, then authenticate the
 device and enable Funnel for the tailnet. Tailscale prints the browser URLs for
 those two owner-authorized steps.
 
-Create the secret outside the repository:
+Create the credential file outside the repository with a generated password
+(see [Rotate the stream password](#rotate-the-stream-password)).
 
-```bash
-sudo install -m 600 -o root -g root deploy/lkp-stream.env.example /etc/lkp-stream.env
-# Set LKP_STREAM_PASSWORD to a cryptographically random value of at least 20 characters.
-```
+Install `lkp.service`, `lkp-internet.service` and `lkp-funnel.service` from
+`deploy/systemd` (commands in the [README](README.md#systemd)), reload systemd,
+and enable all three. `lkp.target` groups them with the weather timer. Funnel's
+stable public URL is printed by `tailscale funnel status`.
 
-Install `lkp.service`, `lkp-internet.service`, and `lkp-funnel.service` from
-`deploy/systemd`, reload systemd, and enable all three. `lkp.target` also groups
-them with the weather timer. Funnel's stable public URL is printed by
-`tailscale funnel status`.
+### Verify an installation
 
-## Verification
+Run these from any machine; replace `HOSTNAME` with the Funnel host name.
 
 ```bash
 # No credentials: player and stream must both return 401.
-curl -I https://HOSTNAME/
-curl -I https://HOSTNAME/hls/stream.m3u8
+curl -s -o /dev/null -w '%{http_code}\n' https://HOSTNAME/
+curl -s -o /dev/null -w '%{http_code}\n' https://HOSTNAME/hls/stream.m3u8
 
-# Credentials: playlist and a listed segment must return 200.
-curl -u lkp:PASSWORD https://HOSTNAME/hls/stream.m3u8
-
-systemctl status lkp.service lkp-internet.service lkp-funnel.service
-journalctl -u lkp.service -u lkp-internet.service -u lkp-funnel.service
+# curl prompts for the password, which keeps it out of shell history.
+curl -u lkp https://HOSTNAME/hls/stream.m3u8
 ```
 
-The first version provides one browser rendition at the broadcast resolution
-and bitrate. It is intended for about zero to two concurrent viewers. The media
-pipeline keeps subtitle streams separate internally, but the web player does not
-yet expose a subtitle selector.
+The authenticated playlist must return 200 and list segments. On the Pi:
+
+```bash
+systemctl status lkp.service lkp-internet.service lkp-funnel.service
+journalctl -u lkp.service -u lkp-internet.service -u lkp-funnel.service --since -10min
+```
+
+## Operation
+
+### Rotate the stream password
+
+`/etc/lkp-stream.env` is root-owned, mode 600, and holds `LKP_STREAM_USERNAME`
+and `LKP_STREAM_PASSWORD`. The server refuses to start if the password has fewer
+than 8 characters; use a random value of at least 20. To generate a new password
+without displaying it:
+
+```bash
+sudo sh -c 'umask 077; printf "LKP_STREAM_USERNAME=lkp\nLKP_STREAM_PASSWORD=%s\n" "$(openssl rand -base64 30 | tr -d "/+=\n")" > /etc/lkp-stream.env'
+sudo systemctl restart lkp-internet.service
+```
+
+Then open the file once with `sudoedit /etc/lkp-stream.env` to copy the password
+into a password manager. Alternatively, generate it in the password manager and
+paste it in with `sudoedit`. Never print it in logs, chat or shared terminals,
+and never commit it.
+
+Restarting `lkp-internet.service` does not interrupt playout or HLS production.
+Browsers ask for the new password, and every active Chromecast link stops
+working (reconnect from the player).
+
+### Updating the web player or relay
+
+- Web player changes (`src/internet*.ts`): run `npm run check` and
+  `node --import tsx --test test/internet-*.test.ts`, then restart only
+  `lkp-internet.service`.
+- Relay options (`internetFfmpegArgs` in `src/playout.ts`, `internet:` in
+  `config/lkp.yaml`): restart `lkp.service`. Neither change requires
+  rescheduling or touching programme assets.
+
+### Automatic recovery
+
+| Failure | What happens |
+| --- | --- |
+| A web request throws | `500` for that request; the server keeps running |
+| Web server process exits | systemd restarts it in 3 s; Cast links must be renewed |
+| Encoder produces nothing for 20 s | Encoder killed, attempt recorded as failed, playout continues |
+| Relay, TSDuck or transmitter stops accepting data for 20 s | `lkp.service` exits and systemd restarts it |
+| HLS playlist unchanged for 45 s while transport flows | `lkp.service` exits and systemd restarts it |
+| Playout process wedged | 90 s systemd watchdog stops and restarts `lkp.service` |
 
 ## Chromecast
 
+### Using it
+
 Open the public HTTPS player in a Cast-supported Chrome browser, sign in, and
-use **Find Chromecast**. The browser and TV must be on the same local network. Allow
-local network access if Chrome asks. Chrome on iOS does not support the Cast Web
-Sender SDK. An unavailable browser or a missing device is explained beside the
-Cast button; ordinary browser playback continues to work.
+use **Find Chromecast**. The browser and TV must be on the same local network.
+Allow local network access if Chrome asks. Chrome on iOS does not support the
+Cast Web Sender SDK. An unavailable browser or a missing device is explained
+beside the Cast button; ordinary browser playback continues to work.
 
-The player uses Google's Default Media Receiver, so no custom receiver account,
-registration, or app ID is needed. It sends the existing H.264/AAC MPEG-TS HLS as
-a live stream. Local playback stops as soon as a selected TV session begins loading;
-**Pause on TV**, **Resume on TV**, and **Stop casting** control the receiver.
-Stopping casting returns the browser to the live edge. Reopening the page can
-rejoin an existing receiver session without restarting its video.
+**Find Chromecast** stays visible even when background discovery reports no
+receivers. It calls `CastContext.requestSession()` directly within the click
+gesture, so Chrome can open its device chooser. Picker failures distinguish
+cancellation, permission refusal, discovery failure and timeout. On Android,
+check **Settings → Apps → Chrome → Permissions → Nearby devices** if no devices
+appear. A working YouTube or Netflix app is not a reliable test of web discovery:
+those apps use specialized discovery mechanisms (Google's
+[discovery troubleshooting guide](https://developers.google.com/cast/docs/discovery)).
 
-Chromecast does not inherit the browser's HTTP Basic credentials. An authenticated
-POST to `/api/cast`, with `X-LKP-Cast: 1`, therefore issues a random, signed HLS
-capability path. It lasts six hours and is invalidated by restarting
-`lkp-internet.service`. Reconnect from the player after it expires. The stream
-password is never embedded in a media URL, sent to the receiver, or stored in the
-page. Treat a temporary Cast URL as private: anyone holding it can watch until it
-expires. The player does not persist or log these URLs.
+### How it works
 
-Only the signed `/cast/TOKEN/stream.m3u8` and `/cast/TOKEN/segment-N.ts` routes allow
-receiver CORS and credential-free GET/HEAD requests. Relative playlist segments
-retain the capability prefix. Other files, the regular HLS routes, and all
-schedule/catalogue APIs still require the browser login. The issuing endpoint
-does not allow CORS and rejects cross-site requests. The page's content security
-policy permits Google's SDK on `https://www.gstatic.com` and the local HLS worker.
+- The player uses Google's Default Media Receiver, so no receiver registration
+  or app ID is needed. It sends the existing H.264/AAC MPEG-TS HLS as a live
+  stream.
+- Casting is exclusive. Once a TV session starts loading, the browser destroys
+  its HLS instance, clears the video source, disables autoplay and controls, and
+  stops downloading. It stays suspended through receiver loading, buffering,
+  transient unloaded states and load failures. Only ending the Cast session
+  restores local playback, at the live edge. **Pause on TV**, **Resume on TV**
+  and **Stop casting** control the receiver. Reopening the page can rejoin an
+  existing receiver session without restarting its video.
+- The sender never seeks, reloads or re-buffers the receiver. Earlier experiments
+  with receiver seeks, an automatic reload watchdog and larger MSE-first browser
+  buffering (removed after dd3700a) caused device regressions; do not reintroduce
+  them without a physical device test.
 
-After updating the maintained TypeScript sources, run `npm run check` and
-`node --import tsx --test test/internet-cast.test.ts`, then restart only
-`lkp-internet.service`. The separate playout encoder and its rolling HLS output
-can continue running. Verify authenticated Cast-link creation, unauthenticated
-signed playlist and segment requests, and unsigned-route rejection. A physical
-Chromecast playback test is still needed to confirm device discovery and TV
-playback on the viewer's network.
+### Cast access control
+
+A Chromecast does not inherit the browser's HTTP Basic credentials. An
+authenticated, same-origin `POST /api/cast` with `X-LKP-Cast: 1` issues a random,
+HMAC-signed capability path:
+
+- It lasts six hours and is invalidated by any restart of
+  `lkp-internet.service` (the signing key exists only in memory).
+- Only `/cast/TOKEN/master.m3u8`, `/cast/TOKEN/stream.m3u8` and
+  `/cast/TOKEN/segment-N.ts` accept it. They allow receiver CORS and
+  credential-free `GET`/`HEAD`. Everything else still requires the login.
+- The issuing endpoint grants no CORS and rejects cross-site requests.
+- The password is never embedded in a media URL, sent to the receiver, or stored
+  in the page. The player does not persist or log Cast URLs. Treat one as
+  private anyway: anyone holding it can watch until it expires.
+
+The content security policy permits Google's SDK on `https://www.gstatic.com` and
+the local HLS worker. After Cast changes, also verify authenticated link creation,
+unauthenticated signed playlist and segment requests, and unsigned-route
+rejection. Device discovery and TV playback still need a physical Chromecast on
+the viewer's network.
 
 References: [Google Cast Web Sender integration](https://developers.google.com/cast/docs/web_sender/integrate),
 [supported media and CORS](https://developers.google.com/cast/docs/media), and
 [supported browsers](https://developers.google.com/cast/docs/web_sender).
 
-The **Find Chromecast** button remains visible even when background discovery
-reports no receivers. It calls `CastContext.requestSession()` directly within the
-click gesture, so Chrome can open its device chooser. Picker failures distinguish
-cancellation, permission refusal, discovery failure and timeout. On Android, check
-**Settings → Apps → Chrome → Permissions → Nearby devices** if no devices appear.
-A working YouTube or Netflix app is not a reliable test of web discovery: Google
-notes that those apps use specialized discovery mechanisms in its
-[discovery troubleshooting guide](https://developers.google.com/cast/docs/discovery).
+## Troubleshooting lag and stalls
 
-## Exclusive Cast playback
+### Diagnostics the system records
 
-The browser destroys its local HLS instance, clears the video source, disables
-local autoplay and playback controls, and releases local media downloads while
-casting. It stays suspended throughout receiver loading, buffering, transient
-unloaded status and load failures. Only ending the Cast session restores local
-playback. Play events are also guarded against an accidental browser restart.
+- **Client reports.** Browsers and Cast senders post waiting, playing and error
+  events to authenticated, same-origin `POST /api/playback-health`. The server
+  keeps only fixed enums and bounded numbers: media time, seconds buffered ahead,
+  live range, media error code and receiver idle reason. URLs, capabilities,
+  credentials and device names are discarded. Bodies are capped at 2 KiB and
+  ingestion at 120 reports per minute. Receiver reports need the sender page to
+  stay open. Logged as `Playback health`.
+- **Delivery reports.** The server logs only slow (over 2 s), failed or aborted
+  playlist and segment downloads, with category, status and elapsed time, never
+  the path or token. Logged as `HLS delivery health`.
+- **Playout reports.** `Playout stalled`, `Programme playout failed`,
+  `stopped unexpectedly`, `Internet HLS output stalled` and
+  `Continuity timing after item` in the `lkp.service` journal.
+- **DVB-T reports.** `DVB-T elastic buffer` once a minute from the transmitter,
+  with level, inserted/dropped null packets and underruns.
 
-The experimental receiver seeks, automatic reload watchdog and larger MSE-first
-browser buffering introduced in dd3700a have been removed following device
-regressions. Native HLS is again preferred where available. Receiver playback
-uses its normal live position without sender-driven seeking or reloading.
+Startup waiting, and cancellations when casting starts or stops, are normal;
+neither alone shows a stream fault. Logs use the system journal's retention.
 
-## HLS delivery hardening
+### Step by step
 
-The public player and Cast capability now start at `master.m3u8`. FFmpeg generates
-this single-rendition master from the actual H.264/AAC streams, declaring codec
-profile/level, resolution and bitrate. It references `stream.m3u8` using a relative
-URI, so the signed Cast path stays attached to every request. The copied video
-bitrate is provided as metadata; `-c:v copy` still preserves the encoded video.
-Google recommends explicit CODECS for receiver initialization; otherwise its HLS
-player defaults to H.264 Main Profile Level 3.0, unlike this channel's output.
-See [Google's HLS reference](https://developers.google.com/cast/docs/media/streaming_protocols).
+1. **Narrow the scope.** One viewer or everyone? Browser, TV, or also DVB-T? A
+   problem on DVB-T and the Internet together points at playout; one on the
+   Internet only points at the relay or the network.
+2. **Is playout healthy and on time?** On the Pi, in `/home/lundenburg/lundenburg`:
 
-The configured media playlist holds 30 four-second segments (two minutes), with
-another playlist's worth retained on disk for slow/retried segment downloads.
-This extends available history without requesting more client buffering or
-moving the normal live start. Epoch-based segment numbering avoids reusing
-cached filenames after a producer restart. Existing master/segment files are
-cleared on broadcast startup using the same restricted filename whitelist.
+   ```bash
+   npm run lkp -- broadcast status
+   journalctl -u lkp.service --since -2h | grep -E 'Playout stalled|playout failed|stopped unexpectedly|HLS output stalled'
+   ```
 
-Both authenticated and signed media use asynchronous file streams with socket
-backpressure, proper HEAD and byte-range responses. An open file descriptor keeps
-a requested segment readable even if FFmpeg unlinks its old pathname. Cancelled
-requests stop disk reads. Signed responses remain no-store; regular segments keep
-their existing private 20-second cache. Playlist responses are always no-store.
-The web server keeps idle HTTP connections for 30 seconds, and background schedule
-polling pauses while the page is hidden and slows from two to five seconds.
+3. **Is the relay producing segments?** The newest segment should be at most a
+   few seconds old:
 
-These changes preserve the 1080p rendition, native-player preference and exclusive
-Cast handoff. They add no receiver seeks, automatic Cast reloads or startup delay.
-Activating producer options requires one restart of the existing broadcast
-service; web changes require restarting the separate web service. Neither action
-requires rescheduling or modifying programme assets.
+   ```bash
+   ls -lt --time-style=+%T runtime/internet/hls | head -4
+   ```
 
-## Observing actual playback stalls
+4. **Did delivery or the client stall?**
 
-The player reports browser waiting/playing/media errors and receiver state
-changes to authenticated, same-origin-only `POST /api/playback-health`. The server
-records whitelisted player/event enums and bounded numeric media time, buffered
-seconds, live range or media error code. Receiver idle reasons use a fixed enum.
-URLs, capabilities, credentials, device names and arbitrary fields are discarded.
-Bodies are capped at 2 KiB and ingestion at 120 reports per minute. Reporting is
-best effort and never pauses, seeks, reloads or changes playback. Receiver reports
-require the sender page to remain active and connected.
+   ```bash
+   journalctl -u lkp-internet.service --since -2h | grep -E 'HLS delivery health|Playback health|request failed'
+   ```
 
-HLS responses separately log only slow (>2 s), failed or aborted downloads, with
-media category, status and elapsed time; no request path or token is recorded.
-Review these alongside client state reports in `journalctl -u lkp-internet.service`
-to correlate an actual pause. Startup waiting and normal cancellations when
-casting/stopping can appear too; neither alone establishes a stream fault. Logs
-use the existing system journal's retention. No new media rendition or repeated
-probe stream is started.
+   | Pattern | Likely cause |
+   | --- | --- |
+   | Slow or aborted segment downloads around the stall | Network path: Pi Wi-Fi, Funnel relay, or the viewer's connection |
+   | `waiting` reports with near-zero `bufferAhead`, no slow downloads | Viewer device or browser |
+   | Several viewers stall at the same moment | Pi upstream or playout |
+   | Playout stall or failure at the same time | Source: media drive, encoder, or CPU contention |
+
+5. **CPU contention or throttling.** Weather rendering and content acquisition
+   share CPU cores 0–1 with the live encoder at idle priority.
+
+   ```bash
+   systemctl list-units 'lkp-*' --state=active
+   vcgencmd get_throttled   # 0x0 means no under-voltage or thermal throttling
+   vcgencmd measure_temp
+   ```
+
+6. **Storage.** HLS writes about 44 GB a day. Check which disk holds the window
+   and that it has space. Slow SD-card writes can delay segment publication.
+
+   ```bash
+   findmnt -T runtime/internet/hls
+   df -h runtime/internet/hls
+   ```
+
+7. **Network.**
+
+   ```bash
+   nmcli -f IN-USE,SIGNAL,RATE device wifi list
+   tailscale netcheck
+   tailscale funnel status
+   ```
+
+8. **DVB-T only.** Read `DVB-T elastic buffer` lines in the `lkp.service`
+   journal. Slowly rising `inserted` or `dropped` counts are normal clock-drift
+   compensation. A rising `underruns` count means the transport stream stopped
+   arriving (look for playout stalls at that time). If the transmitter itself
+   stops, playout reports `HackRF transmitter stopped unexpectedly` and systemd
+   restarts the service.

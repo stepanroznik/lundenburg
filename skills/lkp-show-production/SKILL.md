@@ -1,6 +1,6 @@
 ---
 name: lkp-show-production
-description: Design, script, voice, animate, review, render, or extend Lundenburg Kids Premium weather programmes, intermission skits, channel idents, reusable character scenes, or Lundenburg Nacht branding and bumpers in the existing TypeScript/Remotion production pipeline. Use for LKP character dialogue, multilingual ElevenLabs speech, silent seasonal shorts, branded graphics, maps, props, foley, storyboards, contact-sheet review, or render preparation.
+description: Design, script, voice, animate, review, render, or extend Lundenburg Kids Premium weather programmes, intermission skits, channel idents, reusable character scenes, or Lundenburg Nacht branding and bumpers in the existing TypeScript/Remotion production pipeline. Use for LKP character dialogue, multilingual ElevenLabs speech, silent seasonal shorts, branded graphics, maps, props, foley, storyboards, contact-sheet review, or render preparation. Also use when changing or diagnosing LKP playout, DVB-T transmission, the HLS web player, Tailscale Funnel or Chromecast delivery.
 ---
 
 # LKP Show Production
@@ -173,6 +173,38 @@ using a one-file size estimate. Recover completed streams locally after interrup
 ## Christmas intermissions
 
 Jeschischek is a Czech-only seasonal visitor in the shared character registry and SVG rig; keep weather's four city presenters separate from the full `CharacterId` cast. His approved brown hedgehog design has a small cream face inset into the quills, a red cape over a green coat, a full collar, and a wing rooted underneath the cape at the shoulder. Preserve the approved head/ear proportions and shared parcel attachment points. Reuse his cached speech and vector gifts/wings. Christmas films carry annual `availability: christmas`, enforced by the shared Prague whole-asset availability helper in scheduling and at playout. Use the ordinary intermission mix with preference for the Christmas collection; the user explicitly replaced the original fixed daily-slot proposal. Do not add Christmas clock slots or a second scheduler. Preserve normal idents, hard programme/profile anchors and persistent restart seeks. Selected `intermissions:publish --id ...` retains previously reviewed masters, avoiding regeneration of the older collection. The Tió remains a domestic gift-pooping log; coordinated international deliveries are LKP fiction. See INTERMISSIONS.md for scripts, durations, preview and rendering commands. The explicit `scripts/finish-christmas.ts` background workflow records tests, render QC, backups, source synchronization, acquisition activation and publication separately; do not expose the new seasonal library to older workers still in flight.
+
+## Broadcast and Internet streaming
+
+Read [INTERNET_STREAMING.md](../../INTERNET_STREAMING.md) and the README's
+playout and systemd sections before touching delivery. The essentials:
+
+- Services: `lkp.service` runs playout (FFmpeg per piece, pacer, TSDuck and the
+  HackRF transmitter in DVB modes, the HLS relay in Internet modes).
+  `lkp-internet.service` is the authenticated web player on `127.0.0.1:8080`.
+  `lkp-funnel.service` publishes it through Tailscale Funnel.
+  `broadcast.mode` in `config/lkp.yaml` (`dvb`, `internet`, `both`) selects outputs.
+- Restart scope: web player changes need only `lkp-internet.service`; relay,
+  pacer, transmitter or playout changes need `lkp.service`. Restarting the web
+  player invalidates every Chromecast link. Restarting playout interrupts the
+  channel and clears the HLS window. Never start, stop or restart any of these
+  unless the request explicitly asks for it.
+- Credentials: `/etc/lkp-stream.env` is root-owned. Inspect only variable names
+  and permissions; never print, log or commit its values.
+- Liveness: playout ends a piece whose encoder is silent for 20 s, exits for
+  systemd when outputs stop accepting data or the HLS playlist stops updating,
+  and feeds a 90 s systemd watchdog (needs `NotifyAccess=all` in the installed
+  unit). The transmitter's elastic buffer absorbs Pi/HackRF clock drift and logs
+  `DVB-T elastic buffer` every minute. `scripts/transmit.py` imports
+  `scripts/elastic_ts.py`; deploy them together.
+- Diagnosing lag: follow the troubleshooting steps in INTERNET_STREAMING.md
+  (playout status, segment freshness, `HLS delivery health` and
+  `Playback health` journal lines, CPU contention, storage, network) before
+  changing code.
+- Tests: `node --import tsx --test test/internet-*.test.ts test/playout-watchdog.test.ts test/transport.test.ts`
+  and `python3 -m unittest discover -s test -p 'test_*.py'`. GNU Radio and the
+  HackRF exist only on the Pi, so transmitter changes need a supervised RF check
+  there.
 
 ## Work economically
 
