@@ -89,19 +89,25 @@ Checked 2026-11-29; it fits the existing design:
 - "Out of usage" is already a distinct error: `AiError` kind `allowance`
   (`src/ai/errors.ts`). Fall back on `allowance`, `rate-limit` and `service`;
   don't fall back on `configuration` or `output`.
-- Use the official `@anthropic-ai/sdk` with structured output
-  (`output_config.format`) against the existing `nachtSchema`, and keep the Ajv
+- No extra cost: Claude runs through the Claude Code CLI installed on the Pi
+  and signed in with the existing Claude subscription (no API key, no
+  pay-per-use). Call it headless, e.g. `claude -p --model haiku
+  --output-format json --json-schema <nachtSchema>` with all tools disabled,
+  the prompt on stdin, and a timeout. Requests count against the
+  subscription's usage limits, shared with interactive use; keep the shared
+  daily request cap.
+- Map the CLI's "usage limit reached" result to `allowance` and a signed-out
+  CLI to `authentication`, so the fallback to ChatGPT works. Keep the Ajv
   validation (`validateNachtClassification`) as the final check for both
   providers.
-- Claude needs an Anthropic API key (`ANTHROPIC_API_KEY` in
-  `runtime/weather/credentials.env`; a Claude.ai subscription can't be used
-  here). It is pay-per-use, but Haiku is cheap: the 120 requests/day cap costs
-  a few cents a day at most.
+- The Pi is aarch64 and has no Claude Code yet; install it with the native
+  installer for the `lundenburg` user and sign in once (browser sign-in,
+  done by the user).
 - Record which provider decided in the cached classification and the
-  acquisition history, and keep the shared daily request cap.
+  acquisition history.
 - `npm run acquisition` should show whether each provider is available.
 
 Done when: LN candidates are classified by either provider at random, an
 exhausted provider falls back to the other automatically, both paths are
-covered by tests with mocked providers, and it runs on the Pi with the key in
-place.
+covered by tests with mocked providers, and it runs on the Pi with Claude Code
+signed in.
