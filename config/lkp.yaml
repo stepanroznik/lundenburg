@@ -64,7 +64,7 @@ epg:
 
 broadcast:
   # dvb = HackRF only; internet = authenticated HLS only; both = shared encode to both.
-  mode: internet
+  mode: both
   frequencyHz: 634000000
   gainDb: 21
   amplitude: 0.8
