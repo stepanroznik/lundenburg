@@ -12,7 +12,7 @@ import pmt
 SAMPLE_RATE = 64_000_000 / 7
 HACKRF_SAMPLE_RATE = 10_000_000
 MAX_TX_GAIN_DB = 30
-DEFAULT_TX_GAIN_DB = 21
+DEFAULT_TX_GAIN_DB = 16
 
 
 class Transmitter(gr.top_block):

@@ -2,7 +2,7 @@
 
 LKP uses its SQLite schedule as the reference television timeline. A cold start at 18:31 during an event scheduled for 18:24:30 seeks 6:30 into that event. During continuous playout, EOF advances to the next piece without replaying or freezing the ending. Early running is carried forward and recovered with suitable longer or shorter published intermissions; the stored schedule remains unchanged.
 
-The application is TypeScript. FFmpeg/ffprobe handle media. The same encoded H.264/MP2 transport stream can feed TSDuck/GNU Radio for DVB-T, a lightweight HLS relay for Internet viewing, or both. RF is never used by tests and requires an explicit acknowledgement. The configured and transmitter-level default gain is **21 dB**.
+The application is TypeScript. FFmpeg/ffprobe handle media. The same encoded H.264/MP2 transport stream can feed TSDuck/GNU Radio for DVB-T, a lightweight HLS relay for Internet viewing, or both. RF is never used by tests and requires an explicit acknowledgement. The configured and transmitter-level default gain is **16 dB**.
 
 The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 0–1, leaving cores 2–3 available to GNU Radio and the HackRF path. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
 
@@ -435,10 +435,10 @@ npm run broadcast:start -- --rf --i-understand-rf
 Override the configured HackRF TX gain for one run (valid range: 0–30 dB):
 
 ```bash
-npm run broadcast:start -- --rf --i-understand-rf --gain 16
+npm run broadcast:start -- --rf --i-understand-rf --gain 18
 ```
 
-The command above starts the continuous TSDuck/GNU Radio pipeline with the explicit **16 dB** override; without `--gain`, the configured default is **21 dB**. Stop with Ctrl-C. The unit keeps stable IDs and PIDs while child FFmpeg processes change at authoritative boundaries.
+The command above starts the continuous TSDuck/GNU Radio pipeline with an explicit **18 dB** override; without `--gain`, the configured default is **16 dB** (14 dB visibly degraded the farthest receiver in the November 2026 test). Stop with Ctrl-C. The unit keeps stable IDs and PIDs while child FFmpeg processes change at authoritative boundaries.
 
 ## systemd
 
@@ -463,7 +463,7 @@ journalctl -u lkp.service -u lkp-internet.service -u lkp-funnel.service -f
 The player binds only to `127.0.0.1`; Tailscale Funnel is the public TLS
 boundary. HTTP Basic authentication is enforced before the HTML, schedule API,
 HLS playlist, and every media segment. Review `/etc/lkp.env`, especially the RF
-acknowledgement and 21 dB gain, before enabling a mode containing DVB-T. Services
+acknowledgement and 16 dB gain, before enabling a mode containing DVB-T. Services
 restart after failure and terminate supervised children cleanly on stop.
 Enabled units start on boot, so playout resumes after a power cut; the
 `media-mount.conf` drop-in orders playout after the media drive's mount and its
