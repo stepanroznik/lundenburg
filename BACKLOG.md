@@ -64,9 +64,10 @@ Added 2026-11-28. Every video acquired from YouTube should be checked against
 - yt-dlp supports this (`--sponsorblock-remove sponsor,selfpromo`); check how
   it interacts with the existing quality checks, durations, schedule entries
   and editorial markers before enabling it.
-- Videos already in the published schedule must keep a valid duration: replace
-  them only through the guarded media-replacement path.
+- Trimmed videos get shorter, so future schedule entries that use them must be
+  re-planned around the new lengths (not padded). Replace them through the
+  guarded media-replacement path, which updates the schedule and EPG safely.
 
 Done when: new YouTube downloads arrive without sponsor and self-promotion
-segments, the existing library has been processed, and schedule durations
-match the trimmed files.
+segments, the existing library has been processed, and the schedule has been
+re-planned with the trimmed lengths.
