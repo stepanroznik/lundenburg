@@ -242,6 +242,25 @@ test('LN cleanup never follows a linked episode directory or linked media file',
   }finally{f.close();}
 });
 
+test('a rebuild during an airing counts that programme and does not repeat it next', () => {
+  const f = fixture();
+  try {
+    const [airing, ...others] = [1, 2, 3].map(n => ({ ...item('science', n, 12 * 60_000), broadcast: policy() }));
+    for (const m of [airing!, ...others]) { m.mediaPath = path.join(f.root, m.id + '.mp4'); fs.writeFileSync(m.mediaPath, 'fixture'); }
+    f.db.upsertMedia([airing!, ...others]);
+    const start = ms('2026-10-23T21:00:00'), end = start + airing!.durationMs!;
+    const onAir = { id: 'on-air', sequence: 0, mediaId: airing!.id, showId: airing!.showId, showTitle: 'Science', episodeTitle: 'On air',
+      description: 'Description', startsAtMs: start, endsAtMs: end, durationMs: end - start, mediaPath: airing!.mediaPath, subtitleLanguages: [],
+      presentation: { profile: 'ln' as const, kind: 'programme' as const } };
+    // Play history is empty: the airing programme has not completed yet.
+    const planning = { ...schedulePlanning(f.db, f.app), history: [], nowMs: start + 5 * 60_000 };
+    const rebuilt = buildScheduleEntries(f.db.listMedia(), 'airing-repeat', end, ms('2026-10-23T21:50:00'), 1, [onAir], planning);
+    const next = rebuilt.filter(e => e.presentation?.kind === 'programme').slice(0, 2).map(e => e.mediaId);
+    assert.equal(next.length, 2);
+    assert.ok(!next.includes(airing!.id), `the programme on air was scheduled again: ${next.join(', ')}`);
+  } finally { f.close(); }
+});
+
 test('playback rotation progress survives schedule replacement and duplicate completion calls', () => {
   const f = fixture();
   try {

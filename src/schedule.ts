@@ -16,7 +16,7 @@ import { eligibleFor } from './channels.js';
 import { buildProfileSchedule, type RotationRecord } from './channel-schedule.js';
 
 interface ShowBucket { id: string; weight: number; episodes: MediaItem[] }
-export interface SchedulePlanning { state?: ChildrenState; onProgress?: (progress:{date:string;events:number;completedDays:number;totalDays:number;elapsedMs:number})=>void; config: AppConfig; ads: AdAsset[]; clips: RotationClip[]; bumpers: AdBumper[]; partitionEndMs?: number; history?: RotationRecord[]; reserved?: ScheduleEntry[] }
+export interface SchedulePlanning { state?: ChildrenState; onProgress?: (progress:{date:string;events:number;completedDays:number;totalDays:number;elapsedMs:number})=>void; config: AppConfig; ads: AdAsset[]; clips: RotationClip[]; bumpers: AdBumper[]; partitionEndMs?: number; history?: RotationRecord[]; reserved?: ScheduleEntry[]; nowMs?: number }
 export function schedulePlanning(db: LkpDatabase, config: AppConfig): SchedulePlanning {
   childrenSettings(db,config);
   return { state:childrenState(), config, ads: db.listAds(), clips: readRotationLibrary(config), bumpers: readBumpers(config),

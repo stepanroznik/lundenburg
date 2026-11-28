@@ -25,6 +25,8 @@ export function stationAssets(config: AppConfig): Map<string, PresentationAsset>
 export interface RotationRecord { mediaId: string; count: number; lastAtMs: number }
 export interface ProfilePlanning {
   onProgress?: (progress:{date:string;events:number;completedDays:number;totalDays:number;elapsedMs:number})=>void; config: AppConfig; history?: RotationRecord[]; reserved?: ScheduleEntry[];
+  /** Planning clock; tests pin it, production uses Date.now(). */
+  nowMs?: number;
 }
 export type DayPlanner = (startMs: number, endMs: number, sequence: number, previous: ScheduleEntry[]) => ScheduleEntry[];
 const blockFor = (category: string) => ({ news: 'aktuell', science: 'neugierig', education: 'neugierig', regional: 'heimat', calm: 'nachtruhe',
@@ -49,8 +51,11 @@ export function buildProfileSchedule(catalogue: MediaItem[], seed: string, start
   for (const r of planning.history ?? []) { count.set(r.mediaId, r.count); last.set(r.mediaId, r.lastAtMs); }
   const availableNight=(m:MediaItem,at:number)=>eligibleFor(m,'ln',station,at) && (!station.minimumMovieRepeatHours || !isCatalogueMovie(m) || (last.get(m.id)??0)<=at-station.minimumMovieRepeatHours*3600_000);
   const previousEntry=(entries:ScheduleEntry[],id:string)=>{for(let i=entries.length-1;i>=0;i--)if(entries[i]!.mediaId===id)return entries[i];return undefined;};
-  const now = Date.now();
-  for (const e of previousEntries) if ((!planning.history || e.startsAtMs >= now) && e.presentation?.kind === 'programme' && e.presentation.profile === 'ln') {
+  const now = planning.nowMs ?? Date.now();
+  // Play history records a programme only once it completes. A rebuild during
+  // an airing must still count that programme, or it looks unplayed and can be
+  // scheduled again minutes later. Finished entries are already in history.
+  for (const e of previousEntries) if ((!planning.history || e.endsAtMs > now) && e.presentation?.kind === 'programme' && e.presentation.profile === 'ln') {
     count.set(e.mediaId, (count.get(e.mediaId) ?? 0) + 1); last.set(e.mediaId, e.startsAtMs);
   }
   const push = (e: ScheduleEntry) => { result.push(e);if(e.presentation?.block==='aktuell' && e.presentation.kind==='programme')newsWindows.add(profileWindow(e.startsAtMs,station).startsAtMs);if(e.presentation?.profile==='lkp')dayHistory.push(e); cursor = e.endsAtMs; sequence = e.sequence + 1; };
