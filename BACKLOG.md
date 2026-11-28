@@ -13,8 +13,9 @@ December 1–25, but they are not finished. See
 - **New voice for Jeschischek.** He currently reuses Knurpsi's raw ElevenLabs
   voice with a separate processing profile
   ([characters-and-voices.md](skills/lkp-show-production/references/characters-and-voices.md)).
-  In Czech it sounds like an over-eager, pushy salesman. He needs his own voice:
-  calmer, wiser and slightly higher-pitched. It must be a voice available on
+  In Czech it sounds like an over-eager, pushy salesman with a noticeable
+  foreign accent. He needs his own voice: calmer, wiser and slightly
+  higher-pitched, with natural native-sounding Czech. It must be a voice available on
   the free ElevenLabs plan, which may limit the choice; audition several
   candidates on the same Czech lines before choosing.
 - **Character design review.** Review Jeschischek's hedgehog design (shared SVG
