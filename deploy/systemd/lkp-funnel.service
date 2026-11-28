@@ -5,11 +5,16 @@ Wants=tailscaled.service lkp-internet.service network-online.target
 
 [Service]
 Type=oneshot
+# At boot tailscaled is up before it has logged in, and funnel then fails with
+# "unexpected state: NoState". Wait until the backend is Running; retry on failure.
+ExecStartPre=/usr/bin/tailscale wait
 ExecStart=/usr/bin/tailscale funnel --bg --https=443 http://127.0.0.1:8080
 ExecStop=/usr/bin/tailscale funnel reset
 RemainAfterExit=true
-TimeoutStartSec=60
+TimeoutStartSec=90
 TimeoutStopSec=20
+Restart=on-failure
+RestartSec=15
 
 [Install]
 WantedBy=multi-user.target
