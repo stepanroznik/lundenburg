@@ -1,0 +1,59 @@
+# Passwordless routine LKP operations for the lundenburg account: start, stop,
+# restart or reset one named LKP unit, and reboot or power off the Pi. Exact
+# arguments only; everything else (installing units, editing /etc, packages)
+# still needs the password. Install with:
+#   sudo visudo -cf deploy/sudoers.d/lkp-operations &&
+#   sudo install -m 0440 -o root -g root deploy/sudoers.d/lkp-operations /etc/sudoers.d/lkp-operations
+Cmnd_Alias LKP_OPERATIONS = \
+    /usr/bin/systemctl start lkp.target,\
+    /usr/bin/systemctl stop lkp.target,\
+    /usr/bin/systemctl restart lkp.target,\
+    /usr/bin/systemctl reset-failed lkp.target,\
+    /usr/bin/systemctl start lkp.service,\
+    /usr/bin/systemctl stop lkp.service,\
+    /usr/bin/systemctl restart lkp.service,\
+    /usr/bin/systemctl reset-failed lkp.service,\
+    /usr/bin/systemctl start lkp-internet.service,\
+    /usr/bin/systemctl stop lkp-internet.service,\
+    /usr/bin/systemctl restart lkp-internet.service,\
+    /usr/bin/systemctl reset-failed lkp-internet.service,\
+    /usr/bin/systemctl start lkp-funnel.service,\
+    /usr/bin/systemctl stop lkp-funnel.service,\
+    /usr/bin/systemctl restart lkp-funnel.service,\
+    /usr/bin/systemctl reset-failed lkp-funnel.service,\
+    /usr/bin/systemctl start lkp-content.service,\
+    /usr/bin/systemctl stop lkp-content.service,\
+    /usr/bin/systemctl restart lkp-content.service,\
+    /usr/bin/systemctl reset-failed lkp-content.service,\
+    /usr/bin/systemctl start lkp-weather.service,\
+    /usr/bin/systemctl stop lkp-weather.service,\
+    /usr/bin/systemctl restart lkp-weather.service,\
+    /usr/bin/systemctl reset-failed lkp-weather.service,\
+    /usr/bin/systemctl start lkp-notifications.service,\
+    /usr/bin/systemctl stop lkp-notifications.service,\
+    /usr/bin/systemctl restart lkp-notifications.service,\
+    /usr/bin/systemctl reset-failed lkp-notifications.service,\
+    /usr/bin/systemctl start lkp-wifi-recovery.service,\
+    /usr/bin/systemctl stop lkp-wifi-recovery.service,\
+    /usr/bin/systemctl restart lkp-wifi-recovery.service,\
+    /usr/bin/systemctl reset-failed lkp-wifi-recovery.service,\
+    /usr/bin/systemctl start lkp-content.timer,\
+    /usr/bin/systemctl stop lkp-content.timer,\
+    /usr/bin/systemctl restart lkp-content.timer,\
+    /usr/bin/systemctl reset-failed lkp-content.timer,\
+    /usr/bin/systemctl start lkp-weather.timer,\
+    /usr/bin/systemctl stop lkp-weather.timer,\
+    /usr/bin/systemctl restart lkp-weather.timer,\
+    /usr/bin/systemctl reset-failed lkp-weather.timer,\
+    /usr/bin/systemctl start lkp-notifications.timer,\
+    /usr/bin/systemctl stop lkp-notifications.timer,\
+    /usr/bin/systemctl restart lkp-notifications.timer,\
+    /usr/bin/systemctl reset-failed lkp-notifications.timer,\
+    /usr/bin/systemctl start lkp-wifi-recovery.timer,\
+    /usr/bin/systemctl stop lkp-wifi-recovery.timer,\
+    /usr/bin/systemctl restart lkp-wifi-recovery.timer,\
+    /usr/bin/systemctl reset-failed lkp-wifi-recovery.timer,\
+    /usr/bin/systemctl reboot,\
+    /usr/bin/systemctl poweroff
+
+lundenburg ALL=(root) NOPASSWD: LKP_OPERATIONS
