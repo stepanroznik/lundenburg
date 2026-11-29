@@ -135,7 +135,17 @@ npm run intermissions:render -- --skip-existing --id 16-christmas-presents 17-ch
 # Publish the selected validated films while retaining existing reviewed masters:
 npm run intermissions:publish -- --id 16-christmas-presents 17-christmas-fireplace 18-christmas-letters 19-christmas-map
 npm run intermissions:gallery
+# Re-measure the lengths of the already published masters (no render, no text change):
+npm run intermissions:publish -- --remeasure
 ```
+
+Published lengths drive schedule planning, and playout ends each film at its
+planned end. A selected publication therefore re-measures every master it
+carries over instead of trusting the stored length. Before 2026-11-29 it did
+not: four films re-rendered in September kept their older lengths, so the
+schedule cut off "Soutěž v mlčení" and "Stavební povolení" and over-booked the
+channel ident. After re-rendering a master without publishing it, run
+`--remeasure`, then re-plan the future schedule.
 
 Final MP4s, SRT/VTT captions and the gallery are on the external media drive under `/mnt/lkp-media/LKP/.generated/lkp-pausenfilme/`. Original multilingual captions use the existing browser/gallery track infrastructure; these intermissions do not advertise prepared DVB subtitle streams. The broadcaster never generates voices or frames. Selected publication does not regenerate or invalidate the older fifteen broadcast masters. Failed encodes are checked before replacing a master; `--skip-existing` skips audio generation and bundling entirely when all selected masters match.
 

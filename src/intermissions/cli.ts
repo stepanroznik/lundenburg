@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { catalogue } from './catalogue.js';
 import { prepareSet } from './prepare.js';
 import { renderSet } from './render.js';
-import { publishLibrary } from './publish.js';
+import { publishLibrary, refreshPublication } from './publish.js';
 import { writeGallery } from './gallery.js';
 import { eligibleSkits } from './model.js';
 
@@ -20,5 +20,8 @@ app.command('render').option('--id <ids...>').option('--stills').option('--secon
   await renderSet(o.id??[],{stills:Boolean(o.stills),preview:Boolean(o.preview),scale,skipExisting:Boolean(o.skipExisting),...(seconds?{seconds}:{})});
 });
 app.command('gallery').action(writeGallery);
-app.command('publish').description('publish only current, verified full-HD renders for channel rotation').option('--id <ids...>', 'Publish selected reviewed films while retaining existing masters').action(o=>publishLibrary(o.id??[]));
+app.command('publish').description('publish only current, verified full-HD renders for channel rotation').option('--id <ids...>', 'Publish selected reviewed films while retaining existing masters')
+  .option('--remeasure', 'only re-measure the durations of the already published masters').action(o=>{
+    if(o.remeasure){const r=refreshPublication();for(const c of r.changed)console.log(`${c.id}: ${c.fromMs} ms -> ${c.toMs} ms`);console.log(`Re-measured publication (${r.changed.length} changed): ${r.output}`);return;}
+    publishLibrary(o.id??[]);});
 await app.parseAsync();
