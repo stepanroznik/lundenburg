@@ -111,3 +111,77 @@ Done when: LN candidates are classified by either provider at random, an
 exhausted provider falls back to the other automatically, both paths are
 covered by tests with mocked providers, and it runs on the Pi with Claude Code
 signed in.
+
+## 6. Normalize loudness across programmes and ads
+
+Added 2026-11-29. Some ads are much louder than the programmes around them.
+Everything on air (programmes, ads, bumpers, intermissions, weather) should
+play at a similar perceived volume.
+
+- Ads are re-encoded on download (`src/ads.ts`), but their audio is only
+  converted (AAC 48 kHz stereo), not loudness-normalized. Playout
+  (`src/playout.ts`) also passes audio through unchanged.
+- Measure integrated loudness (EBU R 128, ffmpeg `ebur128`/`loudnorm`) and
+  normalize to one target, e.g. −23 LUFS with a true-peak limit. Prefer
+  two-pass normalization when an asset is prepared or downloaded, so the live
+  encoder stays light on the Pi; store the measurement with the asset.
+- Backfill existing ads and check the generated assets (weather already has a
+  loudness setting in `config/weather.yaml`).
+
+Done when: switching between a programme and an ad no longer changes the
+perceived volume noticeably, the existing ad inventory is normalized, and new
+downloads are normalized automatically.
+
+## 7. Improve subtitle acquisition
+
+Added 2026-11-29. Many programmes have no subtitles. Today only sidecar `.srt`
+files and embedded tracks are used (Czech, German, English, Slovak; see the
+README's subtitle section), and the optional subtitle-service adapters are not
+used systematically.
+
+- Search free subtitle websites/APIs (e.g. OpenSubtitles' free tier,
+  Podnapisi, Titulky.com for Czech) for both the existing library and every
+  newly downloaded episode.
+- Match by show, season/episode and duration/release, and check that the
+  timing fits the actual file (reject or re-sync mismatches).
+- Store results as sidecar files and let `npm run subtitles:prepare` render
+  them for DVB. Respect each site's rate limits and terms; never contact these
+  services from the live broadcaster.
+
+Done when: a backfill has run over the library, new downloads get subtitles
+automatically where available, and a report shows which programmes still have
+none.
+
+## 8. Teletext
+
+Added 2026-11-29. Add a teletext service to the DVB-T broadcast (currently
+there is none; subtitles are DVB bitmap subtitles, not page 888).
+
+- Pages: programme guide for the coming days, now/next, a few fun pages
+  (weather, jokes, channel info, characters), and teletext subtitles
+  (page 888) as an alternative to the DVB bitmap subtitles.
+- Investigate how to insert EBU teletext into the transport stream that
+  ffmpeg/GNU Radio produce, and test it on the household TVs.
+
+Done when: the TVs show the teletext pages, the programme pages update
+automatically from the schedule, and teletext subtitles work for at least one
+subtitled programme.
+
+## 9. Show trailer interstitials
+
+Added 2026-11-29. A short trailer for each show: one LKP character (Knurpsi,
+Sisi, Schalinka, Haluschka, …) briefly introduces the show and says when it
+runs, in the show's own language, while a clip of the show plays silently
+behind them. Each trailer should be about 12 seconds at most.
+
+- Build on the intermission/character pipeline (`src/intermissions/`,
+  `src/characters/`) and the cached ElevenLabs voices; take the air times
+  from the schedule so the "when it runs" line stays correct (re-render when
+  the slot changes).
+- Choose the background clip automatically from an episode, avoiding
+  spoilers and on-screen text.
+- Later: generate a trailer automatically when a new show appears or a new
+  season arrives ("New episodes of Bluey!"), reviewed before it is published.
+
+Done when: every regular show has an approved trailer that airs as an
+interstitial, and the air-time line matches the current schedule.
