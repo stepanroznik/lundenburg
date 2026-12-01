@@ -440,6 +440,8 @@ export async function runConform(ctx: ConformContext & { limit?: number | undefi
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof ConformDeferred) { ctx.log('Conform deferred', { id: item.id, reason: message }); if (ctx.stopped?.()) break; continue; }
+      // A stop (SIGTERM) kills the encoder mid-file; that is an interruption, not a bad file.
+      if (ctx.stopped?.()) { ctx.log('Conform interrupted; original kept', { id: item.id }); break; }
       failed++;
       const s = state.items[item.id] ?? { attempts: 0 };
       state.items[item.id] = { attempts: s.attempts + 1, lastError: message.slice(0, 600), signature: fs.existsSync(item.mediaPath) ? sig(item.mediaPath) : undefined, failedAt: Date.now() };
