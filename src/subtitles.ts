@@ -37,9 +37,10 @@ export function textSubtitleTracks(entry: ScheduleEntry, media?: MediaItem): Sub
   return [...selected.values()];
 }
 
-function cacheDirectory(entry: ScheduleEntry, track: SubtitleTrack, config: AppConfig): string {
+type FileStat = { size: number; mtimeMs: number };
+export function subtitleCacheDirectory(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig, mediaStat?: FileStat): string {
   const input = track.path ?? entry.mediaPath;
-  const stat = fs.statSync(input);
+  const stat = !track.path && mediaStat ? mediaStat : fs.statSync(input);
   const hash = createHash('sha256').update(JSON.stringify({ revision, input, size: stat.size, modified: stat.mtimeMs,
     content: track.path ? createHash('sha256').update(fs.readFileSync(track.path)).digest('hex') : undefined,
     index: track.streamIndex, language: track.language, width: config.video.width, height: config.video.height,
@@ -51,13 +52,39 @@ function cacheDirectory(entry: ScheduleEntry, track: SubtitleTrack, config: AppC
 export function preparedSubtitleTracks(entry: ScheduleEntry, media: MediaItem | undefined, config: AppConfig): SubtitleTrack[] {
   return textSubtitleTracks(entry, media).flatMap(track => {
     try {
-      const file = path.join(cacheDirectory(entry, track, config), 'ready.json');
+      const file = path.join(subtitleCacheDirectory(entry, track, config), 'ready.json');
       if (!fs.existsSync(file)) return [];
       const prepared = JSON.parse(fs.readFileSync(file, 'utf8')) as Prepared;
       if (prepared.revision !== revision || !fs.existsSync(prepared.path)) return [];
       return [{ ...track, kind: 'dvb-bitmap' as const, codec: 'dvb_subtitle', path: prepared.path, streamIndex: 0 }];
     } catch { return []; }
   });
+}
+
+/**
+ * Embedded caption caches are keyed by the media file's size/mtime. A conformed
+ * replacement copies its subtitle streams bit-for-bit on the same timeline, so
+ * the rendered DVB bitmaps stay valid: link them under the replacement's key
+ * before the swap, leaving no window in which playout loses captions.
+ * Returns the number of carried tracks; uncached tracks are left alone.
+ */
+export function carryEmbeddedSubtitleCaches(media: MediaItem, from: FileStat, to: FileStat, config: AppConfig): number {
+  let carried = 0;
+  for (const track of textSubtitleTracks({ mediaPath: media.mediaPath } as ScheduleEntry, media)) {
+    if (track.path) continue;
+    const source = subtitleCacheDirectory(media, track, config, from), target = subtitleCacheDirectory(media, track, config, to);
+    const ready = path.join(source, 'ready.json');
+    if (!fs.existsSync(ready)) continue;
+    const prepared = JSON.parse(fs.readFileSync(ready, 'utf8')) as Prepared;
+    if (prepared.revision !== revision || !fs.existsSync(prepared.path)) continue;
+    fs.mkdirSync(target, { recursive: true });
+    const output = path.join(target, 'subtitles.mkv');
+    if (!fs.existsSync(output)) fs.linkSync(prepared.path, output);
+    fs.writeFileSync(path.join(target, 'ready.json.partial'), JSON.stringify({ ...prepared, path: output }, null, 2));
+    fs.renameSync(path.join(target, 'ready.json.partial'), path.join(target, 'ready.json'));
+    carried++;
+  }
+  return carried;
 }
 
 async function run(command: string, args: string[]): Promise<string> {
@@ -73,7 +100,7 @@ async function run(command: string, args: string[]): Promise<string> {
 
 export async function prepareSubtitle(entry: ScheduleEntry, track: SubtitleTrack, config: AppConfig, sourceDurationMs: number): Promise<string> {
   assertMediaStorage(config);
-  const directory = cacheDirectory(entry, track, config);
+  const directory = subtitleCacheDirectory(entry, track, config);
   const ready = path.join(directory, 'ready.json');
   if (fs.existsSync(ready)) {
     const prepared = JSON.parse(fs.readFileSync(ready, 'utf8')) as Prepared;

@@ -1,0 +1,25 @@
+# User unit: installed by scripts/install-conform-timer.sh, no root needed.
+# Re-encodes catalogue media to the native 1080p30 raster so live playout no
+# longer scales or re-times it. Runs on the cores playout leaves free
+# (encoders are pinned to 0-1) at idle CPU and I/O priority, pauses while the
+# SoC is hot or playout is behind, and never swaps an asset that is on air.
+[Unit]
+Description=Conform LKP media to the native broadcast raster off-air
+RequiresMountsFor=/mnt/lkp-media
+ConditionPathIsMountPoint=/mnt/lkp-media
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/lundenburg/lundenburg
+ExecStart=/usr/bin/node --import tsx src/cli.ts media conform --hours 23 --cpus 2,3 --delete-originals
+TimeoutStartSec=infinity
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+CPUAffinity=2 3
+MemoryHigh=768M
+MemoryMax=1G
+KillMode=control-group
+KillSignal=SIGTERM
+TimeoutStopSec=30
+NoNewPrivileges=true

@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep conforming LKP media; pick up new acquisitions
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=30min
+Persistent=false
+Unit=lkp-conform.service
+
+[Install]
+WantedBy=timers.target

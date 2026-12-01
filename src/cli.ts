@@ -13,6 +13,7 @@ import { watchEpg } from './epg-refresh.js';
 import { exportWorkbook } from './export.js';
 import { exportWeeklyGuide, guideWeek } from './weekly-guide.js';
 import { scanMedia } from './media.js';
+import { defaultConformSettings, playoutGuard, runConform } from './media-conform.js';
 import { catalogueChanges, writeCatalogue } from './catalogue-maintenance.js';
 import { runBroadcast } from './playout.js';
 import { readPlayoutStatus, timingLabel } from './playout-status.js';
@@ -89,6 +90,28 @@ media.command('report').description('summarize catalog ingest and editorial QC')
         ads: db.listAds(false).map((ad) => ({ id: ad.id, title: ad.title, durationMs: ad.durationMs, enabled: ad.enabled })),
       };
       console.log(JSON.stringify(report, null, 2));
+    } finally { db.close(); }
+  });
+
+media.command('conform').description('re-encode media to the native 1080p30 raster off-air, verify it, and swap it in at the same path')
+  .option('--dry-run', 'list the files that would be conformed, in order')
+  .option('--limit <n>', 'stop after this many files', (v) => Number.parseInt(v, 10))
+  .option('--hours <n>', 'stop starting new files after this many hours', Number.parseFloat)
+  .option('--only <ids...>', 'restrict to media IDs, show IDs or show titles')
+  .option('--delete-originals', 'delete each original once its replacement is verified and installed (default: keep it under .generated/lkp-conform/originals)')
+  .option('--include <classes...>', 'source classes to conform: decimate (50/60 fps, default), upscale (below 1080p), convert (other frame rates)')
+  .option('--cpus <list>', 'CPU list for the encoder', defaultConformSettings.cpuList)
+  .action(async (options: { dryRun?: boolean; limit?: number; hours?: number; only?: string[]; deleteOriginals?: boolean; include?: Array<'decimate' | 'upscale' | 'convert'>; cpus: string }) => {
+    const { config, db } = context();
+    let stopped = false;
+    for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => { stopped = true; });
+    const log = (message: string, fields: Record<string, unknown> = {}) =>
+      process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), level: 'info', message, ...fields })}\n`);
+    try {
+      const settings = { ...defaultConformSettings, cpuList: options.cpus, keepOriginals: !options.deleteOriginals, ...(options.include ? { include: options.include } : {}) };
+      const result = await runConform({ config, db, settings, guard: playoutGuard(config, db), log, stopped: () => stopped,
+        limit: options.limit, untilMs: options.hours ? Date.now() + options.hours * 3_600_000 : undefined, dryRun: options.dryRun, only: options.only });
+      log('Conform run finished', result);
     } finally { db.close(); }
   });
 

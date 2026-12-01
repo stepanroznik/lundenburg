@@ -201,6 +201,15 @@ playout and systemd sections before touching delivery. The essentials:
   garbage-collected and the flowgraph crashes; run
   `test/test_elastic_ts_gnuradio.py` on the Pi (null sink, no HackRF) before
   deploying transmitter changes.
+- Conformed media: `lkp-conform` (systemd user unit, `scripts/install-conform-timer.sh`)
+  re-encodes non-native sources to 1080p30 on cores 2–3 at idle priority and
+  swaps each verified file in at the same path/ID (README, "Conforming media to
+  the broadcast raster"). Never bypass its verification or on-air guard; a file
+  whose catalogue `technical.conform` is set has already been replaced.
+- DVB-T freezes without skipping are usually the live encoder missing real time:
+  cores 0–1 saturated during upscaled/high-frame-rate sources, with the
+  unpinned GNU Radio process sharing them. Check per-core load and feed stalls
+  into `tsp` before blaming RF.
 - Diagnosing lag: follow the troubleshooting steps in INTERNET_STREAMING.md
   (playout status, segment freshness, `HLS delivery health` and
   `Playback health` journal lines, CPU contention, storage, network) before

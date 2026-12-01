@@ -65,3 +65,24 @@ test('actual DVB captions survive muxing, seeking and unchanged source video', {
     assert.equal(wideDecoded.maxDepth, 4, 'Distant positioned ASS captions must fit DVB object/pixel limits');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('a conformed replacement inherits rendered embedded captions under its new file identity', async () => {
+  const { carryEmbeddedSubtitleCaches, subtitleCacheDirectory } = await import('../src/subtitles.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-subcarry-')), app = config(root);
+  try {
+    fs.mkdirSync(path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles'), { recursive: true });
+    fs.writeFileSync(path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles/render'), 'renderer');
+    const media = { ...item('s', 1), mediaPath: path.join(root, 'episode.mkv'), subtitles: [{ language: 'en', kind: 'embedded' as const, codec: 'subrip', streamIndex: 2 }] };
+    fs.writeFileSync(media.mediaPath, 'conformed');
+    const oldStat = { size: 10, mtimeMs: 1 }, newStat = { size: fs.statSync(media.mediaPath).size, mtimeMs: fs.statSync(media.mediaPath).mtimeMs };
+    const track = media.subtitles[0]!, oldDir = subtitleCacheDirectory(media, track, app, oldStat);
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.writeFileSync(path.join(oldDir, 'subtitles.mkv'), 'bitmaps');
+    fs.writeFileSync(path.join(oldDir, 'ready.json'), JSON.stringify({ revision: 'dvb-libass-v1', path: path.join(oldDir, 'subtitles.mkv'), language: 'en', width: 1920, height: 1080 }));
+    assert.equal(preparedSubtitleTracks({ mediaPath: media.mediaPath } as never, media, app).length, 0);
+    assert.equal(carryEmbeddedSubtitleCaches(media, oldStat, newStat, app), 1);
+    const [prepared] = preparedSubtitleTracks({ mediaPath: media.mediaPath } as never, media, app);
+    assert.equal(fs.readFileSync(prepared!.path!, 'utf8'), 'bitmaps');
+    assert.notEqual(path.dirname(prepared!.path!), oldDir);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

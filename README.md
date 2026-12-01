@@ -133,7 +133,7 @@ English subtitle tracks are considered by ordinary library ingest.
 SRT, ASS, and MP4 `mov_text` are text; DVB subtitles are bitmap display sets.
 LKP prepares text tracks offline with libass and FFmpeg's native DVB encoder,
 then decodes and validates the bitmap payload before publishing its cache.
-The original programme files remain immutable; captions are never burned in.
+Captions are never burned in.
 Prepared tracks live under `/mnt/lkp-media/LKP/.generated/lkp-subtitles` and
 are mapped as separate, selectable DVB streams during playout. Czech, German,
 English and Slovak have stable PIDs and explicit language descriptors.
@@ -162,6 +162,44 @@ Run preparation after new library ingest. Weather generation automatically
 prepares its original-language caption tracks when the optional converter is
 installed. This implements DVB subtitles, not teletext page 888. Internet HLS
 currently carries video/audio only and does not expose these DVB tracks.
+
+### Conforming media to the broadcast raster
+
+Playout decodes, scales, frame-rate converts and re-encodes every programme
+live on cores 0–1. Upscaled sources (720p, SD) and 50/60 fps sources can starve
+that encoder; the DVB-T feed then stalls and the picture freezes. The conform
+job removes that work once, off-air: it re-encodes the programme video to the
+channel raster (1920×1080, 30 fps, yuv420p H.264, `-tune fastdecode`) with the
+same scale/pad/fps chain playout uses, so playout's own filters become
+pass-through. Audio, embedded captions, cover art, chapters and metadata are
+copied unchanged and keep their stream indices.
+
+Each file is verified before anything is replaced: stream layout and codecs,
+duration (±0.25 s), a full decode without errors, exact packet counts for every
+copied stream, the expected frame count, and SSIM against the original at five
+points. Only then is it swapped in atomically at the same path and catalogue ID
+(backup link, rename and catalogue update in one SQLite transaction, with a
+journal that repairs or rolls back an interrupted swap). Schedules and sidecars
+are untouched; rendered DVB captions are carried to the new file identity before
+the swap. A failed file keeps its original and is retried only if it changes.
+1080p sources at 29.97/30 fps are already native and are skipped.
+
+The job runs as a systemd user unit on cores 2–3 at idle CPU and I/O priority,
+pauses while the SoC is above 76 °C or playout is behind, never swaps an asset
+on air or inside a 15-minute window around it, and keeps 40 GB free on the media
+drive. Upscaled sources go first, then high frame rates, then the rest, each in
+order of next airing. Progress: `runtime/conform/status.json`; results:
+`runtime/conform/history.jsonl`; log: `journalctl --user -u lkp-conform`.
+
+```bash
+npm run lkp -- media conform --dry-run           # list pending files in order
+npm run lkp -- media conform --only bluey --limit 1   # one file, keep the original
+bash scripts/install-conform-timer.sh            # install/enable the job (no sudo)
+```
+
+Without `--delete-originals`, replaced originals are kept under
+`.generated/lkp-conform/originals/<media-id>/`. The installed job deletes each
+original once its replacement is verified and installed.
 
 ## Logo
 
