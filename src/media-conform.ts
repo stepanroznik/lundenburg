@@ -50,6 +50,24 @@ interface Signature { size: number; mtimeMs: number }
 const sig = (file: string): Signature => { const s = fs.statSync(file); return { size: s.size, mtimeMs: s.mtimeMs }; };
 const sameSig = (a: Signature, b: Signature) => a.size === b.size && a.mtimeMs === b.mtimeMs;
 export class ConformDeferred extends Error {}
+class YoutubeConformSkipped extends Error {}
+
+function isYoutubeAcquisition(technical: MediaItem['technical']): boolean {
+  const acquisition = technical.acquisition as { source?: string; sourceUrl?: string } | undefined;
+  if (acquisition?.source === 'youtube') return true;
+  if (!acquisition?.sourceUrl || !URL.canParse(acquisition.sourceUrl)) return false;
+  const { protocol, hostname } = new URL(acquisition.sourceUrl);
+  return (protocol === 'https:' || protocol === 'http:') &&
+    (hostname === 'youtube.com' || hostname.endsWith('.youtube.com') || hostname === 'youtu.be');
+}
+
+function isYoutubeDownload(db: LkpDatabase, id: string, technical: MediaItem['technical']): boolean {
+  if (isYoutubeAcquisition(technical)) return true;
+  // Older imported items may have an acquisition record but no catalogue provenance.
+  if ((technical.acquisition as { source?: string } | undefined)?.source) return false;
+  if (!db.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='acquisition_candidates'").get()) return false;
+  return Boolean(db.db.prepare("SELECT 1 FROM acquisition_candidates WHERE catalogue_id=? AND source='youtube' AND state='imported' LIMIT 1").get(id));
+}
 
 function rate(value: string | undefined): number {
   const [a, b] = (value ?? '0/1').split('/').map(Number);
@@ -69,6 +87,7 @@ export interface ConformNeed { reason: string; priority: number }
  * fps=30 duplicates one frame every ~33 s), so it is left alone.
  */
 export function conformNeed(item: MediaItem, config: AppConfig, include: ConformClass[] = defaultConformSettings.include): ConformNeed | undefined {
+  if (isYoutubeAcquisition(item.technical)) return undefined;
   const technical = item.technical as { streams?: Stream[]; conform?: { version?: number } } | undefined;
   if (!technical?.streams || (technical.conform?.version ?? 0) >= CONFORM_VERSION) return undefined;
   if (!/\.(mkv|mp4|mov)$/i.test(item.mediaPath)) return undefined;
@@ -93,7 +112,10 @@ export function conformCandidates(db: LkpDatabase, config: AppConfig, include: C
       if (!nextAiring.has(p)) nextAiring.set(p, entry.startsAtMs);
   }
   return db.listMedia(false)
-    .flatMap(item => { const need = conformNeed(item, config, include); return need ? [{ item, ...need }] : []; })
+    .flatMap(item => {
+      const need = conformNeed(item, config, include);
+      return need && !isYoutubeDownload(db, item.id, item.technical) ? [{ item, ...need }] : [];
+    })
     .sort((a, b) => a.priority - b.priority ||
       (nextAiring.get(a.item.mediaPath) ?? Infinity) - (nextAiring.get(b.item.mediaPath) ?? Infinity) ||
       a.item.mediaPath.localeCompare(b.item.mediaPath));
@@ -310,6 +332,7 @@ export function installConformed(ctx: Pick<ConformContext, 'config' | 'db' | 'se
   const row = ctx.db.db.prepare('SELECT id,technical_json FROM media_items WHERE id=? AND media_path=?').get(item.id, original) as { id: string; technical_json: string } | undefined;
   if (!row) throw new Error('Asset is no longer in the catalogue at this path');
   const technical = JSON.parse(row.technical_json);
+  if (isYoutubeDownload(ctx.db, item.id, technical)) throw new YoutubeConformSkipped('YouTube download');
   const operation = randomUUID(), backup = path.join(dir, `original${path.extname(original)}`);
   const oldSignature = sig(original), newSignature = sig(prepared);
   const nextTechnical = { ...technical, format: { ...probe.format, filename: original }, streams: probe.streams, chapters: probe.chapters ?? technical.chapters,
@@ -324,6 +347,9 @@ export function installConformed(ctx: Pick<ConformContext, 'config' | 'db' | 'se
   try {
     ctx.db.db.transaction(() => {
       ctx.guard(original);
+      const current = ctx.db.db.prepare('SELECT technical_json FROM media_items WHERE id=? AND media_path=?').get(item.id, original) as { technical_json: string } | undefined;
+      if (!current) throw new Error('Asset is no longer in the catalogue at this path');
+      if (isYoutubeDownload(ctx.db, item.id, JSON.parse(current.technical_json))) throw new YoutubeConformSkipped('YouTube download');
       if (!sameSig(sig(original), oldSignature) || !sameSig(sig(prepared), newSignature)) throw new ConformDeferred('Asset changed before swap');
       fs.renameSync(prepared, original);
       const encoded = JSON.stringify(nextTechnical);
@@ -344,6 +370,7 @@ export function installConformed(ctx: Pick<ConformContext, 'config' | 'db' | 'se
 
 /** Encode, verify and install one item. The original stays in place unless everything passes. */
 export async function conformItem(ctx: ConformContext, item: MediaItem, onProgress?: (fraction: number) => void): Promise<Record<string, unknown>> {
+  if (isYoutubeDownload(ctx.db, item.id, item.technical)) throw new YoutubeConformSkipped('YouTube download');
   const dir = conformDirectory(ctx.config, item.id);
   fs.mkdirSync(dir, { recursive: true });
   recoverConformSwap(ctx, dir);
@@ -419,12 +446,15 @@ export async function runConform(ctx: ConformContext & { limit?: number | undefi
     for (const c of candidates) console.log(`${c.priority}\t${c.reason}\t${c.item.showTitle}\t${c.item.episodeTitle}\t${c.item.id}`);
     return { done: 0, failed: 0, remaining: candidates.length };
   }
-  let done = 0, failed = 0;
+  let done = 0, failed = 0, skipped = 0;
   for (const candidate of candidates) {
     if (ctx.stopped?.() || (ctx.limit !== undefined && done + failed >= ctx.limit) || (ctx.untilMs && Date.now() > ctx.untilMs)) break;
     const { item } = candidate;
     const fresh = ctx.db.listMedia(false).find(m => m.id === item.id);
-    if (!fresh || fresh.mediaPath !== item.mediaPath || !fs.existsSync(item.mediaPath) || !conformNeed(fresh, ctx.config, ctx.settings.include)) continue;
+    if (!fresh || fresh.mediaPath !== item.mediaPath || !fs.existsSync(item.mediaPath) || !conformNeed(fresh, ctx.config, ctx.settings.include)) {
+      skipped++;
+      continue;
+    }
     Object.assign(status, { current: { id: item.id, show: item.showTitle, title: item.episodeTitle, reason: candidate.reason, startedAt: Date.now(), progress: 0 } });
     save();
     ctx.log('Conforming media', { id: item.id, show: item.showTitle, title: item.episodeTitle, reason: candidate.reason });
@@ -439,6 +469,12 @@ export async function runConform(ctx: ConformContext & { limit?: number | undefi
       ctx.log('Conformed media installed', { id: item.id, ...result });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (error instanceof YoutubeConformSkipped) {
+        skipped++;
+        fs.rmSync(path.join(conformDirectory(ctx.config, item.id), `conformed${path.extname(item.mediaPath)}`), { force: true });
+        ctx.log('Conform skipped', { id: item.id, reason: message });
+        continue;
+      }
       if (error instanceof ConformDeferred) { ctx.log('Conform deferred', { id: item.id, reason: message }); if (ctx.stopped?.()) break; continue; }
       // A stop (SIGTERM) kills the encoder mid-file; that is an interruption, not a bad file.
       if (ctx.stopped?.()) { ctx.log('Conform interrupted; original kept', { id: item.id }); break; }
@@ -449,8 +485,8 @@ export async function runConform(ctx: ConformContext & { limit?: number | undefi
       ctx.log('Conform failed; original kept', { id: item.id, error: message.slice(0, 600) });
       fs.rmSync(path.join(conformDirectory(ctx.config, item.id), `conformed${path.extname(item.mediaPath)}`), { force: true });
     } finally {
-      delete status.current; status.done = done; status.failed = failed; status.remaining = Math.max(0, candidates.length - done - failed); save();
+      delete status.current; status.done = done; status.failed = failed; status.remaining = Math.max(0, candidates.length - done - failed - skipped); save();
     }
   }
-  return { done, failed, remaining: Math.max(0, candidates.length - done - failed) };
+  return { done, failed, remaining: Math.max(0, candidates.length - done - failed - skipped) };
 }

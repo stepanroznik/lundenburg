@@ -183,6 +183,8 @@ journal that repairs or rolls back an interrupted swap). Schedules and sidecars
 are untouched; rendered DVB captions are carried to the new file identity before
 the swap. A failed file keeps its original and is retried only if it changes.
 1080p sources at 29.97/30 fps are already native and are skipped.
+The conform job also skips downloads identified as YouTube content in the
+catalogue or acquisition records. This applies to manual conform runs too.
 
 The job runs as a systemd user unit on cores 2–3 at idle CPU and I/O priority,
 pauses while the SoC is above 76 °C or playout is behind, never swaps an asset

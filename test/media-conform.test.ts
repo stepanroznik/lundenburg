@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { AcquisitionStore } from '../src/acquisition/store.js';
 import { LkpDatabase } from '../src/database.js';
 import { ffprobe } from '../src/media.js';
 import {
@@ -37,6 +38,12 @@ test('only sources playout must scale or re-time are selected, worst first', () 
   assert.equal(every(video(1920, 1080, '30/1')), undefined);
   assert.equal(need({ technical: { ...video(1920, 1080, '50/1').technical, conform: { version: CONFORM_VERSION } } }), undefined);
   assert.equal(need({ ...video(1920, 1080, '50/1'), mediaPath: '/m/a.avi' }), undefined);
+  const withSource = (acquisition: Record<string, string>) =>
+    need({ technical: { ...video(1920, 1080, '50/1').technical, acquisition } });
+  assert.equal(withSource({ source: 'youtube' }), undefined);
+  assert.equal(withSource({ sourceUrl: 'https://youtu.be/example' }), undefined);
+  assert.equal(withSource({ sourceUrl: 'https://www.youtube.com/watch?v=example' }), undefined);
+  assert.equal(withSource({ source: 'mediathek', sourceUrl: 'https://example.org/youtube.com' })?.priority, 0);
 });
 
 test('structural validation rejects moved or missing streams and changed runtime', () => {
@@ -108,6 +115,28 @@ test('with --delete-originals the replaced original is removed only after a veri
     await runConform(f.ctx);
     assert.equal(fs.existsSync(path.join(keptOriginalsRoot(f.config), f.media.id)), false);
     assert.equal(fs.readdirSync(path.dirname(f.original)).join(), 'episode.mkv');
+  } finally { f.close(); }
+});
+
+test('a legacy YouTube download is excluded even when selected explicitly with original deletion enabled', { skip: !hasFfmpeg }, async () => {
+  const f = await fixture(false);
+  try {
+    const store = new AcquisitionStore(f.db);
+    const id = store.remember({
+      source: 'youtube', sourceId: 'example', sourceUrl: 'https://youtu.be/example', showId: f.media.showId,
+      title: f.media.episodeTitle, language: 'cs', description: '', descriptionLanguage: 'cs',
+      durationMs: f.media.durationMs, size: fs.statSync(f.original).size, broadcaster: 'YouTube',
+      components: [], compilation: false, format: '', available: true,
+    });
+    store.transition(id, 'imported', '', 0, f.media.id);
+    const original = fs.readFileSync(f.original);
+    assert.deepEqual(await runConform({ ...f.ctx, only: [f.media.id], dryRun: true }), { done: 0, failed: 0, remaining: 0 });
+    assert.deepEqual(await runConform({ ...f.ctx, only: [f.media.id] }), { done: 0, failed: 0, remaining: 0 });
+    assert.equal(fs.existsSync(conformDirectory(f.config, f.media.id)), false);
+    assert.deepEqual(fs.readFileSync(f.original), original);
+    const probe = await ffprobe('ffprobe', f.original);
+    assert.throws(() => installConformed(f.ctx, f.media, path.join(f.root, 'replacement.mkv'), probe), /YouTube download/);
+    assert.deepEqual(fs.readFileSync(f.original), original);
   } finally { f.close(); }
 });
 
