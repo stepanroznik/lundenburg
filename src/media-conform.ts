@@ -104,7 +104,7 @@ export function conformNeed(item: MediaItem, config: AppConfig, include: Conform
   return { reason: `${cls} ${label}`, priority: { decimate: 0, upscale: 1, convert: 2 }[cls] };
 }
 
-/** Candidates ordered by need, then by how soon they air, so viewers benefit first. */
+/** Bluey goes first. Within each group, order by need and next airing. */
 export function conformCandidates(db: LkpDatabase, config: AppConfig, include: ConformClass[] = defaultConformSettings.include, nowMs = Date.now()): Array<{ item: MediaItem } & ConformNeed> {
   const nextAiring = new Map<string, number>();
   for (const entry of db.listSchedule(nowMs, nowMs + 14 * 86_400_000)) {
@@ -116,7 +116,8 @@ export function conformCandidates(db: LkpDatabase, config: AppConfig, include: C
       const need = conformNeed(item, config, include);
       return need && !isYoutubeDownload(db, item.id, item.technical) ? [{ item, ...need }] : [];
     })
-    .sort((a, b) => a.priority - b.priority ||
+    .sort((a, b) => Number(b.item.showId === 'bluey') - Number(a.item.showId === 'bluey') ||
+      a.priority - b.priority ||
       (nextAiring.get(a.item.mediaPath) ?? Infinity) - (nextAiring.get(b.item.mediaPath) ?? Infinity) ||
       a.item.mediaPath.localeCompare(b.item.mediaPath));
 }

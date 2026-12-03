@@ -189,8 +189,9 @@ catalogue or acquisition records. This applies to manual conform runs too.
 The job runs as a systemd user unit on cores 2–3 at idle CPU and I/O priority,
 pauses while the SoC is above 76 °C or playout is behind, never swaps an asset
 on air or inside a 15-minute window around it, and keeps 40 GB free on the media
-drive. Upscaled sources go first, then high frame rates, then the rest, each in
-order of next airing. Progress: `runtime/conform/status.json`; results:
+drive. Eligible Bluey files go first. Within each group, high-frame-rate
+sources come first, followed by upscales and other conversions when enabled.
+Files of the same class are ordered by next airing. Progress: `runtime/conform/status.json`; results:
 `runtime/conform/history.jsonl`; log: `journalctl --user -u lkp-conform`.
 
 ```bash
