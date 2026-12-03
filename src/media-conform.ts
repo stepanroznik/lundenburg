@@ -26,12 +26,7 @@ export interface ConformSettings {
   cpuList: string; threads: number; preset: string; tune: string; crf: number; maxrate: string; bufsize: string;
   /** Pause encoding above this SoC temperature; resume below `resumeTemperatureC`. */
   maxTemperatureC: number; resumeTemperatureC: number;
-  /**
-   * Which source classes to conform. Measured on the Pi (CPU-seconds the live encoder needs per
-   * minute of programme): 1080p50 90 -> 62 (-31%), 720p50 72 -> 58 (-20%), but 720p24 56 -> 55 and
-   * 640x480 25 fps 58 -> 64 (worse, since a 1080p decode costs more than an upscale). Only decimating
-   * high-frame-rate sources pays for the encode, so that is the default.
-   */
+  /** Source classes to conform. The default targets 23.976, 24 and 25 fps. */
   include: ConformClass[];
   /** Keep each replaced original under the conform directory instead of deleting it. */
   keepOriginals: boolean;
@@ -39,9 +34,9 @@ export interface ConformSettings {
   reserveBytes: number;
 }
 
-export type ConformClass = 'decimate' | 'upscale' | 'convert';
+export type ConformClass = 'film' | 'decimate' | 'upscale' | 'convert';
 export const defaultConformSettings: ConformSettings = {
-  include: ['decimate'], cpuList: '2,3', threads: 2, preset: 'veryfast', tune: 'fastdecode', crf: 20, maxrate: '8M', bufsize: '16M',
+  include: ['film'], cpuList: '2,3', threads: 2, preset: 'veryfast', tune: 'fastdecode', crf: 20, maxrate: '8M', bufsize: '16M',
   maxTemperatureC: 76, resumeTemperatureC: 70, keepOriginals: true, reserveBytes: 40 * 1024 ** 3,
 };
 
@@ -100,7 +95,8 @@ export function conformNeed(item: MediaItem, config: AppConfig, include: Conform
   if (native) return undefined;
   const label = `${video.width}x${video.height}@${Math.round(sourceFps * 100) / 100}`;
   const cls: ConformClass = sourceFps > fps + 0.5 ? 'decimate' : video.width < width && video.height < height ? 'upscale' : 'convert';
-  if (!include.includes(cls)) return undefined;
+  const filmRate = [24000 / 1001, 24, 25].some(fps => Math.abs(sourceFps - fps) <= 0.05);
+  if (!include.includes(cls) && !(include.includes('film') && filmRate)) return undefined;
   return { reason: `${cls} ${label}`, priority: { decimate: 0, upscale: 1, convert: 2 }[cls] };
 }
 
@@ -378,6 +374,8 @@ export async function conformItem(ctx: ConformContext, item: MediaItem, onProgre
   const original = item.mediaPath, prepared = path.join(dir, `conformed${path.extname(original)}`);
   const before = sig(original);
   const probe = await ffprobe(ctx.config.media.ffprobe, original);
+  if (!conformNeed({ ...item, technical: { ...item.technical, streams: probe.streams } }, ctx.config, ctx.settings.include))
+    throw new ConformDeferred('Probed video does not match the conform selection');
   const duration = Number(probe.format.duration);
   const free = fs.statfsSync(path.dirname(original));
   if (free.bavail * free.bsize - before.size * 3 < ctx.settings.reserveBytes) throw new ConformDeferred('Media drive free-space reserve reached');

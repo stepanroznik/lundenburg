@@ -13,7 +13,7 @@ import { watchEpg } from './epg-refresh.js';
 import { exportWorkbook } from './export.js';
 import { exportWeeklyGuide, guideWeek } from './weekly-guide.js';
 import { scanMedia } from './media.js';
-import { defaultConformSettings, playoutGuard, runConform } from './media-conform.js';
+import { defaultConformSettings, playoutGuard, runConform, type ConformClass } from './media-conform.js';
 import { catalogueChanges, writeCatalogue } from './catalogue-maintenance.js';
 import { runBroadcast } from './playout.js';
 import { readPlayoutStatus, timingLabel } from './playout-status.js';
@@ -99,9 +99,9 @@ media.command('conform').description('re-encode media to the native 1080p30 rast
   .option('--hours <n>', 'stop starting new files after this many hours', Number.parseFloat)
   .option('--only <ids...>', 'restrict to media IDs, show IDs or show titles')
   .option('--delete-originals', 'delete each original once its replacement is verified and installed (default: keep it under .generated/lkp-conform/originals)')
-  .option('--include <classes...>', 'source classes to conform: decimate (50/60 fps, default), upscale (below 1080p), convert (other frame rates)')
+  .option('--include <classes...>', 'source classes to conform: film (23.976/24/25 fps, default), decimate (50/60 fps), upscale (below 1080p), convert (other frame rates)')
   .option('--cpus <list>', 'CPU list for the encoder', defaultConformSettings.cpuList)
-  .action(async (options: { dryRun?: boolean; limit?: number; hours?: number; only?: string[]; deleteOriginals?: boolean; include?: Array<'decimate' | 'upscale' | 'convert'>; cpus: string }) => {
+  .action(async (options: { dryRun?: boolean; limit?: number; hours?: number; only?: string[]; deleteOriginals?: boolean; include?: ConformClass[]; cpus: string }) => {
     const { config, db } = context();
     let stopped = false;
     for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => { stopped = true; });

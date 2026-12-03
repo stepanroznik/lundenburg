@@ -23,12 +23,13 @@ test('only sources playout must scale or re-time are selected, worst first', () 
   const need = (overrides: Partial<MediaItem>) => conformNeed({ ...item('s', 1), mediaPath: '/m/a.mkv', ...overrides }, config);
   assert.equal(need(video(1920, 1080, '30/1')), undefined);
   assert.equal(need(video(1920, 1080, '30000/1001')), undefined);
-  // Only decimating 50/60 fps sources pays for the encode by default.
-  assert.equal(need(video(1920, 1080, '50/1'))?.priority, 0);
-  assert.equal(need(video(1280, 720, '60/1'))?.priority, 0);
-  assert.equal(need(video(1280, 720, '24000/1001')), undefined);
-  assert.equal(need(video(640, 480, '25/1')), undefined);
-  assert.equal(need(video(1920, 1080, '25/1')), undefined);
+  assert.equal(need(video(1920, 1080, '50/1')), undefined);
+  assert.equal(need(video(1280, 720, '60000/1001')), undefined);
+  assert.equal(need(video(1280, 720, '60/1')), undefined);
+  assert.equal(need(video(1280, 720, '24000/1001'))?.priority, 1);
+  assert.equal(need(video(1280, 720, '24/1'))?.priority, 1);
+  assert.equal(need(video(640, 480, '25/1'))?.priority, 1);
+  assert.equal(need(video(1920, 1080, '25/1'))?.priority, 2);
   const all = ['decimate', 'upscale', 'convert'] as const;
   const every = (overrides: Partial<MediaItem>) => conformNeed({ ...item('s', 1), mediaPath: '/m/a.mkv', ...overrides }, config, [...all]);
   assert.equal(every(video(1920, 1080, '50/1'))?.priority, 0);
@@ -36,14 +37,14 @@ test('only sources playout must scale or re-time are selected, worst first', () 
   assert.equal(every(video(640, 480, '25/1'))?.priority, 1);
   assert.equal(every(video(1920, 1080, '25/1'))?.priority, 2);
   assert.equal(every(video(1920, 1080, '30/1')), undefined);
-  assert.equal(need({ technical: { ...video(1920, 1080, '50/1').technical, conform: { version: CONFORM_VERSION } } }), undefined);
-  assert.equal(need({ ...video(1920, 1080, '50/1'), mediaPath: '/m/a.avi' }), undefined);
+  assert.equal(need({ technical: { ...video(1920, 1080, '25/1').technical, conform: { version: CONFORM_VERSION } } }), undefined);
+  assert.equal(need({ ...video(1920, 1080, '25/1'), mediaPath: '/m/a.avi' }), undefined);
   const withSource = (acquisition: Record<string, string>) =>
-    need({ technical: { ...video(1920, 1080, '50/1').technical, acquisition } });
+    need({ technical: { ...video(1920, 1080, '25/1').technical, acquisition } });
   assert.equal(withSource({ source: 'youtube' }), undefined);
   assert.equal(withSource({ sourceUrl: 'https://youtu.be/example' }), undefined);
   assert.equal(withSource({ sourceUrl: 'https://www.youtube.com/watch?v=example' }), undefined);
-  assert.equal(withSource({ source: 'mediathek', sourceUrl: 'https://example.org/youtube.com' })?.priority, 0);
+  assert.equal(withSource({ source: 'mediathek', sourceUrl: 'https://example.org/youtube.com' })?.priority, 2);
 });
 
 test('structural validation rejects moved or missing streams and changed runtime', () => {
