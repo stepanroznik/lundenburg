@@ -87,7 +87,7 @@ export function conformNeed(item: MediaItem, config: AppConfig, include: Conform
   if (!technical?.streams || (technical.conform?.version ?? 0) >= CONFORM_VERSION) return undefined;
   if (!/\.(mkv|mp4|mov)$/i.test(item.mediaPath)) return undefined;
   const video = mainVideo(technical.streams);
-  if (!video?.width || !video.height) return undefined;
+  if (!video?.width || !video.height || video.height < 720) return undefined;
   const { width, height, fps } = config.video;
   const sourceFps = rate(video.avg_frame_rate) || rate(video.r_frame_rate);
   const native = video.codec_name === 'h264' && video.width === width && video.height === height &&

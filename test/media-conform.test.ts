@@ -28,13 +28,13 @@ test('only sources playout must scale or re-time are selected, worst first', () 
   assert.equal(need(video(1280, 720, '60/1')), undefined);
   assert.equal(need(video(1280, 720, '24000/1001'))?.priority, 1);
   assert.equal(need(video(1280, 720, '24/1'))?.priority, 1);
-  assert.equal(need(video(640, 480, '25/1'))?.priority, 1);
+  assert.equal(need(video(640, 480, '25/1')), undefined);
   assert.equal(need(video(1920, 1080, '25/1'))?.priority, 2);
   const all = ['decimate', 'upscale', 'convert'] as const;
   const every = (overrides: Partial<MediaItem>) => conformNeed({ ...item('s', 1), mediaPath: '/m/a.mkv', ...overrides }, config, [...all]);
   assert.equal(every(video(1920, 1080, '50/1'))?.priority, 0);
   assert.equal(every(video(1280, 720, '24000/1001'))?.priority, 1);
-  assert.equal(every(video(640, 480, '25/1'))?.priority, 1);
+  assert.equal(every(video(640, 480, '25/1')), undefined);
   assert.equal(every(video(1920, 1080, '25/1'))?.priority, 2);
   assert.equal(every(video(1920, 1080, '30/1')), undefined);
   assert.equal(need({ technical: { ...video(1920, 1080, '25/1').technical, conform: { version: CONFORM_VERSION } } }), undefined);
@@ -66,12 +66,12 @@ const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 
 async function fixture(keepOriginals = true) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-conform-'));
-  const config: AppConfig = { ...baseConfig(root), video: { ...baseConfig(root).video, width: 320, height: 180, fps: 30 } };
+  const config: AppConfig = { ...baseConfig(root), video: { ...baseConfig(root).video, width: 1280, height: 720, fps: 30 } };
   const dir = path.join(config.media.root, 'show');
   fs.mkdirSync(dir, { recursive: true });
   const original = path.join(dir, 'episode.mkv');
   fs.writeFileSync(path.join(root, 'cue.srt'), '1\n00:00:00,500 --> 00:00:01,500\nHallo\n');
-  const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=24:duration=3',
+  const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24:duration=3',
     '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-i', path.join(root, 'cue.srt'),
     '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-c:s', 'srt', original]);
   assert.equal(made.status, 0, made.stderr.toString());
@@ -96,7 +96,7 @@ test('a conformed file is verified and installed at the same path and ID, keepin
     assert.deepEqual(result, { done: 1, failed: 0, remaining: 0 });
     const probe = await ffprobe('ffprobe', f.original);
     const v = probe.streams.find(s => s.codec_type === 'video') as { width?: number; height?: number; avg_frame_rate?: string };
-    assert.deepEqual([v.width, v.height, v.avg_frame_rate], [320, 180, '30/1']);
+    assert.deepEqual([v.width, v.height, v.avg_frame_rate], [1280, 720, '30/1']);
     assert.deepEqual(probe.streams.map(s => s.codec_type), ['video', 'audio', 'subtitle']);
     const stored = f.db.listMedia(false)[0]!;
     assert.equal(stored.id, f.media.id);
