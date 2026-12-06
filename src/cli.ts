@@ -98,10 +98,11 @@ media.command('conform').description('re-encode media to the native 1080p30 rast
   .option('--limit <n>', 'stop after this many files', (v) => Number.parseInt(v, 10))
   .option('--hours <n>', 'stop starting new files after this many hours', Number.parseFloat)
   .option('--only <ids...>', 'restrict to media IDs, show IDs or show titles')
+  .option('--retry-failed', 'retry selected files that reached the failure limit (requires --only)')
   .option('--delete-originals', 'delete each original once its replacement is verified and installed (default: keep it under .generated/lkp-conform/originals)')
   .option('--include <classes...>', 'source classes to conform: film (23.976/24/25 fps, default), decimate (50/60 fps), upscale (below 1080p), convert (other frame rates)')
   .option('--cpus <list>', 'CPU list for the encoder', defaultConformSettings.cpuList)
-  .action(async (options: { dryRun?: boolean; limit?: number; hours?: number; only?: string[]; deleteOriginals?: boolean; include?: ConformClass[]; cpus: string }) => {
+  .action(async (options: { dryRun?: boolean; limit?: number; hours?: number; only?: string[]; retryFailed?: boolean; deleteOriginals?: boolean; include?: ConformClass[]; cpus: string }) => {
     const { config, db } = context();
     let stopped = false;
     for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => { stopped = true; });
@@ -110,7 +111,7 @@ media.command('conform').description('re-encode media to the native 1080p30 rast
     try {
       const settings = { ...defaultConformSettings, cpuList: options.cpus, keepOriginals: !options.deleteOriginals, ...(options.include ? { include: options.include } : {}) };
       const result = await runConform({ config, db, settings, guard: playoutGuard(config, db), log, stopped: () => stopped,
-        limit: options.limit, untilMs: options.hours ? Date.now() + options.hours * 3_600_000 : undefined, dryRun: options.dryRun, only: options.only });
+        limit: options.limit, untilMs: options.hours ? Date.now() + options.hours * 3_600_000 : undefined, dryRun: options.dryRun, only: options.only, retryFailed: options.retryFailed });
       log('Conform run finished', result);
     } finally { db.close(); }
   });

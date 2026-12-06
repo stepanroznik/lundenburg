@@ -8,7 +8,7 @@ import { AcquisitionStore } from '../src/acquisition/store.js';
 import { LkpDatabase } from '../src/database.js';
 import { ffprobe } from '../src/media.js';
 import {
-  CONFORM_VERSION, conformNeed, conformProblems, conformDirectory, defaultConformSettings, installConformed,
+  CONFORM_VERSION, conformArgs, conformNeed, conformProblems, conformDirectory, defaultConformSettings, installConformed,
   keptOriginalsRoot, recoverConformSwap, runConform, type ConformContext,
 } from '../src/media-conform.js';
 import type { AppConfig, MediaItem } from '../src/types.js';
@@ -63,6 +63,17 @@ test('structural validation rejects moved or missing streams and changed runtime
 });
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+
+test('encoder profile and pixel format apply only to the programme video', () => {
+  const args = conformArgs('original.mp4', 'prepared.mp4', { format: {}, streams: [
+    { index: 0, codec_type: 'audio' },
+    { index: 1, codec_type: 'video' },
+    { index: 2, codec_type: 'video', disposition: { attached_pic: 1 } },
+  ] }, baseConfig('/tmp/x'), defaultConformSettings);
+  assert.equal(args[args.indexOf('-profile:1') + 1], 'high');
+  assert.equal(args[args.indexOf('-pix_fmt:1') + 1], 'yuv420p');
+  assert.equal(args.includes('-profile:v'), false);
+});
 
 async function fixture(keepOriginals = true) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-conform-'));

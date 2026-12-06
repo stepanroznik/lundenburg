@@ -135,7 +135,7 @@ export function conformArgs(input: string, output: string, probe: ProbeResult, c
     `-c:${video.index}`, 'libx264', `-filter:${video.index}`, conformFilter(config),
     '-preset', settings.preset, ...(settings.tune ? ['-tune', settings.tune] : []), '-crf', String(settings.crf),
     '-maxrate', settings.maxrate, '-bufsize', settings.bufsize, '-g', String(config.video.fps * 2),
-    '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-threads', String(settings.threads),
+    `-profile:${video.index}`, 'high', `-pix_fmt:${video.index}`, 'yuv420p', '-threads', String(settings.threads),
     '-progress', 'pipe:1', '-nostats', output];
 }
 
@@ -251,7 +251,10 @@ export async function verifyConformed(ctx: ConformContext, original: string, con
   if (!sourceFps || Math.abs(frames - expected) > Math.max(4, expected * 0.005)) throw new Error(`Video has ${frames} frames, expected about ${Math.round(expected)}`);
   const ssim: number[] = [];
   for (const fraction of [0.1, 0.3, 0.5, 0.7, 0.9]) {
-    const at = (duration * fraction).toFixed(3);
+    // At 25 fps, whole seconds keep the source and 30 fps output on the same
+    // frame grid when the two input seeks reset their timestamps.
+    const sample = duration * fraction;
+    const at = (sourceFps === 25 && ctx.config.video.fps === 30 ? Math.floor(sample) : sample).toFixed(3);
     const out = await runFfmpeg(ctx, ['-hide_banner', '-nostdin', '-v', 'info', '-ss', at, '-i', original, '-ss', at, '-i', conformed,
       '-filter_complex', `[0:v:0]${conformFilter(ctx.config)},trim=end_frame=5[a];[1:v:0]trim=end_frame=5[b];[a][b]ssim`, '-f', 'null', '-']);
     const match = /SSIM .*All:([0-9.]+)/.exec(out);
@@ -423,7 +426,8 @@ export function playoutGuard(config: AppConfig, db: LkpDatabase, windowMs = 15 *
 export interface ConformState { items: Record<string, { attempts: number; lastError?: string; signature?: Signature | undefined; failedAt?: number }> }
 
 /** Process candidates until none remain, the time budget ends, or the worker is stopped. */
-export async function runConform(ctx: ConformContext & { limit?: number | undefined; untilMs?: number | undefined; dryRun?: boolean | undefined; only?: string[] | undefined }): Promise<{ done: number; failed: number; remaining: number }> {
+export async function runConform(ctx: ConformContext & { limit?: number | undefined; untilMs?: number | undefined; dryRun?: boolean | undefined; only?: string[] | undefined; retryFailed?: boolean | undefined }): Promise<{ done: number; failed: number; remaining: number }> {
+  if (ctx.retryFailed && !ctx.only?.length) throw new Error('Retrying failed conversions requires --only');
   const runtime = path.join(ctx.config.storage.runtimeDirectory, 'conform');
   fs.mkdirSync(runtime, { recursive: true });
   const stateFile = path.join(runtime, 'state.json'), statusFile = path.join(runtime, 'status.json'), history = path.join(runtime, 'history.jsonl');
@@ -437,7 +441,7 @@ export async function runConform(ctx: ConformContext & { limit?: number | undefi
   let candidates = conformCandidates(ctx.db, ctx.config, ctx.settings.include).filter(c => !ctx.only?.length || ctx.only.some(o => c.item.id === o || c.item.showId === o || c.item.showTitle === o));
   candidates = candidates.filter(c => {
     const s = state.items[c.item.id];
-    if (!s || s.attempts < 2 || !fs.existsSync(c.item.mediaPath)) return true;
+    if (ctx.retryFailed || !s || s.attempts < 2 || !fs.existsSync(c.item.mediaPath)) return true;
     return !s.signature || !sameSig(s.signature, sig(c.item.mediaPath)); // retry failed items only if the source changed
   });
   status.remaining = candidates.length;
