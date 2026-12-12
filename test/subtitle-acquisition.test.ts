@@ -10,6 +10,7 @@ import { subtitleBudget, subtitleProviderError } from '../src/acquisition/subtit
 import { SubtitleHttpError, subtitleRetryAt } from '../src/acquisition/subtitle-network.js';
 import { loadAcquisitionConfig, type Candidate } from '../src/acquisition/model.js';
 import { readTeletextSubtitle } from '../src/teletext-subtitles.js';
+import { validateSidecar } from '../src/acquisition/subtitle-text.js';
 import { config, item } from './helpers.js';
 
 const caption = '1\n00:00:01,000 --> 00:00:02,000\nGuten Morgen!\n';
@@ -30,6 +31,20 @@ test('all subtitle cues must fit the current edition and contain readable text',
   for (const bad of [caption + '\ninvalid', caption.replace('00:00:01', '00:99:01'),
     caption.replace('00:00:02', '00:00:12'), caption.replace('Guten Morgen!', ''), caption.replace('Guten', 'Gu\u0000ten')])
     assert.ok(!validateSrt(bad, 2500));
+});
+
+test('legacy SRT with extra separators remains usable without rewriting original captions', async () => {
+  const { root, dispose } = fixture();
+  const file = path.join(root, 'legacy.de.srt');
+  const legacy = caption + '\nDialogue on a second paragraph.\n\n2\n00:00:03,000 --> 00:00:04,000\nGuten Abend!\n';
+  try {
+    fs.writeFileSync(file, legacy);
+    assert.equal(validateSrt(legacy, 5000), false);
+    assert.equal(await validateSidecar(file, 5000, () => {}), true);
+    assert.equal(fs.readFileSync(file, 'utf8'), legacy);
+    fs.writeFileSync(file, legacy.replace('00:00:04,000', '00:01:04,000'));
+    assert.equal(await validateSidecar(file, 5000, () => {}), false);
+  } finally { dispose(); }
 });
 
 test('subtitle backfill visits unsubscribed library assets, rejects bad timing, and resumes without provider calls', async () => {

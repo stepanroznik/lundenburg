@@ -24,7 +24,9 @@ type WorkSummary = {
 interface ItemState {
   localCheckedAt?: number; nextLocalAt?: number; lookupCheckedAt?: number; nextLookupAt?: number;
   readyDvb?: number; readyTeletext?: number; prepFailed?: number;
+  validationRevision?: number;
 }
+const validationRevision = 2;
 
 export function subtitleBudget(policy: AcquisitionConfig, store: AcquisitionStore): SubtitleBudget {
   return (kind, provider) => {
@@ -151,7 +153,9 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
     const refreshSource = sourceRefresh(app, item, c, c.source === 'youtube' ? c.channelId ?? subscription?.channelId : undefined, () => guard(item.mediaPath));
     const canLookup = Boolean(c.subtitleUrl || c.subtitleSources?.length ||
       (refreshSource && !item.subtitles.some(usableSubtitle)) || (enabledProvider && c.language !== 'neutral'));
-    return { item, state, c, refreshSource, canLookup };
+    const needsRecheck = () => (state.validationRevision ?? 0) < validationRevision &&
+      item.subtitles.some(track => track.syncStatus === 'failed');
+    return { item, state, c, refreshSource, canLookup, needsRecheck };
   });
   queue.sort((a, b) => {
     const acquired = (item: MediaItem) => Number((item.technical.acquisition as { acquiredAt?: number } | undefined)?.acquiredAt ?? 0);
@@ -159,10 +163,10 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
       Number(b.item.enabled) - Number(a.item.enabled);
   });
   const result: WorkSummary = { assetsVisited: 0, readyDvb: 0, readyTeletext: 0, prepFailed: 0, acquired: 0, remainingLocal: 0, remainingLookup: 0 };
-  for (const { item, state, c, refreshSource, canLookup } of queue) {
+  for (const { item, state, c, refreshSource, canLookup, needsRecheck } of queue) {
     if (result.assetsVisited >= options.limit || Date.now() >= deadline) break;
     const lookup = !options.localOnly && canLookup && (options.id || (state.nextLookupAt ?? 0) <= now);
-    const local = options.id || (state.nextLocalAt ?? 0) <= now;
+    const local = options.id || (state.nextLocalAt ?? 0) <= now || needsRecheck();
     if (!lookup && !local) continue;
     try { guard(item.mediaPath); }
     catch (error) {
@@ -225,7 +229,7 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
         }
       }
     }
-    Object.assign(state, { localCheckedAt: attempted, nextLocalAt: attempted + (prepFailed ? dayMs : 7 * dayMs),
+    Object.assign(state, { localCheckedAt: attempted, nextLocalAt: attempted + (prepFailed ? dayMs : 7 * dayMs), validationRevision,
       readyDvb, readyTeletext, prepFailed });
     if (lookup) {
       if (!quotaLimited && !lookupFailed) state.lookupCheckedAt = attempted;
@@ -236,7 +240,7 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
     result.readyTeletext += readyTeletext;
     result.prepFailed += prepFailed;
   }
-  result.remainingLocal = queue.filter(row => !row.state.localCheckedAt).length;
+  result.remainingLocal = queue.filter(row => !row.state.localCheckedAt || row.needsRecheck()).length;
   result.remainingLookup = queue.filter(row => row.canLookup && !row.state.lookupCheckedAt).length;
   return result;
 }

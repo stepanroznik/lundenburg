@@ -49,7 +49,19 @@ export async function validateSidecar(file: string, durationMs: number, guard: (
   guard();
   if (fs.statSync(file).size > MAX_SUBTITLE_BYTES) return false;
   const text = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(file));
-  return validateSrt(await normalizeSubtitle(text, path.dirname(file), guard), durationMs);
+  if (/[\u0000\uFFFD]/.test(text)) return false;
+  const parsed = await normalizeSubtitle(text, path.dirname(file), guard);
+  if (validateSrt(parsed, durationMs)) return true;
+  if (path.extname(file).toLowerCase() !== '.srt') return false;
+  // Older broadcaster exports can contain blank lines inside cue text.
+  // Check their original clocks before using the same parser as DVB preparation,
+  // so formatting repairs cannot silently discard out-of-range timings.
+  const clocks = text.split(/\r\n?|\n/).map(line => line.trim())
+    .filter(line => /^\d{2,}:\d\d:\d\d.*-->/.test(line));
+  if (!validateSrt(clocks.map(clock => `${clock}\nCaption`).join('\n\n'), durationMs)) return false;
+  const decoded = await execute('ffmpeg', ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe',
+    '-f', 'srt', '-i', file, '-map', '0:s:0', '-c:s', 'srt', '-f', 'srt', 'pipe:1'], guard, 15_000);
+  return validateSrt(decoded, durationMs);
 }
 
 /** Publish without overwriting an operator's file, including across concurrent writers. */

@@ -239,6 +239,26 @@ recoverable from its journal. Verified staged cuts can be reused after a
 deferred installation. The regular quality repair command refuses to overwrite
 a previously shortened asset because its media timeline differs from YouTube.
 
+Deferred SponsorBlock installs are recorded in `runtime/sponsorblock/report.json`
+with a capped exponential `retryAtMs`; acquisition-lease conflicts are reported
+there instead of becoming opaque CLI failures. For a low-priority production
+backfill, install the optional user timer on the Pi:
+
+```bash
+bash scripts/install-sponsorblock-backfill-timer.sh
+systemctl --user status lkp-sponsorblock-backfill.timer
+cat runtime/sponsorblock/runner.json
+```
+
+Each timer tick attempts at most one asset and is capped at 40% of one CPU core,
+idle scheduling priority and 45 minutes. An interrupted attempt is recorded and
+backed off before it can be retried.
+The release still checks its acquisition lease, mount/storage reserve, playout
+health and protected airing window before preparing or installing anything.
+Deferred work remains queued for a later tick; runner status is saved in
+`runtime/sponsorblock/runner.json` and the service log is available through
+`journalctl --user -u lkp-sponsorblock-backfill.service`.
+
 ## Explicit quality repair downloads
 
 `scripts/redownload-quality.mjs PLAN ACTIVE_RELEASE` runs an explicitly requested
@@ -411,6 +431,9 @@ only. Source captions and sidecars must contain readable, ordered cues within
 the edition's runtime. Structural checks leave `syncStatus` as `unknown`
 because speech-level alignment has not been measured. Rejected sidecars stay
 on disk for review and are excluded from preparation and playout.
+For older SRT exports with extra paragraph separators, the worker verifies the
+original cue times and checks the output of the same FFmpeg parser used during
+preparation. It keeps the original sidecar intact.
 
 Provider operations time out after five seconds, are spaced by host, and share
 persistent local limits of 200 searches and 40 downloads per UTC day. The

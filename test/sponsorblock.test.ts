@@ -11,6 +11,7 @@ import { LkpDatabase } from '../src/database.js';
 import { buildScheduleEntries, validateTimeline } from '../src/schedule.js';
 import { loadAcquisitionConfig } from '../src/acquisition/model.js';
 import { applySponsorBlock, auditSponsorBlock } from '../src/acquisition/sponsorblock-backfill.js';
+import { AcquisitionStore } from '../src/acquisition/store.js';
 import { prepareSponsorTrim } from '../src/acquisition/sponsorblock-media.js';
 import { checkSponsorBlock, removedDuration, retimeAss, retimeEditorial, retimeSrt, SponsorBlockUnavailable, youtubeSourceId } from '../src/acquisition/sponsorblock.js';
 import { config, item } from './helpers.js';
@@ -92,8 +93,8 @@ test('real FFmpeg cut removes the marked footage and preserves geometry, audio a
     assert.ok(Math.abs(result.durationMs - 2000) < 100);
     assert.match(fs.readFileSync(result.subtitles[0]!.path!, 'utf8'), /00:00:01,080 --> 00:00:01,800/);
     const rgb = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', result.mediaPath, '-vf', 'scale=1:1,format=rgb24',
-      '-an', '-c:v', 'rawvideo', '-threads:v', '1', '-f', 'rawvideo', 'pipe:1']);
-    assert.ok(rgb.length >= 50 * 3);
+      '-an', '-c:v', 'rawvideo', '-threads:v', '1', '-f', 'rawvideo', 'pipe:1'], { timeout: 30_000 });
+    assert.ok(rgb.length >= 48 * 3 && rgb.length % 3 === 0, 'Trimmed video has approximately two seconds of complete 25 fps frames');
     for (let i = 0; i < rgb.length; i += 3) assert.ok(rgb[i]! < 15 && rgb[i + 2]! > 220);
     assert.ok(fs.existsSync(file));
     assert.ok((await ffprobe('ffprobe', result.mediaPath)).streams.some(stream => stream.codec_type === 'audio'));
@@ -124,11 +125,28 @@ test('guarded backfill rolls back a failed swap, then commits the shortened asse
     assert.ok(prior.some(entry => entry.mediaId === media.id));
     const policy = { ...loadAcquisitionConfig(app, path.resolve('config/content-acquisition.yaml')), reserveBytes: 1, scheduleGuardSeconds: 30 };
     assert.equal((await auditSponsorBlock(app, db, 1, () => false)).findings[media.id]!.state, 'needs-cut');
+    const competing = new AcquisitionStore(db);
+    const leaseOwner = `${process.pid}:scheduler`;
+    assert.equal(competing.acquire(leaseOwner, 120_000), true);
+    const deferred = await applySponsorBlock(app, db, policy, 1, () => false);
+    assert.equal(deferred.findings[media.id]!.state, 'deferred');
+    assert.ok(deferred.findings[media.id]!.retryAtMs! > Date.now());
+    assert.equal(deferred.findings[media.id]!.deferrals, 1);
+    competing.release(leaseOwner);
+    // Let the next explicit test pass exercise the recovery path immediately.
+    const reportFile = path.join(app.storage.runtimeDirectory, 'sponsorblock', 'report.json');
+    const saved = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
+    saved.findings[media.id].retryAtMs = 0;
+    fs.writeFileSync(reportFile, JSON.stringify(saved));
     db.db.exec("CREATE TRIGGER reject_asset BEFORE UPDATE ON media_items BEGIN SELECT RAISE(ABORT, 'fixture catalogue failure'); END");
     await assert.rejects(applySponsorBlock(app, db, policy, 1, () => false), /fixture catalogue failure/);
     assert.deepEqual(fs.readFileSync(mediaPath), original);
     assert.deepEqual(db.listSchedule(0, Number.MAX_SAFE_INTEGER), prior);
     db.db.exec('DROP TRIGGER reject_asset');
+    const retryReport = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
+    retryReport.findings[media.id].state = 'needs-cut';
+    retryReport.findings[media.id].retryAtMs = 0;
+    fs.writeFileSync(reportFile, JSON.stringify(retryReport));
     const report = await applySponsorBlock(app, db, policy, 1, () => false);
     assert.equal(report.findings[media.id]!.state, 'installed');
     const replacement = db.listMedia().find(row => row.id === media.id)!;

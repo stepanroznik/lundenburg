@@ -18,13 +18,15 @@ import { checkSponsorBlock, removedDuration, SponsorBlockUnavailable, youtubeSou
 import { prepareSponsorTrim, recordSponsorBlock, sponsorBlockResult } from './sponsorblock-media.js';
 
 type FileSignature = ReturnType<typeof signature>;
-type State = 'clear' | 'needs-cut' | 'installed' | 'missing' | 'review' | 'retry';
+type State = 'clear' | 'needs-cut' | 'installed' | 'missing' | 'review' | 'retry' | 'deferred' | 'processing';
 interface Finding {
   id: string;
   showId: string;
   sourceId?: string;
   state: State;
   detail?: string;
+  retryAtMs?: number;
+  deferrals?: number;
   signature?: FileSignature;
   result?: SponsorBlockResult;
 }
@@ -387,7 +389,19 @@ export async function applySponsorBlock(
   const store = new AcquisitionStore(db);
   const owner = `${process.pid}:sponsorblock`;
   const lease = 120_000;
-  if (!store.acquire(owner, lease)) throw new Deferred('Another acquisition maintenance job holds the lease');
+  if (!store.acquire(owner, lease)) {
+    const now = Date.now();
+    for (const item of catalogueYoutube(db).filter(item => id === undefined || item.id === id)) {
+      const finding = report.findings[item.id];
+      if (finding?.state !== 'needs-cut' && finding?.state !== 'deferred') continue;
+      finding.state = 'deferred';
+      finding.detail = 'Acquisition lease is held by another live job';
+      finding.deferrals = (finding.deferrals ?? 0) + 1;
+      finding.retryAtMs = now + Math.min(60 * 60_000, 30_000 * 2 ** Math.min(finding.deferrals - 1, 7));
+    }
+    saveReport(app, report);
+    return report;
+  }
   let deadline = Date.now() + lease, lost = false;
   const heartbeat = setInterval(() => {
     try { store.renew(owner, lease); deadline = Date.now() + lease; }
@@ -400,18 +414,31 @@ export async function applySponsorBlock(
   };
   const operation = randomUUID();
   const prepared: Prepared[] = [];
+  let attempted = 0;
   try {
     recoverSponsorBlockBackfill(db, app, check);
+    for (const finding of Object.values(report.findings)) {
+      if (finding.state !== 'processing') continue;
+      finding.state = 'deferred';
+      finding.detail = 'Previous SponsorBlock attempt ended before completion';
+      finding.deferrals = (finding.deferrals ?? 0) + 1;
+      finding.retryAtMs = Date.now() + Math.min(60 * 60_000, 30_000 * 2 ** Math.min(finding.deferrals - 1, 7));
+    }
     for (const item of catalogueYoutube(db).filter(item => id === undefined || item.id === id).sort((a, b) => a.durationMs - b.durationMs)) {
-      if (stopped() || prepared.length >= limit) break;
+      if (stopped() || attempted >= limit) break;
       const finding = report.findings[item.id];
-      if (finding?.state !== 'needs-cut' || !finding.result?.cuts.length || !finding.signature) continue;
+      if ((finding?.state !== 'needs-cut' && finding?.state !== 'deferred') ||
+          (finding.state === 'deferred' && (finding.retryAtMs ?? 0) > Date.now()) ||
+          !finding.result?.cuts.length || !finding.signature) continue;
+      attempted++;
       const installed = sponsorBlockResult(item);
       if (installed?.cuts.length) {
         Object.assign(finding, { state: 'installed', result: installed, signature: signature(item.mediaPath) });
         delete finding.detail;
         continue;
       }
+      finding.state = 'processing';
+      saveReport(app, report);
       try {
         check(item.mediaPath);
         if (!sameSignature(signature(item.mediaPath), finding.signature) || item.durationMs !== finding.result.sourceDurationMs)
@@ -420,17 +447,34 @@ export async function applySponsorBlock(
         if (removedDuration(result.cuts) <= 0) throw new Error('Empty SponsorBlock timeline edit');
         prepared.push(await prepare(item, result, app, policy, () => check(item.mediaPath)));
       } catch (error) {
-        finding.detail = error instanceof Deferred ? 'Waiting for playout, acquisition or storage protection' : 'Asset preparation or edition validation failed';
+        if (error instanceof Deferred) {
+          finding.state = 'deferred';
+          finding.detail = 'Waiting for playout, acquisition or storage protection';
+          finding.deferrals = (finding.deferrals ?? 0) + 1;
+          finding.retryAtMs = Date.now() + Math.min(60 * 60_000, 30_000 * 2 ** Math.min(finding.deferrals - 1, 7));
+        } else { finding.state = 'review'; finding.detail = 'Asset preparation or edition validation failed'; }
       }
       saveReport(app, report);
     }
     if (prepared.length) {
       const dir = path.join(archiveRoot(app), operation);
-      await publish(db, app, policy, store, prepared, check, operation, dir);
-      for (const entry of prepared) {
-        const finding = report.findings[entry.next.id]!;
-        Object.assign(finding, { state: 'installed', result: sponsorBlockResult(entry.next), signature: signature(entry.next.mediaPath) });
-        delete finding.detail;
+      try {
+        await publish(db, app, policy, store, prepared, check, operation, dir);
+        for (const entry of prepared) {
+          const finding = report.findings[entry.next.id]!;
+          Object.assign(finding, { state: 'installed', result: sponsorBlockResult(entry.next), signature: signature(entry.next.mediaPath) });
+          delete finding.detail;
+          delete finding.retryAtMs;
+        }
+      } catch (error) {
+        if (!(error instanceof Deferred)) throw error;
+        for (const entry of prepared) {
+          const finding = report.findings[entry.next.id]!;
+          finding.state = 'deferred';
+          finding.detail = 'Waiting for playout, acquisition or storage protection';
+          finding.deferrals = (finding.deferrals ?? 0) + 1;
+          finding.retryAtMs = Date.now() + Math.min(60 * 60_000, 30_000 * 2 ** Math.min(finding.deferrals - 1, 7));
+        }
       }
       saveReport(app, report);
     }
