@@ -4,7 +4,7 @@ import type { MediaItem, SubtitleTrack } from '../types.js';
 import type { ProbeResult } from '../media.js';
 import { editorialEnd } from '../editorial.js';
 import { acceptableAcquisitionHeight } from './adapters.js';
-import { execute, progressWatch, Quarantined, reserve, signature } from './io.js';
+import { execute, PlayoutBusy, progressWatch, Quarantined, reserve, signature } from './io.js';
 import { removedDuration, retainedRanges, retimeAss, retimeEditorial, retimePoint, retimeSrt, type SponsorBlockResult } from './sponsorblock.js';
 
 export function sponsorBlockResult(item: MediaItem): SponsorBlockResult | undefined {
@@ -126,7 +126,9 @@ export async function prepareSponsorTrim(options: TrimOptions): Promise<MediaIte
   const mapAudio = audio.flatMap((_, index) => ['-map', `[audio${index}]`, `-map_metadata:s:a:${index}`, `0:s:a:${index}`]);
   const mapSubtitles = embedded.flatMap(({ sourceIndex }, index) => ['-map', `${index + 2}:s:0`, `-map_metadata:s:s:${index}`, `0:s:${sourceIndex}`]);
   const bytes = () => fs.existsSync(output) ? signature(output).size : 0;
-  const progress = progressWatch(bytes, stallSeconds);
+  let pausedAt: number | undefined;
+  let pausedMs = 0;
+  const progress = progressWatch(bytes, stallSeconds, () => Date.now() - pausedMs);
   await execute('ffmpeg', [
     '-nostdin', '-v', 'error', '-xerror', '-threads', '1', '-filter_complex_threads', '1',
     '-i', original, '-f', 'ffmetadata', '-i', chapters, ...embedded.flatMap(({ file }) => ['-i', file]),
@@ -134,12 +136,20 @@ export async function prepareSponsorTrim(options: TrimOptions): Promise<MediaIte
     '-map_metadata', '0', '-map_chapters', '1', '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-threads:v', '1', '-fps_mode', 'vfr',
     '-c:a', 'aac', '-b:a', '192k', '-c:s', container === '.mkv' ? 'copy' : 'mov_text', output,
   ], () => {
-    guard();
+    try { guard(); }
+    catch (error) {
+      if (error instanceof PlayoutBusy) pausedAt ??= Date.now();
+      throw error;
+    }
+    if (pausedAt !== undefined) {
+      pausedMs += Date.now() - pausedAt;
+      pausedAt = undefined;
+    }
     progress();
     const written = bytes();
     if (written > ceiling) throw new Quarantined('SponsorBlock output exceeds its storage reservation');
     reserve(directory, 1024 * 1024, reserveBytes);
-  }, 0);
+  }, 0, false, 60_000);
   fs.unlinkSync(chapters);
   for (const { file } of embedded) fs.unlinkSync(file);
   const actual: ProbeResult = JSON.parse(await execute(ffprobe, ['-v', 'error', '-show_streams', '-show_format', '-show_chapters', '-of', 'json', output], guard, 30_000));

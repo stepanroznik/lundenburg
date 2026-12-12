@@ -12,6 +12,8 @@ const childGroups=new Set<number>();
 export function terminateChildren():void {for(const pid of childGroups){try{process.kill(-pid,'SIGKILL');}catch{}}}
 export class Deferred extends Error {
 }
+export class PlayoutBusy extends Deferred {
+}
 // Availability/rights can change. These episodes remain automatically monitored.
 export class Monitoring extends Deferred {
 }
@@ -68,7 +70,7 @@ export class BroadcastGuard {
     if(Date.now()>this.deadline)throw new Deferred('Run time budget reached');
     assertMediaStorage(this.app);
     const status=readPlayoutStatus(path.join(this.app.storage.runtimeDirectory,'playout-status.json'));
-    if(status?.state==='running' && processAlive(status.pid,status.updatedAtMs) && (status.stale || status.leadMs < -5000 || (status.next && !status.next.ready)))throw new Deferred('Playout is stale, behind, or awaiting its next asset');
+    if(status?.state==='running' && processAlive(status.pid,status.updatedAtMs) && (status.stale || status.leadMs < -5000 || (status.next && !status.next.ready)))throw new PlayoutBusy('Playout is stale, behind, or awaiting its next asset');
     if(!file)return;
     const now=Date.now();
     const active=this.db.db.prepare("SELECT schedule_entry_id FROM playback_log WHERE status='started' AND actual_end_ms IS NULL ORDER BY actual_start_ms DESC LIMIT 3").all() as Array<{schedule_entry_id:string}>;
@@ -79,7 +81,7 @@ export class BroadcastGuard {
     if(paths.includes(file))throw new Deferred('Asset is playing or inside the protected playout window');
   }
 }
-export async function execute(binary:string, args:string[], guard?:()=>void, timeout=60_000, captureStderr = false) : Promise<string> {
+export async function execute(binary:string, args:string[], guard?:()=>void, timeout=60_000, captureStderr = false, playoutPauseMs = 0) : Promise<string> {
     guard?.();
     return new Promise((resolve, reject) => {
         // The service cgroup also limits all descendants; these controls apply to CLI use.
@@ -105,10 +107,25 @@ export async function execute(binary:string, args:string[], guard?:()=>void, tim
         // Never print provider stderr: it can contain signed URLs or secrets.
         child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-65536); });
         const timer = timeout > 0 ? setTimeout(() => { failed = new Deferred(`${path.basename(binary)} timed out`); kill(); }, timeout) : undefined;
+        let pausedAt: number | undefined;
         const watch = setInterval(() => { try {
             guard?.();
+            if (pausedAt !== undefined && child.pid) {
+                process.kill(-child.pid, 'SIGCONT');
+                pausedAt = undefined;
+            }
         }
         catch (e) {
+            if (playoutPauseMs > 0 && e instanceof PlayoutBusy && child.pid) {
+                const now = Date.now();
+                if (pausedAt === undefined) {
+                    try {
+                        process.kill(-child.pid, 'SIGSTOP');
+                        pausedAt = now;
+                    } catch { /* The process may already have exited. */ }
+                }
+                if (pausedAt !== undefined && now - pausedAt < playoutPauseMs) return;
+            }
             failed = e instanceof Error ? e : new Error(String(e));
             kill();
         } }, 1000);

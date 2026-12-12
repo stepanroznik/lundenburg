@@ -21,7 +21,7 @@ const write = () => {
   fs.renameSync(tmp, stateFile);
 };
 write();
-const child = spawn(process.execPath, [main, 'content', 'sponsorblock', '--apply', '--limit', '1'], {
+const child = spawn(process.execPath, [main, 'content', 'sponsorblock', '--apply', '--limit', '1', '--wait-for-lease'], {
   cwd: root, env: { ...process.env, LKP_ACQUISITION_RELEASE: release }, stdio: 'inherit',
 });
 child.once('error', () => { status.state = 'failed'; status.reason = 'Could not start active release'; write(); process.exitCode = 1; });

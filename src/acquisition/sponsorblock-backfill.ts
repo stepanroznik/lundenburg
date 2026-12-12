@@ -382,14 +382,26 @@ async function publish(
 }
 
 export async function applySponsorBlock(
-  app: AppConfig, db: LkpDatabase, policy: AcquisitionConfig, limit: number, stopped: () => boolean, id?: string,
+  app: AppConfig, db: LkpDatabase, policy: AcquisitionConfig, limit: number, stopped: () => boolean, id?: string, leaseWaitMs = 0,
 ): Promise<Report> {
   assertMediaStorage(app);
-  const report = readReport(app);
   const store = new AcquisitionStore(db);
   const owner = `${process.pid}:sponsorblock`;
   const lease = 120_000;
-  if (!store.acquire(owner, lease)) {
+  const waitUntil = Date.now() + leaseWaitMs;
+  let acquired = !stopped() && store.acquire(owner, lease);
+  while (!acquired && !stopped() && Date.now() < waitUntil) {
+    await delay(2000);
+    acquired = !stopped() && store.acquire(owner, lease);
+  }
+  let report: Report;
+  try { report = readReport(app); }
+  catch (error) {
+    if (acquired) store.release(owner);
+    throw error;
+  }
+  if (!acquired) {
+    if (leaseWaitMs || stopped()) return report;
     const now = Date.now();
     for (const item of catalogueYoutube(db).filter(item => id === undefined || item.id === id)) {
       const finding = report.findings[item.id];

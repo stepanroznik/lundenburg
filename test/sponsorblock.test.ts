@@ -12,6 +12,7 @@ import { buildScheduleEntries, validateTimeline } from '../src/schedule.js';
 import { loadAcquisitionConfig } from '../src/acquisition/model.js';
 import { applySponsorBlock, auditSponsorBlock } from '../src/acquisition/sponsorblock-backfill.js';
 import { AcquisitionStore } from '../src/acquisition/store.js';
+import { execute, PlayoutBusy } from '../src/acquisition/io.js';
 import { prepareSponsorTrim } from '../src/acquisition/sponsorblock-media.js';
 import { checkSponsorBlock, removedDuration, retimeAss, retimeEditorial, retimeSrt, SponsorBlockUnavailable, youtubeSourceId } from '../src/acquisition/sponsorblock.js';
 import { config, item } from './helpers.js';
@@ -19,6 +20,17 @@ import { config, item } from './helpers.js';
 const sourceId = 'abcdefghijk';
 const hash = createHash('sha256').update(sourceId).digest('hex');
 const cuts = [{ startMs: 1000, endMs: 3000 }];
+
+test('a short playout interruption suspends and resumes the staging subprocess', async () => {
+  let checks = 0;
+  const started = Date.now();
+  const output = await execute('sh', ['-c', 'sleep 3; echo resumed'], () => {
+    if (++checks === 2 || checks === 3) throw new PlayoutBusy('Fixture playout interruption');
+  }, 10_000, false, 5000);
+  assert.equal(output.trim(), 'resumed');
+  assert.ok(checks >= 4);
+  assert.ok(Date.now() - started >= 2900);
+});
 
 function makeEpisode(file: string): void {
   execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=854x480:r=25:d=4',
