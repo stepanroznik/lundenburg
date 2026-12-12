@@ -17,7 +17,7 @@ IOWeight=10
 CPUQuota=40%
 CPUSchedulingPolicy=idle
 MemoryMax=768M
-TimeoutStartSec=45min
+TimeoutStartSec=infinity
 UNIT
 cat > "$units/lkp-sponsorblock-backfill.timer" <<'UNIT'
 [Unit]

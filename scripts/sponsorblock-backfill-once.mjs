@@ -2,7 +2,7 @@
 // media, schedule, lease, and playout checks; this wrapper only invokes one item.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const root = '/home/lundenburg/lundenburg';
 const current = '/home/lundenburg/lkp-content/current';
@@ -21,13 +21,12 @@ const write = () => {
   fs.renameSync(tmp, stateFile);
 };
 write();
-const child = spawn(process.execPath, [main, 'content', 'sponsorblock', '--apply', '--limit', '1', '--wait-for-lease'], {
-  cwd: root, env: { ...process.env, LKP_ACQUISITION_RELEASE: release }, stdio: 'inherit',
-});
-child.once('error', () => { status.state = 'failed'; status.reason = 'Could not start active release'; write(); process.exitCode = 1; });
-child.once('exit', (code, signal) => {
+try {
+  const { superviseBatch } = await import(pathToFileURL(path.join(release, 'dist/src/acquisition/supervisor.js')).href);
+  const code = await superviseBatch(main, ['content', 'sponsorblock', '--apply', '--limit', '1', '--wait-for-lease'],
+    path.join(root, 'runtime/sponsorblock/worker-status.json'), { phaseTimeoutsMs: { publishing: 15 * 60_000 } });
   status.state = code === 0 ? 'finished' : 'failed';
-  status.exitCode = code; status.signal = signal;
+  status.exitCode = code;
   if (fs.existsSync(report)) {
     try {
       const saved = JSON.parse(fs.readFileSync(report, 'utf8'));
@@ -40,4 +39,9 @@ child.once('exit', (code, signal) => {
   }
   status.finishedAt = new Date().toISOString(); write();
   if (code !== 0) process.exitCode = 1;
-});
+} catch (error) {
+  status.state = 'failed';
+  status.finishedAt = new Date().toISOString();
+  write();
+  throw error;
+}

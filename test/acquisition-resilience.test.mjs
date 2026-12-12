@@ -28,6 +28,22 @@ setTimeout(()=>{while(true){}},100);
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
 
+test('a responsive encode can run beyond the publication limit, while publishing remains bounded',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'lkp-sponsor-supervisor-'));
+  try{
+    const child=path.join(root,'worker.mjs'),status=path.join(root,'status.json');
+    fs.writeFileSync(child,`const phase=process.argv[2];
+process.send({type:'heartbeat',phase});
+const timer=setInterval(()=>process.send({type:'heartbeat',phase}),20);
+setTimeout(()=>clearInterval(timer),400);
+`);
+    const options={stallMs:1500,pollMs:25,stopGraceMs:50,phaseTimeoutsMs:{publishing:150}};
+    assert.equal(await superviseBatch(child,['encoding'],status,options),0);
+    assert.equal(await superviseBatch(child,['publishing'],status,options),1);
+    assert.equal(JSON.parse(fs.readFileSync(status,'utf8')).activity,'phase-timeout');
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
 test('schedule planning cannot block parent timers and a stalled planner is terminated',async()=>{
   let ticks=0;const timer=setInterval(()=>ticks++,10);
   try{

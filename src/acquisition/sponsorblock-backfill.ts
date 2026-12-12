@@ -16,6 +16,7 @@ import type { AcquisitionConfig } from './model.js';
 import { BroadcastGuard, Deferred, execute, reserve, sameSignature, signature, terminateChildren } from './io.js';
 import { checkSponsorBlock, removedDuration, SponsorBlockUnavailable, youtubeSourceId, type SponsorBlockResult } from './sponsorblock.js';
 import { prepareSponsorTrim, recordSponsorBlock, sponsorBlockResult } from './sponsorblock-media.js';
+import { workerPhase } from './supervisor.js';
 
 type FileSignature = ReturnType<typeof signature>;
 type State = 'clear' | 'needs-cut' | 'installed' | 'missing' | 'review' | 'retry' | 'deferred' | 'processing';
@@ -309,7 +310,14 @@ async function publish(
   reserve(app.media.root, 0, policy.reserveBytes);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const backupPath = path.join(dir, 'catalogue-before.sqlite');
-  await db.db.backup(backupPath);
+  let lastHeartbeat = now;
+  const publishHeartbeat = () => {
+    if (Date.now() - lastHeartbeat >= 5000) {
+      lastHeartbeat = Date.now();
+      workerPhase('publishing');
+    }
+  };
+  await db.db.backup(backupPath, { progress: () => { publishHeartbeat(); return 100; } });
   fs.chmodSync(backupPath, 0o600);
   syncPath(backupPath);
   const files = prepared.flatMap(entry => {
@@ -351,7 +359,7 @@ async function publish(
   };
   try {
     if (boundary) {
-      rebuildFutureSchedule(db, app, earliest, { check, onProgress: () => check(),
+      rebuildFutureSchedule(db, app, earliest, { check, onProgress: () => { check(); publishHeartbeat(); },
         untilMs: affected.at(-1)!.endsAtMs, replacement: {
           media: replacements,
           affects: entry => references(entry, ids, paths),
@@ -428,6 +436,7 @@ export async function applySponsorBlock(
   const prepared: Prepared[] = [];
   let attempted = 0;
   try {
+    workerPhase('recovering');
     recoverSponsorBlockBackfill(db, app, check);
     for (const finding of Object.values(report.findings)) {
       if (finding.state !== 'processing') continue;
@@ -452,6 +461,7 @@ export async function applySponsorBlock(
       finding.state = 'processing';
       saveReport(app, report);
       try {
+        workerPhase('encoding');
         check(item.mediaPath);
         if (!sameSignature(signature(item.mediaPath), finding.signature) || item.durationMs !== finding.result.sourceDurationMs)
           throw new Error('Source changed since the audit');
@@ -469,6 +479,7 @@ export async function applySponsorBlock(
       saveReport(app, report);
     }
     if (prepared.length) {
+      workerPhase('publishing');
       const dir = path.join(archiveRoot(app), operation);
       try {
         await publish(db, app, policy, store, prepared, check, operation, dir);
@@ -490,6 +501,7 @@ export async function applySponsorBlock(
       }
       saveReport(app, report);
     }
+    workerPhase('finishing');
     return report;
   } finally {
     clearInterval(heartbeat);

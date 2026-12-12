@@ -251,8 +251,11 @@ cat runtime/sponsorblock/runner.json
 ```
 
 Each timer tick attempts at most one asset and is capped at 40% of one CPU core,
-idle scheduling priority and 45 minutes. An interrupted attempt is recorded and
-backed off before it can be retried.
+with idle scheduling priority. Encoding can continue as long as it makes
+progress. The encoder stalls out when its staged output stops growing, and a
+separate supervisor stops an unresponsive worker. Schedule publication has a
+15-minute limit. An interrupted attempt is recorded and backed off before
+retry. A verified staged cut can be reused on a later publishing attempt.
 The timer waits up to five minutes for an active acquisition batch to release
 its lease. During encoding, a short playout health interruption pauses the
 staging process for up to one minute and resumes the same encode when playout

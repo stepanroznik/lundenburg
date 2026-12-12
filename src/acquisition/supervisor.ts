@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fork } from 'node:child_process';
 
-const phases = new Set(['starting','recovering','indexing','discovering','classifying','incoming','enriching','acquiring','preparing-subtitles','publishing','finishing']);
+const phases = new Set(['starting','recovering','indexing','discovering','classifying','incoming','enriching','acquiring','preparing-subtitles','encoding','publishing','finishing']);
 let phase = 'starting';
 export function workerPhase(value:string):void {
   if (phases.has(value)) phase = value;
@@ -15,7 +15,7 @@ export function startWorkerHeartbeat():void {
 
 /** The parent stays responsive even when a worker blocks its JS event loop. */
 export async function superviseBatch(entrypoint:string,args:string[],statusFile:string,
-  options:{stallMs?:number;pollMs?:number;stopGraceMs?:number}={}):Promise<number> {
+  options:{stallMs?:number;pollMs?:number;stopGraceMs?:number;phaseTimeoutsMs?:Readonly<Record<string, number>>}={}):Promise<number> {
   // Provider subprocesses have independent 120s timeouts; leave enough room
   // for them to fail and clean up before treating the worker itself as stuck.
   const stallMs=options.stallMs??180_000, pollMs=options.pollMs??5000, grace=options.stopGraceMs??5000;
@@ -23,6 +23,7 @@ export async function superviseBatch(entrypoint:string,args:string[],statusFile:
   const child=fork(entrypoint,args,{env:{...process.env,LKP_ACQUISITION_WORKER:'1'},stdio:['ignore','inherit','inherit','ipc'],detached:true});
   const groups=new Set<number>();
   let heartbeat=Date.now(),activity='running',stage='starting',stopping=false,finished=false;
+  let phaseStartedAt=heartbeat;
   let escalation:ReturnType<typeof setTimeout>|undefined;
   const save=()=>{
     const temporary=`${statusFile}.${process.pid}.tmp`;
@@ -40,7 +41,8 @@ export async function superviseBatch(entrypoint:string,args:string[],statusFile:
   child.on('message',(message:unknown)=>{
     const m=message as {type?:string;phase?:string;pid?:number;active?:boolean};
     if(m?.type==='heartbeat'){
-      heartbeat=Date.now();if(m.phase&&phases.has(m.phase))stage=m.phase;
+      heartbeat=Date.now();
+      if(m.phase&&phases.has(m.phase)&&m.phase!==stage){stage=m.phase;phaseStartedAt=heartbeat;}
       if(!stopping)save();
     } else if(m?.type==='child-group'&&Number.isSafeInteger(m.pid)&&m.pid!>0){
       if(m.active){groups.add(m.pid!);if(stopping)killGroups();}else groups.delete(m.pid!);
@@ -48,7 +50,10 @@ export async function superviseBatch(entrypoint:string,args:string[],statusFile:
   });
   save();
   const poll=setInterval(()=>{
-    if(!stopping&&Date.now()-heartbeat>stallMs){activity='stalled';save();stop();}
+    if(stopping)return;
+    const now=Date.now(), phaseLimit=options.phaseTimeoutsMs?.[stage]??Infinity;
+    if(now-phaseStartedAt>=phaseLimit){activity='phase-timeout';save();stop();}
+    else if(now-heartbeat>stallMs){activity='stalled';save();stop();}
   },pollMs);
   return new Promise(resolve=>{
     const finish=(code:number)=>{
