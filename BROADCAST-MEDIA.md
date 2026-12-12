@@ -6,7 +6,10 @@ LKP prepares the first on-air audio track in stereo at 48 kHz. FFmpeg measures
 it and applies two-pass EBU R 128 normalization to −23 LUFS, with a −2 dBTP
 processing ceiling. The encoded result is measured again and accepted within
 ±1 LU and below −1 dBTP. The extra headroom accommodates the broadcast MP2 and
-Internet AAC encodes. Audio below the loudness meter’s absolute gate remains
+Internet AAC encodes. The measured gain preserves programme dynamics, with
+oversampled peak limiting for transients that would exceed the ceiling.
+Sources already within 0.5 LU of the target and beneath the peak ceiling keep
+their source audio. Audio below the loudness meter’s absolute gate remains
 quiet. Assets without audio use silence once they have been indexed by the
 loudness job.
 

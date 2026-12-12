@@ -30,5 +30,13 @@ test('normalizes quiet and loud assets offline, verifies the encoded track and i
     execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '1', silent]);
     assert.equal((await prepareLoudness(silent, app, { reserveBytes: 0 })).kind, 'silent');
     assert.equal(cachedLoudness(silent, app)?.audio, undefined);
+    const transient = path.join(app.media.root, 'transient.wav');
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+      "aevalsrc=exprs='0.024*sin(2*PI*440*t)+0.88*between(mod(t,2),1.25,1.25015)':s=48000:d=6", transient]);
+    const limited = await prepareLoudness(transient, app, { reserveBytes: 0 });
+    assert.equal(limited.kind, 'normalized');
+    assert.ok(limited.input!.truePeakDb! + (-23 - limited.input!.integratedLufs!) > -2);
+    assert.ok(Math.abs(limited.output!.integratedLufs! + 23) <= 1);
+    assert.ok(limited.output!.truePeakDb! <= -1);
   } finally { fs.rmSync(root, { force: true, recursive: true }); }
 });

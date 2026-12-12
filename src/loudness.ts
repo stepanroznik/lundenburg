@@ -93,16 +93,17 @@ async function measure(file: string, guard?: () => void): Promise<Measurement> {
     rangeLu: Number(range[1]), thresholdLufs: Number(threshold[1]), offsetLu: null };
 }
 
-async function secondPass(file: string, input: Measurement, guard?: () => void): Promise<string> {
-  const gain = programmeLufs - input.integratedLufs!;
-  // Use measured constant gain for ordinary assets and retain their dynamics.
-  // Only peak-limited material needs loudnorm's oversampled dynamic pass.
-  if (input.truePeakDb !== null && input.truePeakDb + gain <= programmeTruePeak - .2) return `${stereo},volume=${gain}dB`;
+async function dynamicPass(file: string, guard?: () => void): Promise<string> {
   const log = await execute('ffmpeg', [...inputArgs(file), '-af', `${stereo},loudnorm=${target}:print_format=json`, '-f', 'null', '-'], guard, 0, true);
   const measured = loudnormMeasurement(log);
   if (measured.integratedLufs === null) throw new Error('No audible signal from loudnorm');
   return `${stereo},loudnorm=${target}:linear=true:measured_I=${measured.integratedLufs}`
     + `:measured_TP=${measured.truePeakDb ?? -99}:measured_LRA=${measured.rangeLu}:measured_thresh=${measured.thresholdLufs}:offset=${measured.offsetLu ?? 0}`;
+}
+
+function meetsTarget(output: Measurement): boolean {
+  return output.integratedLufs !== null && Math.abs(output.integratedLufs - programmeLufs) <= 1 &&
+    output.truePeakDb !== null && output.truePeakDb <= -1;
 }
 
 export async function prepareLoudness(mediaPath: string, config: AppConfig, options: LoudnessOptions = {}): Promise<LoudnessRecord> {
@@ -129,11 +130,21 @@ export async function prepareLoudness(mediaPath: string, config: AppConfig, opti
         const inputDuration = Number(probe.format.duration);
         if (!Number.isFinite(inputDuration) || inputDuration <= 0) throw new Error('Could not establish the source timeline for loudness preparation');
         reserve(config.media.generatedRoot, Math.ceil(inputDuration * 32_000), reserveBytes);
-        const filter = await secondPass(mediaPath, input, guard);
-        await execute('ffmpeg', [...inputArgs(mediaPath), '-v', 'error', '-af', filter, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', temporary], guard, 0);
-        const output = await measure(temporary, guard);
-        if (output.integratedLufs === null || Math.abs(output.integratedLufs - programmeLufs) > 1 ||
-            output.truePeakDb === null || output.truePeakDb > -1) throw new Error('Normalized audio failed EBU R 128 output checks');
+        const gain = programmeLufs - input.integratedLufs;
+        const peaksNeedLimiting = input.truePeakDb === null || input.truePeakDb + gain > programmeTruePeak - .2;
+        const amplitudeLimit = (10 ** ((programmeTruePeak - .3) / 20)).toFixed(6);
+        const filter = peaksNeedLimiting
+          ? `${stereo},aresample=192000,volume=${gain}dB,alimiter=limit=${amplitudeLimit}:attack=5:release=50:level=false:latency=true`
+          : `${stereo},volume=${gain}dB`;
+        const encode = (audioFilter: string) => execute('ffmpeg', [...inputArgs(mediaPath), '-v', 'error', '-y',
+          '-af', audioFilter, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', temporary], guard, 0);
+        await encode(filter);
+        let output = await measure(temporary, guard);
+        if (!meetsTarget(output)) {
+          await encode(await dynamicPass(mediaPath, guard));
+          output = await measure(temporary, guard);
+        }
+        if (!meetsTarget(output)) throw new Error('Normalized audio failed EBU R 128 output checks');
         record = { revision, kind: 'normalized', input, output, audioBytes: fs.statSync(temporary).size };
       }
     }
