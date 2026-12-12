@@ -106,6 +106,11 @@ function meetsTarget(output: Measurement): boolean {
     output.truePeakDb !== null && output.truePeakDb <= -1;
 }
 
+function peakLimitedGain(gain: number, ceilingDb: number): string {
+  const amplitude = (10 ** (ceilingDb / 20)).toFixed(6);
+  return `${stereo},aresample=192000,volume=${gain}dB,alimiter=limit=${amplitude}:attack=5:release=50:level=false:latency=true`;
+}
+
 export async function prepareLoudness(mediaPath: string, config: AppConfig, options: LoudnessOptions = {}): Promise<LoudnessRecord> {
   assertMediaStorage(config);
   const { guard, playoutPath, reserveBytes = minimumReserve } = options;
@@ -132,14 +137,21 @@ export async function prepareLoudness(mediaPath: string, config: AppConfig, opti
         reserve(config.media.generatedRoot, Math.ceil(inputDuration * 32_000), reserveBytes);
         const gain = programmeLufs - input.integratedLufs;
         const peaksNeedLimiting = input.truePeakDb === null || input.truePeakDb + gain > programmeTruePeak - .2;
-        const amplitudeLimit = (10 ** ((programmeTruePeak - .3) / 20)).toFixed(6);
         const filter = peaksNeedLimiting
-          ? `${stereo},aresample=192000,volume=${gain}dB,alimiter=limit=${amplitudeLimit}:attack=5:release=50:level=false:latency=true`
+          ? peakLimitedGain(gain, programmeTruePeak - .3)
           : `${stereo},volume=${gain}dB`;
         const encode = (audioFilter: string) => execute('ffmpeg', [...inputArgs(mediaPath), '-v', 'error', '-y',
           '-af', audioFilter, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', temporary], guard, 0);
         await encode(filter);
         let output = await measure(temporary, guard);
+        if (!meetsTarget(output) && output.integratedLufs !== null && output.truePeakDb !== null) {
+          // AAC reconstruction can raise the true peak. Use the measured
+          // residual and extra headroom for one bounded retry from the source.
+          const correction = Math.max(-3, Math.min(3, programmeLufs - output.integratedLufs));
+          const headroom = Math.max(.75, output.truePeakDb + 2.5);
+          await encode(peakLimitedGain(gain + correction, programmeTruePeak - headroom));
+          output = await measure(temporary, guard);
+        }
         if (!meetsTarget(output)) {
           await encode(await dynamicPass(mediaPath, guard));
           output = await measure(temporary, guard);
