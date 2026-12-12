@@ -10,6 +10,7 @@ import type { Atom } from './weather/model.js';
 import { bumperDefinitions, bumperFilm } from './advertising/model.js';
 import { renderBumpers } from './advertising/render.js';
 import { assertMediaStorage } from './media-storage.js';
+import { prepareLoudness } from './loudness.js';
 
 const run = promisify(execFile);
 
@@ -91,7 +92,7 @@ export class AdIngestService {
     const sourceResolution = Math.min(Number(sourceVideo?.width), Number(sourceVideo?.height));
     if (!Number.isFinite(sourceResolution) || sourceResolution < 360) throw new Error('Advertisement source must be at least 360p before normalization');
     const output = path.join(playoutRoot, `${metadata.id}.mp4`);
-    const partial = `${output}.partial.mp4`;
+    const partial = `${output}.${process.pid}.partial.mp4`;
     try {
       await execute('ffmpeg', [
         '-hide_banner', '-loglevel', 'warning', '-y', '-i', downloaded,
@@ -104,13 +105,15 @@ export class AdIngestService {
       const video = probe.streams?.find((stream) => stream.codec_type === 'video');
       const audio = probe.streams?.find((stream) => stream.codec_type === 'audio');
       if (!Number.isSafeInteger(durationMs) || durationMs <= 0 || video?.codec_name !== 'h264' || video.width !== 1920 || video.height !== 1080 || video.pix_fmt !== 'yuv420p' || video.avg_frame_rate !== '25/1' || audio?.codec_name !== 'aac' || Number(audio.sample_rate) !== 48000 || audio.channels !== 2) throw new Error('Normalized advertisement failed playout-profile QC');
+      assertMediaStorage(this.config);
+      const loudness = await prepareLoudness(partial, this.config, { playoutPath: output });
       fs.renameSync(partial, output);
       const ad: AdAsset = {
         id: metadata.id, title: metadata.title,
         ...(options.advertiser ?? metadata.uploader ?? metadata.channel ? { advertiser: options.advertiser ?? metadata.uploader ?? metadata.channel } : {}),
         sourceUrl: metadata.webpage_url ?? url.toString(), language: options.language ?? metadata.language ?? 'de',
         durationMs, mediaPath: output, enabled: true, tags: options.tags ?? [],
-        ...(options.ageSuitability ? { ageSuitability: options.ageSuitability } : {}), sourceMetadata: metadata,
+        ...(options.ageSuitability ? { ageSuitability: options.ageSuitability } : {}), sourceMetadata: { ...metadata, loudness },
       };
       this.db.upsertAd(ad);
       return ad;
@@ -133,6 +136,6 @@ export class AdBumperService {
         language: definition.language, text: definition.text, purpose: 'greeting', period: 'current' };
       films.push(bumperFilm(definition, await speech.get(atom, { stability: .72, style: .28 })));
     }
-    return renderBumpers(films, path.join(this.config.advertising.root, 'bumpers'), this.config.media.ffprobe, stills);
+    return renderBumpers(films, path.join(this.config.advertising.root, 'bumpers'), this.config, stills);
   }
 }

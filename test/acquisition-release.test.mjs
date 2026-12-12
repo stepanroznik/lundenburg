@@ -76,7 +76,13 @@ test('free-space storage removes byte caps, keeps editorial limits and reserves 
   } finally { fs.statfsSync = statfs; fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('educational ingestion reuses German classification, retains subtitles/markers/provenance and preserves duplicate keys', { skip: !release }, async () => {
+test('educational ingestion reuses German classification, retains subtitles/markers/provenance and preserves duplicate keys', { skip: !release }, async (t) => {
+  t.mock.method(globalThis, 'fetch', async input => {
+    assert.equal(new URL(input).hostname, 'sponsor.ajay.app');
+    return Response.json([{ videoID: 'd-uF2J9xAWQ', segments: [
+      { category: 'selfpromo', actionType: 'skip', videoDuration: 2, segment: [0.3, 0.5] },
+    ] }]);
+  });
   const load = name => import(pathToFileURL(path.join(release, `dist/src/${name}.js`)));
   const [{ ContentAcquisition }, { loadAcquisitionConfig, admission }, { LkpDatabase }, { config }, { execute, reserve, Deferred }, { EducationalClassifier, applyClassification }] = await Promise.all([
     load('acquisition/service'), load('acquisition/model'), load('database'),
@@ -108,8 +114,11 @@ test('educational ingestion reuses German classification, retains subtitles/mark
     assert.equal(item.episodeTitle, classification.title); assert.equal(item.description, classification.descriptionDe);
     assert.equal(item.audioLanguage, 'de'); assert.equal(item.season, undefined); assert.equal(item.episode, 1); assert.equal(item.technical.catalogue.episodeNumberSource, 'local');
     assert.equal(item.technical.acquisition.sourceId, c.sourceId); assert.deepEqual(item.technical.acquisition.classification, classification);
+    assert.deepEqual(item.technical.acquisition.sponsorBlock.cuts, [{ startMs: 300, endMs: 500 }]);
+    assert.ok(Math.abs(item.durationMs - 1800) < 120);
     assert.ok(item.subtitles.some(t => t.language === 'de')); assert.ok(item.editorialMarkers.some(m => m.kind === 'credits'));
-    assert.equal(item.effectiveEditorialDurationMs, 1500);
+    assert.equal(item.effectiveEditorialDurationMs, 1300);
+    assert.match(fs.readFileSync(item.subtitles.find(t => t.language === 'de').path, 'utf8'), /00:00:00,800/);
     assert.equal(service.duplicate({ ...c, classification: { ...classification, rank: 'B' } }), item.id);
     await service.index(25);
     assert.equal(service.duplicate(c), item.id);

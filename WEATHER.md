@@ -138,6 +138,10 @@ after reboot. No weather is inserted until the entire render succeeds.
 
 ## Independent Pi service
 
+Full weather renders prepare broadcast loudness and release their temporary
+Remotion bundle after rendering. Published editions also prepare text cues for
+[DVB-T teletext](BROADCAST-MEDIA.md#dvb-t-teletext).
+
 From the development workstation in this repository—not from an SSH shell on the
 Pi—run the following deployer (package installation and copying cached speech can
 exceed 30 seconds):

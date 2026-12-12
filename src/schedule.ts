@@ -163,7 +163,7 @@ export function buildScheduleEntries(
       ...(media.episode !== undefined ? { episode: media.episode } : {}), episodeTitle: media.episodeTitle,
       description: media.description, startsAtMs, endsAtMs, durationMs, mediaPath: media.mediaPath,
       ...(media.audioLanguage ? { audioLanguage: media.audioLanguage } : {}),
-      subtitleLanguages: [...new Set(media.subtitles.map((subtitle) => subtitle.language))].sort(),
+      subtitleLanguages: [...new Set(media.subtitles.filter(track => track.syncStatus !== 'failed').map(track => track.language))].sort(),
       listingVisibility: 'public', ...(playoutPlan ? { playoutPlan } : {}),
     };
     result.push(entry);
@@ -298,9 +298,44 @@ export function safeRebuildBoundary(db:LkpDatabase,earliestMs:number):ScheduleEn
   return boundary;
 }
 
+function rebuildAffectedStationBlocks(
+  catalogue: MediaItem[], prefix: ScheduleEntry[], entries: ScheduleEntry[],
+  targetEndMs: number, planning: SchedulePlanning, affects: (entry: ScheduleEntry) => boolean,
+) {
+  const rows: ScheduleEntry[] = [], generated: ScheduleEntry[] = [], unchanged: ScheduleEntry[] = [];
+  const seed = planning.config.schedule.seed;
+  const initialSequence = entries[0]!.sequence;
+  let start = 0;
+  while (start < entries.length) {
+    let next = start + 1;
+    while (next < entries.length && entries[next]!.presentation?.kind !== 'handover') next++;
+    const block = entries.slice(start, next);
+    const sequence = initialSequence + rows.length;
+    if (block.some(affects)) {
+      const startMs = block[0]!.startsAtMs;
+      const endMs = entries[next]?.startsAtMs ?? targetEndMs;
+      const reserved = block.filter(entry => entry.showId === 'lkp-weather');
+      const rebuilt = buildScheduleEntries(catalogue, seed, startMs, endMs, sequence, [...prefix, ...rows], { ...planning, reserved });
+      rows.push(...rebuilt);
+      generated.push(...rebuilt);
+    } else {
+      const retained = block.map((entry, index) => ({ ...entry, sequence: sequence + index }));
+      rows.push(...retained);
+      unchanged.push(...retained);
+    }
+    start = next;
+  }
+  return { rows, generated, unchanged };
+}
+
 export function rebuildFutureSchedule(
   db: LkpDatabase, config: AppConfig, earliestMs = Date.now() + 2 * 60_000,
-  hooks:Pick<SchedulePlanning,'onProgress'> & {check?:()=>void;untilMs?:number}={},
+  hooks:Pick<SchedulePlanning,'onProgress'> & {check?:()=>void;untilMs?:number; replacement?: {
+    media: ReadonlyMap<string, MediaItem>;
+    affects: (entry: ScheduleEntry) => boolean;
+    validateUnchanged: (entries: ScheduleEntry[]) => void;
+    install: () => void;
+  }}={},
 ): { removed: number; added: number; startMs: number; lastMs: number } {
   const bounds = db.scheduleBounds();
   if (!bounds) throw new Error('No schedule to rebuild');
@@ -308,7 +343,7 @@ export function rebuildFutureSchedule(
   if (!boundary) throw new Error('No safe future programme boundary');
   const prefix = db.listSchedule(bounds.firstMs, boundary.startsAtMs);
   const future = db.listSchedule(boundary.startsAtMs, bounds.lastMs + 1);
-  const catalogue=db.listMedia();
+  const catalogue=db.listMedia().map(media => hooks.replacement?.media.get(media.id) ?? media);
   // Routine acquisition refreshes a rolling window. Keep distant published
   // events intact rather than compiling the entire year for every batch.
   const requestedRetainedBoundary=config.station?.enabled&&hooks.untilMs!==undefined
@@ -326,24 +361,32 @@ export function rebuildFutureSchedule(
   const planning: SchedulePlanning = schedulePlanning(db, config);
   if(hooks.onProgress)planning.onProgress=hooks.onProgress;
   planning.reserved = replaced.filter(e => e.showId === 'lkp-weather');
-  const generated = buildScheduleEntries(catalogue, config.schedule.seed,
+  const rebuilt = config.station?.enabled && hooks.replacement
+    ? rebuildAffectedStationBlocks(catalogue, prefix, replaced, targetEnd, planning, hooks.replacement.affects)
+    : undefined;
+  const generated = rebuilt?.generated ?? buildScheduleEntries(catalogue, config.schedule.seed,
     boundary.startsAtMs, targetEnd, boundary.sequence, prefix, planning);
-  preserveEpgIdentities(generated,[...(planning.reserved??[]),...retained],prefix);
-  const errors = validateTimeline([...prefix.slice(-1), ...generated,...retained.slice(0,1)]);
+  const rows = rebuilt?.rows ?? generated;
+  const unchanged = [...(rebuilt?.unchanged ?? []), ...retained];
+  const firstChangedMs = generated[0]?.startsAtMs ?? boundary.startsAtMs;
+  hooks.replacement?.validateUnchanged([...prefix, ...unchanged]);
+  preserveEpgIdentities(generated,[...(planning.reserved??[]),...unchanged],prefix);
+  const errors = validateTimeline([...prefix.slice(-1), ...rows,...retained.slice(0,1)]);
   if (errors.length) throw new Error(`Rebuilt timeline is invalid: ${errors.slice(0, 3).join('; ')}`);
   db.db.transaction(() => {
     hooks.check?.();
-    if(hooks.check && boundary.startsAtMs<Date.now()+60_000)throw new Error('Schedule planning boundary expired');
+    if(hooks.check && firstChangedMs<Date.now()+60_000)throw new Error('Schedule planning boundary expired');
     const current = db.nextAfter(boundary.startsAtMs);
     if (current?.id !== boundary.id || current.startsAtMs !== boundary.startsAtMs || JSON.stringify(db.listSchedule(boundary.startsAtMs,bounds.lastMs+1))!==JSON.stringify(future)) {
       throw new Error('Schedule changed during rebuild');
     }
     db.db.prepare('DELETE FROM schedule_entries WHERE sequence >= ?').run(boundary.sequence);
-    db.insertSchedule(generated);
-    db.insertSchedule(retained.map((e,index)=>({...e,sequence:boundary.sequence+generated.length+index})));
+    db.insertSchedule(rows);
+    db.insertSchedule(retained.map((e,index)=>({...e,sequence:boundary.sequence+rows.length+index})));
+    hooks.replacement?.install();
   }).immediate();
-  return { removed: replaced.length, added: generated.length,
-    startMs: boundary.startsAtMs, lastMs: retained.at(-1)?.endsAtMs??generated.at(-1)!.endsAtMs };
+  return { removed: replaced.length - (rebuilt?.unchanged.length ?? 0), added: generated.length,
+    startMs: boundary.startsAtMs, lastMs: retained.at(-1)?.endsAtMs??rows.at(-1)!.endsAtMs };
 }
 
 export function validateTimeline(entries: ScheduleEntry[]): string[] {

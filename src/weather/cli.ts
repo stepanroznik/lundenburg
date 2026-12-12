@@ -18,6 +18,8 @@ import { acquireWeatherLock } from './lock.js';
 import { assertMediaStorage, generatedShowRoot } from '../media-storage.js';
 import { weatherEditionTitle, type Edition, type Episode, type ProgrammeMetadata } from './model.js';
 import { prepareSubtitle, textSubtitleTracks } from '../subtitles.js';
+import { prepareTeletextSubtitle } from '../teletext-subtitles.js';
+import { prepareLoudness } from '../loudness.js';
 
 const program = new Command().name('lkp-weather');
 const c = loadWeatherConfig();
@@ -69,8 +71,10 @@ async function generate(options: GenerateOptions): Promise<string> {
       const entry = publish(directory, at.getTime());
       // The standalone renderer may be deployed without the optional DVB tool.
       // Publication remains valid; subtitle preparation is independently cached.
-      if (fs.existsSync(path.join(appConfig.storage.runtimeDirectory, 'tools/dvb-subtitles/render'))) {
-        for (const track of textSubtitleTracks(entry)) {
+      for (const track of textSubtitleTracks(entry)) {
+        try { await prepareTeletextSubtitle(entry, track, appConfig, entry.durationMs); }
+        catch (error) { console.warn(`Teletext subtitle preparation failed (${track.language}): ${error instanceof Error ? error.message : String(error)}`); }
+        if (fs.existsSync(path.join(appConfig.storage.runtimeDirectory, 'tools/dvb-subtitles/render'))) {
           try { await prepareSubtitle(entry, track, appConfig, entry.durationMs); }
           catch (error) { console.warn(`Subtitle preparation failed (${track.language}): ${error instanceof Error ? error.message : String(error)}`); }
         }
@@ -95,6 +99,7 @@ async function render(directory: string, options: { still?: string; scale?: stri
   const temporary = output.replace(/\.(png|mp4)$/, '.rendering.$1');
   const started = Date.now();
   await renderEpisode(episode, temporary, c, { scale, ...(frame === undefined ? {} : { still: frame }), ...(range ? { frames: range as [number, number] } : {}) });
+  if (!partial && !episode.preview) await prepareLoudness(temporary, loadConfig(), { playoutPath: output });
   fs.renameSync(temporary, output);
   if (!partial) {
     const at = new Date(episode.broadcastAt);

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fork } from 'node:child_process';
 
-const phases = new Set(['starting','recovering','indexing','discovering','classifying','incoming','enriching','acquiring','publishing','finishing']);
+const phases = new Set(['starting','recovering','indexing','discovering','classifying','incoming','enriching','acquiring','preparing-subtitles','publishing','finishing']);
 let phase = 'starting';
 export function workerPhase(value:string):void {
   if (phases.has(value)) phase = value;

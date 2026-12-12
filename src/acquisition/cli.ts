@@ -10,11 +10,29 @@ import { NachtClassifier, validateNachtClassification } from './nacht-classifica
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {superviseBatch} from './supervisor.js';
+import { applySponsorBlock, auditSponsorBlock, sponsorBlockSummary } from './sponsorblock-backfill.js';
 export function registerContent(program:Command):void {
   const content=program.command('content').description('unattended bounded content discovery and canonical ingestion');
   content.option('--policy <file>','acquisition policy YAML');
   const context=()=>{const app=loadConfig(program.opts<{config?:string}>().config);const db=new LkpDatabase(app.storage.database);try{return {db,service:new ContentAcquisition(app,db,loadAcquisitionConfig(app,content.opts<{policy?:string}>().policy))};}catch(e){db.close();throw e;}};
   for(const command of ['status','subscriptions','pending-manual','history','storage','quarantine'])content.command(command).action(()=>{const {db,service}=context();try{console.log(JSON.stringify(service.report(command),null,2));}finally{db.close();}});
+  content.command('subtitle-report').description('list library subtitle coverage and the backfill status')
+    .option('--summary', 'omit per-programme rows').action((options: { summary?: boolean }) => {
+      const { db, service } = context();
+      try { console.log(JSON.stringify(service.subtitleReport(options.summary), null, 2)); }
+      finally { db.close(); }
+    });
+  content.command('subtitle-backfill').description('validate and prepare existing subtitle tracks, and look up missing captions')
+    .option('--limit <count>', 'maximum assets to process in this batch', Number, 25)
+    .option('--id <media-id>', 'recheck one catalogue asset now')
+    .option('--local-only', 'validate and prepare local tracks without contacting providers')
+    .action(async (options: { limit: number; id?: string; localOnly?: boolean }) => {
+      if (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 5000)
+        throw new Error('Subtitle backfill limit must be from 1 through 5000');
+      const { db, service } = context();
+      try { console.log(JSON.stringify(await service.run({ subtitleBackfill: options }), null, 2)); }
+      finally { db.close(); }
+    });
   content.command('run').description('index, discover, ingest, enrich, and safely regenerate future scheduling').option('--scheduled','continue queued batches; poll idle sources periodically').action(async(options:{scheduled?:boolean})=>{
     if(options.scheduled&&process.env.LKP_ACQUISITION_WORKER!=='1'){
       const app=loadConfig(program.opts<{config?:string}>().config);
@@ -37,6 +55,31 @@ export function registerContent(program:Command):void {
       console.log('Reviewed LN decision saved.');
     } finally { db.close(); }
   });
+  content.command('sponsorblock').description('audit YouTube assets or install verified SponsorBlock edits')
+    .option('--audit', 'check unchecked YouTube programmes against SponsorBlock')
+    .option('--apply', 'back up and install verified cuts with guarded schedule replanning')
+    .option('--limit <count>', 'maximum API lookups or shortened assets this run', Number)
+    .option('--id <media-id>', 'apply one audited asset by catalogue ID')
+    .action(async (options: { audit?: boolean; apply?: boolean; limit?: number; id?: string }) => {
+      if (options.audit && options.apply) throw new Error('Choose a SponsorBlock audit or installation');
+      if (options.id && !options.apply) throw new Error('A SponsorBlock media ID requires --apply');
+      const limit = options.limit ?? (options.apply ? 12 : 200);
+      if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('SponsorBlock limit must be a positive integer');
+      const { db, service } = context();
+      let interrupted = false;
+      const interrupt = () => { interrupted = true; };
+      process.once('SIGINT', interrupt);
+      process.once('SIGTERM', interrupt);
+      try {
+        if (options.audit) await auditSponsorBlock(service.app, db, limit, () => interrupted);
+        if (options.apply) await applySponsorBlock(service.app, db, service.config, limit, () => interrupted, options.id);
+        console.log(JSON.stringify(sponsorBlockSummary(service.app, db), null, 2));
+      } finally {
+        process.removeListener('SIGINT', interrupt);
+        process.removeListener('SIGTERM', interrupt);
+        db.close();
+      }
+    });
   content.command('retry-ln <candidateId>').description('deliberately retry a pending, rejected or evicted LN item with refreshed metadata').action((id: string) => {
     const { db, service } = context();
     try {

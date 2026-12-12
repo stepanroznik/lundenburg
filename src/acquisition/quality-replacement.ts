@@ -80,6 +80,8 @@ export function installQualityReplacement(options: {
   const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(original), 'ingest.json'), 'utf8'));
   if (technical.acquisition?.sourceId !== sourceId || manifest.candidate.sourceId !== sourceId || manifest.item.id !== row.id || manifest.item.mediaPath !== original)
     throw new Quarantined('Replacement source identity mismatch');
+  if (technical.acquisition?.sponsorBlock?.cuts?.length)
+    throw new Quarantined('Quality replacement cannot overwrite a SponsorBlock timeline edit');
   const video = probe.streams.find(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
   const duration = Number(probe.format.duration) * 1000;
   if (!Number.isInteger(targetHeight) || targetHeight < 480 || !video?.height || video.height < Math.max(480, targetHeight) || video.codec_name !== 'h264' ||

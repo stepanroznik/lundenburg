@@ -28,6 +28,7 @@ export function prepareRelease(baseline, destination, repository) {
   const app = parse(fs.readFileSync(appPath, 'utf8'));
   const sourceApp = parse(fs.readFileSync(path.join(repository, 'config/lkp.yaml'), 'utf8'));
   if (sourceApp.comingUp) app.comingUp = sourceApp.comingUp;
+  if (app.media && Array.isArray(sourceApp.media?.subtitleLanguages)) app.media.subtitleLanguages = sourceApp.media.subtitleLanguages;
   if (sourceApp.schedule.spokenLanguageTargets) app.schedule.spokenLanguageTargets = sourceApp.schedule.spokenLanguageTargets;
   fs.writeFileSync(appPath, stringify(app));
   // Retain the active publication, collection, storage and credential policy.

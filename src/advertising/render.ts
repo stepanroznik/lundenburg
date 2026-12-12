@@ -9,6 +9,8 @@ import { mixAudio, publicRoot, type Effect } from '../intermissions/audio.js';
 import type { Film } from '../intermissions/model.js';
 import { spokenEndFrame } from './model.js';
 import type { AdBumper } from '../editorial.js';
+import type { AppConfig } from '../types.js';
+import { prepareLoudness } from '../loudness.js';
 
 export function bumperEffects(film: Film): Effect[] {
   const id = film.skit.cast[0]!;
@@ -25,7 +27,7 @@ export function bumperEffects(film: Film): Effect[] {
   return effects;
 }
 
-export async function renderBumpers(films: Film[], outputRoot: string, ffprobe: string, stills = false): Promise<string> {
+export async function renderBumpers(films: Film[], outputRoot: string, config: AppConfig, stills = false): Promise<string> {
   fs.mkdirSync(path.join(publicRoot,'fonts'),{recursive:true});
   fs.copyFileSync('assets/weather/fonts/Fredoka.ttf',path.join(publicRoot,'fonts/Fredoka.ttf'));
   const reviewRoot = path.join(outputRoot,'review-animated-v2');
@@ -61,7 +63,7 @@ export async function renderBumpers(films: Film[], outputRoot: string, ffprobe: 
         '-vf','scale=in_range=pc:out_range=tv,format=yuv420p','-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-r','30','-c:a','aac','-b:a','192k','-ar','48000','-ac','2',
         '-movflags','+faststart',normalized],{stdio:'ignore'});
       fs.renameSync(normalized,partial);
-      const probe=JSON.parse(execFileSync(ffprobe,['-v','error','-show_format','-show_streams','-of','json',partial],{encoding:'utf8'})) as
+      const probe=JSON.parse(execFileSync(config.media.ffprobe,['-v','error','-show_format','-show_streams','-of','json',partial],{encoding:'utf8'})) as
         {format:{duration:string};streams:Array<{codec_type:string;codec_name:string;width?:number;height?:number;pix_fmt?:string;avg_frame_rate?:string;sample_rate?:string;channels?:number;duration?:string}>};
       const video=probe.streams.find(s=>s.codec_type==='video'),audio=probe.streams.find(s=>s.codec_type==='audio');
       const durationMs=Math.round(Number(probe.format.duration)*1000);
@@ -69,6 +71,7 @@ export async function renderBumpers(films: Film[], outputRoot: string, ffprobe: 
         audio?.codec_name!=='aac'||audio.sample_rate!=='48000'||audio.channels!==2||Math.abs(Number(video.duration)*1000-5000)>1||Math.abs(durationMs-5000)>100) throw new Error(`Bumper QC failed: ${film.skit.cast[0]}`);
       const character=bumperDefinitions.find(d=>d.presenter===film.skit.cast[0])?.presenter;
       if(!character)throw new Error('Unregistered advertising presenter');
+      await prepareLoudness(partial, config, { playoutPath: output });
       staged.push({partial,output,bumper:{character,mediaPath:output,durationMs}});
       console.log(`Rendered animated bumper: ${film.skit.cast[0]}`);
     }

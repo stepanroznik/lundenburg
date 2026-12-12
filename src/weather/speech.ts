@@ -8,7 +8,7 @@ import type { Atom, Mouth, MouthCue, SpeechAsset } from './model.js';
 import { acquireWeatherLock } from './lock.js';
 
 import type { CharacterId } from '../characters/types.js';
-export type SpeechAtom = Omit<Atom, 'presenter'> & { presenter: CharacterId };
+export type SpeechAtom = Omit<Atom, 'presenter' | 'language'> & { presenter: CharacterId; language: Atom['language'] | 'en' };
 
 const run = promisify(execFile);
 export const speechRoot = path.resolve('runtime/weather/public/speech');

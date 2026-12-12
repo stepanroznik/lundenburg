@@ -79,7 +79,7 @@ export class BroadcastGuard {
     if(paths.includes(file))throw new Deferred('Asset is playing or inside the protected playout window');
   }
 }
-export async function execute(binary:string, args:string[], guard?:()=>void, timeout=60_000) : Promise<string> {
+export async function execute(binary:string, args:string[], guard?:()=>void, timeout=60_000, captureStderr = false) : Promise<string> {
     guard?.();
     return new Promise((resolve, reject) => {
         // The service cgroup also limits all descendants; these controls apply to CLI use.
@@ -119,7 +119,7 @@ export async function execute(binary:string, args:string[], guard?:()=>void, tim
         else if (code !== 0)
             reject(path.basename(binary) === 'yt-dlp' ? downloaderFailure(stderr) : new Error(`${path.basename(binary)} failed (${code})`));
         else
-            resolve(stdout); });
+            resolve(captureStderr ? stderr : stdout); });
     });
 }
 export async function download(url:string,partial:string,maxBytes:number,policy:AcquisitionConfig,guard:()=>void):Promise<void> {

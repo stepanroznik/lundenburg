@@ -21,8 +21,13 @@ import { writePlayoutStatus, type PlayoutStatus } from './playout-status.js';
 import { EncoderStallError, OutputHeartbeat, OutputStallError, startSystemdWatchdog } from './playout-watchdog.js';
 import { recoveryIntermission } from './continuity.js';
 import { readRotationLibrary, type RotationClip } from './intermissions/rotation.js';
+import { liveTrailers } from './intermissions/trailers/publication.js';
 import { comingUpFilter, comingUpForPiece, type ComingUpOverlay } from './coming-up.js';
 import { preparedSubtitleTracks, dvbLanguage } from './subtitles.js';
+import { cachedLoudness } from './loudness.js';
+import { TeletextService } from './teletext.js';
+import { refreshTeletextPages } from './teletext-pages.js';
+import { readTeletextSubtitle, type TeletextSubtitles } from './teletext-subtitles.js';
 
 export interface BroadcastOptions {
   dryRun: boolean;
@@ -100,12 +105,22 @@ export function buildFfmpegArgs(
       'eval=init:eof_action=repeat:repeatlast=1:format=yuv420[v]',
   ].join(';');
   let filter = intermission ? `[0:v:0]scale=${config.video.width}:${config.video.height}:force_original_aspect_ratio=decrease,pad=${config.video.width}:${config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${config.video.fps},setsar=1,format=yuv420p[v]` : videoFilter;
+  let nextInput = subtitleInput + prepared.length;
+  let audioMap = '0:a:0?';
+  const loudness = cachedLoudness(entry.mediaPath, config);
+  if (loudness?.audio) {
+    args.push('-threads', '1', ...(entry.presentation?.loop ? ['-stream_loop', '-1'] : []), '-ss', seconds(seekMs), '-i', loudness.audio);
+    audioMap = `${nextInput++}:a:0`;
+  } else if (loudness?.record.kind === 'no-audio') {
+    args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
+    audioMap = `${nextInput++}:a:0`;
+  }
   if (comingUp && !intermission) {
-    const strip = comingUpFilter(comingUp, config, subtitleInput + prepared.length, 'programme');
+    const strip = comingUpFilter(comingUp, config, nextInput, 'programme');
     args.push(...strip.inputs);
     filter = [filter.replace(/\[v\]$/, '[programme]'), ...strip.filters].join(';');
   }
-  args.push('-filter_complex', filter, '-map', '[v]', '-map', '0:a:0?');
+  args.push('-filter_complex', filter, '-map', '[v]', '-map', audioMap);
   const bitmapTracks = media?.subtitles.filter((subtitle, index, all) => subtitle.kind === 'dvb-bitmap' && subtitle.streamIndex !== undefined &&
     all.findIndex(other => other.kind === 'dvb-bitmap' && other.language === subtitle.language) === index) ?? [];
   bitmapTracks.forEach((track) => args.push('-map', `0:${track.streamIndex}`));
@@ -168,6 +183,7 @@ function stopChild(child: ChildProcess | undefined): void {
 interface EncoderTarget {
   entry: ScheduleEntry;
   media: MediaItem | undefined;
+  sourceMediaId?: string | undefined;
   seekMs: number;
   outputOffsetMs: number;
   animate: boolean;
@@ -185,6 +201,7 @@ interface PreparedEncoder {
   done: Promise<number | null>;
   stderr: string;
   transport: PassThrough;
+  teletextSubtitles?: TeletextSubtitles | undefined;
 }
 
 // Only one upcoming source is held. Its unread stdout and OS pipe provide
@@ -205,14 +222,18 @@ class EncoderQueue {
 
   constructor(private readonly config: AppConfig, private readonly logo: PreparedLogo,
     private readonly verbose: boolean, private readonly clips: RotationClip[], private readonly db: LkpDatabase,
-    readonly outputStallMs = defaultOutputStallMs) {
+    readonly outputStallMs = defaultOutputStallMs, readonly teletext?: TeletextService) {
     this.nachtLogo = config.station?.enabled ? prepareLogo(profileConfig(config, 'ln')) : undefined;
   }
 
   private launch(target: EncoderTarget): PreparedEncoder {
     const targetConfig = this.config.station && target.entry.presentation ? { ...this.config, station: { ...this.config.station, enabled: true } } : this.config;
     if (targetConfig.station?.enabled && !this.nachtLogo) this.nachtLogo = prepareLogo(profileConfig(targetConfig, 'ln'));
-    if (!target.media && target.entry.presentation?.kind === 'programme') target.media = this.db.listMedia(false).find(m => m.id === target.entry.mediaId);
+    if (target.entry.listingVisibility !== 'hidden') {
+      const current = this.db.getMedia(target.sourceMediaId ?? target.entry.mediaId);
+      if (current?.mediaPath === target.entry.mediaPath) target.media = current;
+      else if (target.media?.mediaPath !== target.entry.mediaPath) target.media = undefined;
+    }
     const startsAtMs = target.entry.startsAtMs + target.outputOffsetMs;
     const durationMs = target.limitMs ?? (target.intermission || target.entry.presentation ? target.entry.durationMs - target.seekMs : Number.POSITIVE_INFINITY);
     const programme = target.programme ?? target.entry;
@@ -226,7 +247,9 @@ class EncoderQueue {
     const args = this.config.video.cpuAffinity ? ['--cpu-list', this.config.video.cpuAffinity, 'ffmpeg', ...ffmpegArgs] : ffmpegArgs;
     const child = spawnLogged(command, args, { stdio: ['ignore', 'pipe', 'pipe'] }, this.verbose);
     const transport = new PassThrough({ highWaterMark: 188 * 64 });
-    const source: PreparedEncoder = { target, child, done: waitFor(child), stderr: '', transport };
+    const teletextSubtitles = this.teletext && target.entry.listingVisibility !== 'hidden'
+      ? readTeletextSubtitle(target.entry, target.media, targetConfig) : undefined;
+    const source: PreparedEncoder = { target, child, done: waitFor(child), stderr: '', transport, teletextSubtitles };
     // Preparation errors are reported when the scheduled item is acquired.
     void source.done.catch(() => {});
     child.stderr!.on('data', (chunk: Buffer) => { source.stderr = (source.stderr + chunk.toString()).slice(-8192); });
@@ -245,7 +268,7 @@ class EncoderQueue {
 
   prepare(target: EncoderTarget | undefined, leadMs: number): void {
     if (this.stopped || !target) return;
-    if (target.intermission && target.programme?.presentation?.block !== 'christmas' && (!this.config.station?.enabled || target.entry.presentation?.profile === 'lkp')) {
+    if (target.intermission && !['christmas', 'trailer'].includes(target.programme?.presentation?.block ?? '') && (!this.config.station?.enabled || target.entry.presentation?.profile === 'lkp')) {
       const clip = recoveryIntermission(this.clips, target.entry.durationMs, leadMs, target.entry.startsAtMs);
       if (clip) {
         log('info', 'Recovery intermission prepared', {
@@ -272,8 +295,9 @@ class EncoderQueue {
     this.prepared = undefined;
     // Match source identity and source seek, not the obsolete planned output
     // start. A prepared recovery intermission may intentionally use another clip.
+    const scheduleBound = [candidate?.target.programme?.presentation?.block, target.programme?.presentation?.block].includes('trailer');
     const same = candidate && candidate.target.entry.id === target.entry.id &&
-      (candidate.target.entry.mediaPath === target.entry.mediaPath || target.intermission) &&
+      (candidate.target.entry.mediaPath === target.entry.mediaPath || target.intermission && !scheduleBound) &&
       Math.abs(candidate.target.seekMs - target.seekMs) < 1000;
     if (!same) this.discard(candidate);
     this.active = same ? candidate : this.launch(target);
@@ -314,6 +338,7 @@ function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, 
       endsAtMs: entry.startsAtMs + segment.durationMs,
       ...(internal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
     media: internal ? undefined : segment.type === 'content' && segment.subtitles && media ? { ...media, mediaPath: segment.mediaPath, subtitles: segment.subtitles } : media,
+    sourceMediaId: internal ? undefined : segment.mediaId,
     seekMs: internal ? 0 : segment.fromMs, outputOffsetMs: 0, animate: animate && !internal,
     limitMs: segment.durationMs, intermission: segment.type === 'intermission',
     programme: entry, programmeOffsetMs: 0,
@@ -340,7 +365,8 @@ async function transcodeEntry(
   let lastEmitMs = Date.now();
   const pacer = new TransportPacer(config.video.muxRate,
     actualClockMs + pastOffsetMs, queue.continuity, timestampOffsetMs,
-    () => { lastEmitMs = Date.now(); queue.heartbeat.beat(); });
+    () => { lastEmitMs = Date.now(); queue.heartbeat.beat(); },
+    queue.teletext?.forPiece(source.target.seekMs, source.teletextSubtitles));
   const drained = finished(pacer, { cleanup: true });
   void drained.catch(() => {});
   for (const sink of sinks) pacer.pipe(sink, { end: false });
@@ -429,6 +455,7 @@ async function transcodePlayout(
         endsAtMs: segmentEndMs, durationMs: segment.durationMs, mediaPath: segment.mediaPath,
         ...(internal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
       media: internal ? undefined : segment.type === 'content' && segment.subtitles && media ? { ...media, mediaPath: segment.mediaPath, subtitles: segment.subtitles } : media, seekMs: (internal ? 0 : segment.fromMs) + segmentElapsedMs,
+      sourceMediaId: internal ? undefined : segment.mediaId,
       outputOffsetMs: 0, animate: animate && index === 0,
       limitMs: segment.durationMs - segmentElapsedMs,
       intermission: segment.type === 'intermission',
@@ -445,6 +472,7 @@ async function transcodePlayout(
           mediaPath: following.mediaPath,
           ...(followingInternal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
         media: followingInternal ? undefined : following.type === 'content' && following.subtitles && media ? { ...media, mediaPath: following.mediaPath, subtitles: following.subtitles } : media,
+        sourceMediaId: followingInternal ? undefined : following.mediaId,
         seekMs: followingInternal ? 0 : following.fromMs, outputOffsetMs: 0, animate: false,
         limitMs: following.durationMs,
         intermission: following.type === 'intermission',
@@ -582,7 +610,9 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   let currentFfmpeg: ChildProcess | undefined;
   const serviceDeadline = options.maxSeconds ? Date.now() + options.maxSeconds * 1000 : Number.POSITIVE_INFINITY;
   const stallMs = options.outputStallMs ?? defaultOutputStallMs;
-  const encoderQueue = new EncoderQueue(config, logo, options.verbose, readRotationLibrary(config), db, stallMs);
+  const mode = options.mode ?? config.broadcast.mode;
+  const teletext = config.teletext?.enabled && (options.dryRun || mode !== 'internet') ? new TeletextService(config.channel.serviceId) : undefined;
+  const encoderQueue = new EncoderQueue(config, logo, options.verbose, readRotationLibrary(config), db, stallMs, teletext);
   const heartbeat = encoderQueue.heartbeat;
   let stopping = false;
   let outputFailure: Error | undefined;
@@ -602,7 +632,6 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
     sinks.push(fs.createWriteStream(output));
     log('info', 'Dry-run transport stream output opened', { output });
   } else {
-    const mode = options.mode ?? config.broadcast.mode;
     if (mode === 'dvb' || mode === 'both') {
       const pipeline = startRfPipeline(config, options.rfAcknowledged, options.verbose);
       ({ tsp, transmitter } = pipeline); sinks.push(pipeline.sink);
@@ -622,6 +651,15 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       timeoutMs: Number.isFinite(watchdogSeconds) ? watchdogSeconds * 1000 : 90_000,
       stallMs: stallMs + 10_000, log,
     }));
+  }
+  if (teletext) {
+    const refresh = () => {
+      try { teletext.update(refreshTeletextPages(db, config, Date.now() - pastOffsetMs)); }
+      catch { log('warn', 'Teletext guide update failed; keeping the last available pages'); }
+    };
+    refresh();
+    const timer = setInterval(refresh, 10_000);
+    monitors.push(() => clearInterval(timer));
   }
 
   const stop = (): void => { stopping = true; encoderQueue.stop(); stopChild(currentFfmpeg); stopChild(tsp); stopChild(transmitter); stopChild(internetRelay); };
@@ -645,6 +683,8 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       next: state === 'running' ? encoderQueue.nextStatus() : null });
   };
   const fallbackState=recoveryState();
+  const trailerFor = liveTrailers(config, db, target => fs.existsSync(target.mediaPath) &&
+    (!config.station?.enabled || channelEntryAllowed(target, mediaById.get(target.mediaId), config.station, target.startsAtMs, config.children, mediaById)));
   const recover=(entry:ScheduleEntry,from:number,until:number)=>playableRecovery(entry,from,until,[...mediaById.values()],config,fallbackState,readRotationLibrary(config),db.listAds(),readBumpers(config));
   const statusTimer = setInterval(() => publishStatus(), 1000);
   publishStatus();
@@ -701,6 +741,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       if (stopping || Date.now() >= serviceDeadline) break;
       const actualStartMs = Date.now();
       const actualScheduleStartMs = scheduleTimeForBroadcast(actualStartMs, pastOffsetMs);
+      if (!pastOffsetMs) entry = trailerFor(entry, actualScheduleStartMs);
       const seekMs = first || config.station?.enabled ? Math.max(0, actualScheduleStartMs - entry.startsAtMs) : 0;
       const coldStartResume = first && seekMs > 1000;
       const eventId = randomUUID();
@@ -715,7 +756,9 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
         const nextProgramme = () => {
           if (options.once) return undefined;
           const nextEntry = db.currentAt(entry.endsAtMs) ?? db.nextAfter(entry.endsAtMs);
-          return nextEntry ? firstEncoderTarget(nextEntry, mediaById.get(nextEntry.mediaId), true) : undefined;
+          if (!nextEntry) return undefined;
+          const prepared = pastOffsetMs ? nextEntry : trailerFor(nextEntry, Date.now());
+          return firstEncoderTarget(prepared, mediaById.get(prepared.mediaId), true);
         };
         const result = await transcodePlayout(entry, mediaById.get(entry.mediaId), seekMs, !first && seekMs < 1000, config, sinks, deadline, pastOffsetMs, (child) => { currentFfmpeg = child; }, encoderQueue, nextProgramme, phase);
         if (config.station?.enabled && !stopping && Date.now() < deadline - 80) {

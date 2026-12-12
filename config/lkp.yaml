@@ -12,7 +12,7 @@ media:
   generatedRoot: /mnt/lkp-media/LKP/.generated
   ffprobe: ffprobe
   supportedExtensions: [.mkv, .mp4, .mov]
-  subtitleLanguages: [cs, de, en]
+  subtitleLanguages: [cs, de, en, sk]
 
 storage:
   database: ./data/lkp.sqlite
@@ -61,6 +61,10 @@ epg:
   output: ./runtime/epg.xml
   language: ces
   refreshSeconds: 300
+
+teletext:
+  # Enable after checking pages 100 and 888 on the target DVB-T receivers.
+  enabled: false
 
 broadcast:
   # dvb = HackRF only; internet = authenticated HLS only; both = shared encode to both.

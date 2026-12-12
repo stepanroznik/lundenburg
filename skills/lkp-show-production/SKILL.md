@@ -221,6 +221,12 @@ playout and systemd sections before touching delivery. The essentials:
 
 ## Work economically
 
+Read [BROADCAST-MEDIA.md](../../BROADCAST-MEDIA.md) for audio and teletext
+changes. Prepare and verify EBU R 128 audio off-air before publishing new
+masters. Keep the source timeline and original audio available. Deploy and
+test native DVB teletext as a file before enabling it for a supervised receiver
+check. Both teletext cues and bitmap subtitles are prepared offline.
+
 Advertisements tagged `christmas` may run only on December 1–25 inclusive each
 year in Europe/Prague. Preserve the tag in saved ad segments and enforce the
 whole-spot window in both scheduling paths and at playout, including midnight

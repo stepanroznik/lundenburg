@@ -1,0 +1,105 @@
+# Broadcast audio and teletext
+
+## Loudness
+
+LKP prepares the first on-air audio track in stereo at 48 kHz. FFmpeg measures
+it and applies two-pass EBU R 128 normalization to −23 LUFS, with a −2 dBTP
+processing ceiling. The encoded result is measured again and accepted within
+±1 LU and below −1 dBTP. The extra headroom accommodates the broadcast MP2 and
+Internet AAC encodes. Audio below the loudness meter’s absolute gate remains
+quiet. Assets without audio use silence once they have been indexed by the
+loudness job.
+
+The audio cache and its input/output measurements live below
+`.generated/lkp-loudness/` on the media drive. A record is bound to the asset’s
+path, size, and modification time. Playout seeks the prepared audio at the
+same source offset as the picture. It uses the original audio while a cache is
+unavailable. The cache keeps source video, audio tracks, caption tracks, time
+ranges, and programme durations intact. The status report identifies assets
+still awaiting normalization.
+
+New acquisitions and advertisements prepare the cache before publication.
+New weather editions, intermissions, ad bumpers, and Nacht presentation masters
+prepare audio during their offline render. The maintenance job prioritizes ads,
+published generated masters, and upcoming programmes before the rest of the
+catalogue. It checks the media mount, storage reserve, and playout protection
+throughout processing. It operates independently of the continuous encoder.
+
+```bash
+npm run lkp -- media loudness --report
+npm run lkp -- media loudness --report --ads-only
+npm run lkp -- media loudness --ads-only --minutes 20
+npm run lkp -- media loudness --generated-only --minutes 20
+
+# Production Pi, with the usual repo and media mount paths
+install -D -m 0644 deploy/systemd/lkp-loudness.service ~/.config/systemd/user/lkp-loudness.service
+install -D -m 0644 deploy/systemd/lkp-loudness.timer ~/.config/systemd/user/lkp-loudness.timer
+systemctl --user daemon-reload
+systemctl --user enable --now lkp-loudness.timer
+journalctl --user -u lkp-loudness.service
+```
+
+Run manual backfills at idle CPU and I/O priority, on cores 0–1 on the Pi.
+The user timer applies these settings and bounds each batch. Run the report
+after backfill and compare an actual programme and ad transition on the receiver
+at a fixed volume.
+
+## DVB-T teletext
+
+LKP can add an EBU System B carousel to the existing transport multiplex. The
+PMT carries the DVB teletext descriptor and the private PES stream on
+PID `0x130`. The pacer substitutes only null packets, keeping the configured
+mux bitrate, video and audio PIDs, and programme timing. The HLS relay maps
+audio and video. Internet-only mode omits the teletext stream.
+
+| Page | Contents |
+| --- | --- |
+| 100 | Index |
+| 101 | Now and next |
+| 200 | Seven-day guide index, with listings from 210, 220, through 270 |
+| 300 | Current published LKP forecast for the four weather cities |
+| 400–402 | Daily joke, cast, and channel information |
+| 888 | Subtitles |
+
+The guide refreshes from the authoritative SQLite schedule every ten seconds.
+Guide times use Prague civil time. Page 300 uses the latest valid published
+weather data and indicates when it is unavailable. The broadcaster makes no
+weather or subtitle provider requests.
+
+Page 888 uses cached text cues and selects German first, then the programme’s
+language when available, followed by Czech, English, or Slovak. Local bitmap DVB
+subtitle streams stay selectable separately. Caption timing follows the actual
+source seek and the content ranges in the playback plan. Page 888 clears at
+gaps and piece boundaries. Captions are wrapped to fit Level 1 teletext. Letters
+outside the available national character set are transliterated where possible.
+
+Prepare text cues with the normal subtitle workflow.
+
+```bash
+npm run subtitles:prepare -- --id MEDIA_ID
+npm run subtitles:prepare -- --weather-only
+```
+
+For file tests, use a throwaway copy of the app configuration with
+`teletext.enabled: true`, a scratch database/runtime, and the dry-run
+broadcaster. Inspect the result on a machine with FFmpeg’s libzvbi decoder.
+
+```bash
+tsp -I file preview.ts -P tables --pid 0x1000 --max-tables 1 -O drop
+ffprobe -v error -show_streams preview.ts
+ffmpeg -txt_page 100 -txt_format text -i preview.ts -map 0:s:0 -f srt -
+ffmpeg -txt_page 888 -txt_format text -i preview.ts -map 0:s:0 -f srt -
+```
+
+Enable `teletext.enabled` in the station configuration for a supervised
+receiver trial. Check the index, now/next, guide refresh, and page 888 during a
+subtitled programme and across a break on the household TVs. The initial
+configuration keeps teletext disabled pending that check. The change takes
+effect at the next playout start.
+
+Standards and processing references
+
+- [ETSI EN 300 472 transport encapsulation](https://www.etsi.org/deliver/etsi_en/300400_300499/300472/01.04.01_60/en_300472v010401p.pdf)
+- [ETSI EN 300 706 Level 1 pages](https://www.etsi.org/deliver/etsi_en/300700_300799/300706/01.02.01_60/en_300706v010201p.pdf)
+- [ETSI EN 300 468 DVB teletext descriptor](https://www.etsi.org/deliver/etsi_en/300400_300499/300468/01.17.01_60/en_300468v011701p.pdf)
+- [FFmpeg loudnorm](https://ffmpeg.org/ffmpeg-filters.html#loudnorm)

@@ -41,6 +41,8 @@ export function loadConfig(explicitPath?: string): AppConfig {
   const epg = requiredObject(raw.epg, 'epg');
   const broadcast = requiredObject(raw.broadcast, 'broadcast');
   const internet = requiredObject(raw.internet, 'internet');
+  const teletext = raw.teletext === undefined ? undefined : requiredObject(raw.teletext, 'teletext');
+  if (teletext && typeof teletext.enabled !== 'boolean') throw new Error('teletext.enabled must be boolean');
   const mediaRoot = process.env.LKP_MEDIA_ROOT ?? stringValue(media, 'root');
   const resolvedMediaRoot = path.resolve(mediaRoot);
   const generatedRoot = process.env.LKP_GENERATED_MEDIA_ROOT ??
@@ -89,6 +91,7 @@ export function loadConfig(explicitPath?: string): AppConfig {
       output: resolveFromProject(projectRoot, process.env.LKP_EPG_OUTPUT ?? stringValue(epg, 'output')), language: stringValue(epg, 'language'),
       refreshSeconds: numberValue(epg, 'refreshSeconds'),
     },
+    ...(teletext ? { teletext: { enabled: teletext.enabled as boolean } } : {}),
     broadcast: {
       mode: stringValue(broadcast, 'mode') as OutputMode,
       frequencyHz: numberValue(broadcast, 'frequencyHz'), gainDb: Number(process.env.LKP_GAIN_DB ?? numberValue(broadcast, 'gainDb')),

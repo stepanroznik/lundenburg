@@ -42,6 +42,7 @@
     "intermissions:publish": "tsx src/intermissions/cli.ts publish",
     "intermissions:gallery": "tsx src/intermissions/cli.ts gallery",
     "intermissions:finish": "bash scripts/finish-intermissions-pi.sh",
+    "trailers": "node --import tsx src/intermissions/trailers/cli.ts",
     "content": "tsx src/acquisition/main.ts content",
     "ai": "tsx src/ai/cli.ts",
     "subtitles:prepare": "tsx src/subtitles-cli.ts prepare",

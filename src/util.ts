@@ -27,6 +27,6 @@ export function durationClock(ms: number): string {
 export function normalizeLanguage(value?: string): string | undefined {
   if (!value) return undefined;
   const code = value.toLowerCase();
-  const aliases: Record<string, string> = { ces: 'cs', cze: 'cs', cs: 'cs', deu: 'de', ger: 'de', de: 'de', eng: 'en', en: 'en' };
+  const aliases: Record<string, string> = { ces: 'cs', cze: 'cs', cs: 'cs', deu: 'de', ger: 'de', de: 'de', eng: 'en', en: 'en', slk: 'sk', slo: 'sk' };
   return aliases[code] ?? code.slice(0, 2);
 }

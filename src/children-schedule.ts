@@ -292,7 +292,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     const titles=sources.map(s=>`${s.part && s.parts ? `${s.part>1?'Fortsetzung · ':''}Teil ${s.part}/${s.parts}: `:''}${s.media.episodeTitle}${s.part && s.parts && s.part<s.parts?' · Fortsetzung folgt':''}`);
     push({id,sequence,mediaId:first.id,showId:first.showId,showTitle:first.showTitle,episodeTitle:titles.join(' / '),description:sources.map(s=>s.media.description).join(' '),
       startsAtMs:cursor,endsAtMs:cursor+durationMs,durationMs,mediaPath:first.mediaPath,audioLanguage:languages.length===1?languages[0]!:'mul',
-      subtitleLanguages:[...new Set(sources.flatMap(s=>s.media.subtitles.map(t=>t.language)))],listingVisibility:'public',presentation:{profile:'lkp',kind:'programme'},
+      subtitleLanguages:[...new Set(sources.flatMap(s=>s.media.subtitles.filter(t=>t.syncStatus!=='failed').map(t=>t.language)))],listingVisibility:'public',presentation:{profile:'lkp',kind:'programme'},
       playoutPlan:{version:1,programmeEventId:id,sourceDurationMs:durationMs,durationMs,segments,warnings:[],assembly:{slot,premiereDate,sources:sources.map(s=>({mediaId:s.media.id,fromMs:s.fromMs,toMs:s.toMs,...(s.part?{part:s.part,parts:s.parts!}:{})}))}}});
     return true;
   };

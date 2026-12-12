@@ -22,7 +22,7 @@ function rendererHash(config: AppConfig): string {
   return hash;
 }
 
-export function textSubtitleTracks(entry: ScheduleEntry, media?: MediaItem): SubtitleTrack[] {
+export function textSubtitleTracks(entry: Pick<ScheduleEntry, 'mediaPath'>, media?: MediaItem, includeNativeLanguages = false): SubtitleTrack[] {
   const tracks: SubtitleTrack[] = media?.subtitles ?? ['cs', 'de', 'en', 'sk'].flatMap(language => {
     const file = entry.mediaPath.replace(/\.[^.]+$/, `.${language}.srt`);
     return fs.existsSync(file) ? [{ language, kind: 'sidecar' as const, path: file, codec: 'srt' }] : [];
@@ -30,7 +30,7 @@ export function textSubtitleTracks(entry: ScheduleEntry, media?: MediaItem): Sub
   const selected = new Map<string, SubtitleTrack>();
   const native = new Set(tracks.filter(t => t.kind === 'dvb-bitmap').map(t => t.language));
   for (const track of [...tracks].sort((a, b) => Number(b.kind === 'sidecar') - Number(a.kind === 'sidecar'))) {
-    if (!languages.has(track.language) || native.has(track.language) || selected.has(track.language) || track.syncStatus === 'failed') continue;
+    if (!languages.has(track.language) || (!includeNativeLanguages && native.has(track.language)) || selected.has(track.language) || track.syncStatus === 'failed') continue;
     if (track.kind === 'dvb-bitmap' || !textCodecs.has(track.codec ?? '') || (!track.path && track.streamIndex === undefined)) continue;
     selected.set(track.language, track);
   }
@@ -98,7 +98,8 @@ async function run(command: string, args: string[]): Promise<string> {
   });
 }
 
-export async function prepareSubtitle(entry: ScheduleEntry, track: SubtitleTrack, config: AppConfig, sourceDurationMs: number): Promise<string> {
+export async function prepareSubtitle(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig,
+    sourceDurationMs: number, runCommand = run): Promise<string> {
   assertMediaStorage(config);
   const directory = subtitleCacheDirectory(entry, track, config);
   const ready = path.join(directory, 'ready.json');
@@ -114,14 +115,14 @@ export async function prepareSubtitle(entry: ScheduleEntry, track: SubtitleTrack
     const normalized = path.join(directory, 'source.ass');
     const partial = path.join(directory, 'subtitles.partial.mkv');
     const output = path.join(directory, 'subtitles.mkv');
-    await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', track.path ?? entry.mediaPath,
+    await runCommand('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', track.path ?? entry.mediaPath,
       '-map', `0:${track.path ? 's:0' : track.streamIndex}`, '-c:s', 'ass', '-f', 'ass', normalized]);
-    await run(renderer, [normalized, partial, String(config.video.width), String(config.video.height), String(Math.round(sourceDurationMs)), dvbLanguage(track.language)]);
+    await runCommand(renderer, [normalized, partial, String(config.video.width), String(config.video.height), String(Math.round(sourceDurationMs)), dvbLanguage(track.language)]);
     // Decode the actual bitmap payload before exposing this cache to playout.
-    const verified = JSON.parse(await run(renderer, ['--verify', partial])) as { nonempty: number; maxDepth: number };
+    const verified = JSON.parse(await runCommand(renderer, ['--verify', partial])) as { nonempty: number; maxDepth: number };
     if (!verified.nonempty) throw new Error('DVB renderer produced no visible captions');
     if (verified.maxDepth !== 4) throw new Error('DVB renderer did not produce TV-compatible 4-bit regions');
-    const probe = JSON.parse(await run(config.media.ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', partial])) as { streams: Array<{ codec_name: string; tags?: { language?: string } }> };
+    const probe = JSON.parse(await runCommand(config.media.ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', partial])) as { streams: Array<{ codec_name: string; tags?: { language?: string } }> };
     if (probe.streams.length !== 1 || probe.streams[0]!.codec_name !== 'dvb_subtitle' || probe.streams[0]!.tags?.language !== dvbLanguage(track.language)) throw new Error('DVB cache failed codec/language validation');
     fs.renameSync(partial, output);
     const metadata: Prepared = { revision, path: output, language: track.language, width: config.video.width, height: config.video.height };

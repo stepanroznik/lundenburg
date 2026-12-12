@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { loadConfig } from './config.js';
 import { LkpDatabase } from './database.js';
 import { prepareSubtitle, textSubtitleTracks } from './subtitles.js';
+import { prepareTeletextSubtitle } from './teletext-subtitles.js';
 import type { ScheduleEntry } from './types.js';
 
 const program = new Command().name('lkp-subtitles');
@@ -23,6 +24,11 @@ program.command('prepare').option('--id <media-id>', 'prepare one catalogue asse
       } satisfies ScheduleEntry })),
     ];
     for (const { entry, media, duration } of work) for (const track of textSubtitleTracks(entry, media)) {
+      try { await prepareTeletextSubtitle(entry, track, config, duration); }
+      catch (error) {
+        failed++;
+        console.error(JSON.stringify({ mediaId: entry.mediaId, language: track.language, status: 'failed', format: 'teletext', error: error instanceof Error ? error.message : String(error) }));
+      }
       try {
         const output = await prepareSubtitle(entry, track, config, duration);
         console.log(JSON.stringify({ mediaId: entry.mediaId, language: track.language, output, status: 'ready' }));

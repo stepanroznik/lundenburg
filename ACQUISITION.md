@@ -203,6 +203,42 @@ Successful manual imports remove the incoming copy only after the canonical
 catalogue commit and a final size/mtime check. Duplicates and ambiguous incoming
 files are moved to quarantine; existing library files are retained in place.
 
+## SponsorBlock for YouTube
+
+The acquisition worker checks each completed YouTube download against the free
+SponsorBlock API before catalogue ingest. It queries the SHA-256 hash prefix
+and filters by the verified video ID, skip action, and sponsor and self-promotion
+categories. A provider outage defers acquisition and leaves the original in
+staging. Invalid or mismatched editions require review. The worker merges
+overlapping cuts, checks the output duration, dimensions, and stream layout, and
+remaps editorial markers, chapters and captions on the original timeline.
+The source resolution policy still applies. Downloads without matching cuts
+keep their existing audio and video streams. The episode sidecar and catalogue
+record the checked duration and cut ranges.
+
+The library audit makes paced, anonymous queries. It records clear, pending,
+missing, and review results in `runtime/sponsorblock/report.json` and resumes
+without repeating successful lookups for unchanged files.
+
+```bash
+npm run content -- sponsorblock
+npm run content -- sponsorblock --audit --limit 1200
+taskset -c 0,1 nice -n 19 ionice -c 3 npm run content -- sponsorblock --apply --limit 12
+npm run content -- sponsorblock --apply --id MEDIA_ID
+```
+
+Applying a batch uses the acquisition lease, media reserve, and playout guard.
+Shortening runs offline and preserves the catalogue ID and media path. The
+station planner reuses untouched profile blocks and regenerates blocks
+containing a changed asset through its last future airing. It preserves
+protected playout, reserved weather, and station handovers. Its guarded
+transaction installs the schedule and assets together. EPG is refreshed after
+commit. Original files, metadata and the pre-change SQLite backup remain under
+`.generated/lkp-sponsorblock/originals/`. A failed or interrupted commit is
+recoverable from its journal. Verified staged cuts can be reused after a
+deferred installation. The regular quality repair command refuses to overwrite
+a previously shortened asset because its media timeline differs from YouTube.
+
 ## Explicit quality repair downloads
 
 `scripts/redownload-quality.mjs PLAN ACTIVE_RELEASE` runs an explicitly requested
@@ -356,34 +392,66 @@ Only completed downloads enter the canonical library; interrupted downloads stay
 hidden as `.part`. Completed staged downloads are reused across runs. Source
 duration still determines curated format selection and acquisition budgets.
 
-Subtitle preference is embedded, exact broadcaster edition, matching sidecar,
-then free SubDL lookup and optionally configured OpenSubtitles results. German, Czech and English
-tracks become canonical subtitle entries with provenance. Sidecars use `.de.srt`,
-`.cs.srt` or `.en.srt`. Cues must be readable, ordered and within runtime. These
-checks detect gross timing errors; they do **not** prove speech-level sync, so
-`syncStatus` remains `unknown`. Missing subtitles are QC warnings, not an import
-failure. SubDL is configured by default but performs no external requests until
-`SUBDL_API_KEY` is present in the owner-only credential file. Its free local
-filename parser is used; paid AI/translation endpoints are never called. A result
-must identify the right programme, season and episode, report high confidence and
-a release match of at least 0.8, and supply one raw file. Season packs, ambiguous
-identities and unknown archive layouts are skipped. Items without reliable
-season/episode metadata retain source/sidecar subtitle handling. API requests time
-out after five seconds. Local counters persist across runs and cap searches at
-200 and downloads at 40 per UTC day, below the published free allowances.
-OpenSubtitles remains optional and disabled by default. No fuzzy title result is
-attached. Acquired text tracks require offline `npm run subtitles:prepare`
-before DVB playout; see the [DVB subtitle workflow](README.md#important-dvb-subtitle-boundary).
-Internet HLS currently carries video/audio only.
+Acquisition checks embedded tracks, validated sidecars and publisher captions
+for the exact source edition. German, Czech, English and Slovak sidecars use
+`.de.srt`, `.cs.srt`, `.en.srt` and `.sk.srt`. On previously acquired
+YouTube and ČT assets with known source identities, the worker can rediscover
+publisher-provided captions without downloading the video again. It checks the
+source identity and runtime, and uses the saved cut map to retime publisher
+captions for SponsorBlock edits. It uses supplied publisher tracks and skips
+automatically generated caption metadata.
+
+SubDL is configured by default and requires `SUBDL_API_KEY` in the owner-only
+credential file. Its free, local filename parser requires the right programme,
+authoritative season and episode (or a film identifier), high confidence, a
+release match of at least 0.8 and one raw file. Packs, ambiguous identities,
+incompatible frame rates and mismatched runtimes are skipped. An optional
+OpenSubtitles provider uses an application key and accepts exact file hashes
+only. Source captions and sidecars must contain readable, ordered cues within
+the edition's runtime. Structural checks leave `syncStatus` as `unknown`
+because speech-level alignment has not been measured. Rejected sidecars stay
+on disk for review and are excluded from preparation and playout.
+
+Provider operations time out after five seconds, are spaced by host, and share
+persistent local limits of 200 searches and 40 downloads per UTC day. The
+anonymous OpenSubtitles path is limited to four downloads per day. HTTP rate
+limits pause provider requests until the recorded retry time. SubDL and
+OpenSubtitles searches require the settings and credentials below. Automatic
+requests to Titulky.com are excluded by its [site rules](https://www.titulky.com/precti-si-FAQ-napovedu-3).
+Podnapisi was unreachable from the production Pi during setup.
+
+The acquisition worker prepares validated text tracks for DVB bitmap subtitles
+and page 888, including tracks found after an episode was imported. It processes
+the existing library in bounded batches under the usual acquisition lease and
+playout guards. Manual preparation remains available via
+[`npm run subtitles:prepare`](README.md#important-dvb-subtitle-boundary).
+Internet HLS currently carries video and audio.
 
 Create a free SubDL account and API key at <https://subdl.com/panel/api>. On the Pi,
 edit `/home/lundenburg/lundenburg/runtime/weather/credentials.env`, preserving
 existing entries, and add `SUBDL_API_KEY` with the key. Keep the file mode 600.
-Never paste its contents into chat, logs or version control. No service restart
-is needed: the next worker reads the key. Missing credentials, exhausted quotas,
-paid-only responses and unavailable subtitles never block an import. Missing
-subtitles in existing media are revisited at bounded weekly intervals; unsuccessful
-lookups do not rewrite media metadata or regenerate the schedule.
+For the optional [OpenSubtitles API](https://opensubtitles.tawk.help/article/about-the-api),
+add `{ name: opensubtitles, keyEnv: OPENSUBTITLES_API_KEY }` to the active policy's
+`subtitleProviders` and put the application key in the same private file.
+No service restart is needed to pick up a key. Missing credentials, exhausted
+quotas and unavailable captions leave media imports available. Successful
+checks are revisited weekly. Requests deferred by quota or provider errors
+receive an earlier retry.
+
+```bash
+npm run content -- subtitle-backfill --local-only --limit 25
+npm run content -- subtitle-backfill --limit 25
+npm run content -- subtitle-backfill --id MEDIA_ID
+npm run content -- subtitle-report --summary
+npm run content -- subtitle-report
+```
+
+For production, run these against the active release and keep manual batches at
+idle CPU/I/O priority on cores 0–1. Use `--local-only` for a credential-free,
+offline pass. The backfill resumes tracked work, skips current/preloaded
+programmes and flags catalogue changes for the worker's regular protected
+future schedule refresh. The full report lists programmes still missing all
+captions and assets whose prepared outputs need attention.
 
 Trusted embedded chapters and manual markers supply intro/recap/credits,
 post-credit scenes and breakpoints. The configurable TheIntroDB adapter runs when

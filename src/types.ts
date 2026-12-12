@@ -175,6 +175,7 @@ export interface AppConfig {
     transitionDurationMs: number; transitionRotations: number; transitionZoom: number;
   };
   epg: { output: string; language: string; refreshSeconds: number };
+  teletext?: { enabled: boolean };
   broadcast: {
     mode: OutputMode;
     frequencyHz: number; gainDb: number; amplitude: number; fifo: string; transmitter: string;

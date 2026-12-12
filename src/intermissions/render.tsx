@@ -11,6 +11,7 @@ import { Logo } from './video/Logo.js';
 import { manifestRoot } from './prepare.js';
 import type { Film } from './model.js';
 import { loadConfig } from '../config.js';
+import { prepareLoudness } from '../loudness.js';
 import { assertMediaStorage, generatedShowRoot } from '../media-storage.js';
 
 export const outputRoot = generatedShowRoot(loadConfig(), 'intermissions');
@@ -44,7 +45,8 @@ export function writeCaptions(film: Film) {
 }
 
 export async function renderSet(ids: string[], options: { stills?: boolean; preview?: boolean; scale?: number; skipExisting?: boolean; seconds?: number[] } = {}) {
-  assertMediaStorage(loadConfig());
+  const config = loadConfig();
+  assertMediaStorage(config);
   const films = readFilms(ids,options.preview).filter(film=>options.stills || !options.skipExisting || film.preview || (options.scale??1)!==1 || !isCurrentRender(film,outputRoot));
   if(!films.length){console.log('All selected masters are current; no assets regenerated.');return;}
   prepareBrand();
@@ -78,6 +80,7 @@ export async function renderSet(ids: string[], options: { stills?: boolean; prev
       const probe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',partial],{encoding:'utf8'}));
       const video=probe.streams.find((s:{codec_type:string})=>s.codec_type==='video'),audio=probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio');
       if(!video || video.codec_name!=='h264' || video.pix_fmt!=='yuv420p' || video.width!==Math.round(1920*(options.scale??1)) || video.height!==Math.round(1080*(options.scale??1)) || video.r_frame_rate!=='30/1' || audio?.codec_name!=='aac' || audio.channels!==2 || Number(audio.sample_rate)!==48000 || Math.abs(Number(probe.format.duration)-film.durationInFrames/film.fps)>.15)throw new Error(`Rendered film failed QC: ${stem}`);
+      if (!partialPreview) await prepareLoudness(partial, config, { playoutPath: output });
       fs.renameSync(partial,output);
       fs.writeFileSync(output.replace(/\.mp4$/,'.json'),JSON.stringify({id:film.skit.id,title:film.skit.title,kind:film.skit.kind,season:film.skit.season??'all',durationSeconds:film.durationInFrames/film.fps,cast:film.skit.cast,languages:[...new Set(film.skit.lines.map(l=>l.language))],synopsis:film.skit.synopsis,sources:film.skit.sources??[],preview:partialPreview,renderRevision:filmRevision(film),renderSeconds:(Date.now()-began)/1000},null,2));
       console.log(`Rendered ${stem}: ${((Date.now()-began)/1000).toFixed(1)}s`);

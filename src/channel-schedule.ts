@@ -220,7 +220,7 @@ export function buildProfileSchedule(catalogue: MediaItem[], seed: string, start
       showTitle: block === 'aktuell' ? 'Lundenburg Aktuell' : selected.showTitle, episodeTitle: selected.episodeTitle, description,
       ...(selected.season !== undefined ? { season: selected.season } : {}), ...(selected.episode !== undefined ? { episode: selected.episode } : {}),
       startsAtMs: cursor, endsAtMs: cursor + selected.durationMs, durationMs: selected.durationMs, mediaPath: selected.mediaPath,
-      ...(selected.audioLanguage ? { audioLanguage: selected.audioLanguage } : {}), subtitleLanguages: [...new Set(selected.subtitles.map(s => s.language))],
+      ...(selected.audioLanguage ? { audioLanguage: selected.audioLanguage } : {}), subtitleLanguages: [...new Set(selected.subtitles.filter(track => track.syncStatus !== 'failed').map(track => track.language))],
       listingVisibility: 'public', presentation: { profile: 'ln', kind: 'programme', block, genre: genreFor(policy.category), ...(publicationDate ? { publicationDate } : {}) } });
     count.set(selected.id, (count.get(selected.id) ?? 0) + 1); last.set(selected.id, cursor); previousShow = selected.showId;
     continuity('outro', 'ln', 'outro', undefined, block);

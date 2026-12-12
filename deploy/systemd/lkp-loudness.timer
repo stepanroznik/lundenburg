@@ -1,0 +1,10 @@
+[Unit]
+Description=Prepare and backfill broadcast audio outside playout
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=10min
+Unit=lkp-loudness.service
+
+[Install]
+WantedBy=timers.target

@@ -218,9 +218,37 @@ export class LkpDatabase {
 
   upsertMedia(items: MediaItem[]): void { this.replaceMedia(items, false); }
 
+  replaceSubtitleTracks(previous: MediaItem, next: MediaItem): boolean {
+    return this.db.transaction(() => {
+      const state = next.ingestState ?? 'review';
+      const warnings = JSON.stringify(next.qcWarnings ?? []);
+      const result = this.db.prepare(`UPDATE media_items SET subtitles_json=?, qc_warnings_json=?, ingest_state=?
+        WHERE id=? AND media_path=? AND duration_ms=? AND subtitles_json=? AND qc_warnings_json=? AND ingest_state=?`)
+        .run(JSON.stringify(next.subtitles), warnings, state, previous.id, previous.mediaPath, previous.durationMs,
+          JSON.stringify(previous.subtitles), JSON.stringify(previous.qcWarnings ?? []), previous.ingestState ?? 'review');
+      if (!result.changes) return false;
+      const asset = this.db.prepare('UPDATE media_assets SET qc_warnings_json=?, ingest_state=? WHERE id=?').run(warnings, state, next.id);
+      if (asset.changes) {
+        this.db.prepare('DELETE FROM subtitle_tracks WHERE media_asset_id=?').run(next.id);
+        const insert = this.db.prepare('INSERT INTO subtitle_tracks(media_asset_id,ordinal,language,kind,metadata_json) VALUES(?,?,?,?,?)');
+        next.subtitles.forEach((track, ordinal) => insert.run(next.id, ordinal, track.language, track.kind, JSON.stringify(track)));
+      }
+      return true;
+    }).immediate();
+  }
+
   listMedia(enabledOnly = true): MediaItem[] {
     const rows = this.db.prepare(`SELECT m.*, s.policy_json AS show_policy FROM media_items m LEFT JOIN show_broadcast_policies s ON s.show_id=m.show_id ${enabledOnly ? 'WHERE m.enabled=1' : ''} ORDER BY show_title, season, episode, episode_title`).all() as Array<Record<string, unknown>>;
-    return rows.map((r) => ({
+    return rows.map((row) => this.mapMedia(row));
+  }
+
+  getMedia(id: string): MediaItem | undefined {
+    const row = this.db.prepare('SELECT m.*, s.policy_json AS show_policy FROM media_items m LEFT JOIN show_broadcast_policies s ON s.show_id=m.show_id WHERE m.id=?').get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapMedia(row) : undefined;
+  }
+
+  private mapMedia(r: Record<string, unknown>): MediaItem {
+    return {
       id: String(r.id), showId: String(r.show_id), showTitle: String(r.show_title), showDescription: String(r.show_description),
       ...(r.default_language ? { defaultLanguage: String(r.default_language) } : {}), weight: Number(r.weight),
       ...(r.season !== null ? { season: Number(r.season) } : {}), ...(r.episode !== null ? { episode: Number(r.episode) } : {}),
@@ -235,7 +263,7 @@ export class LkpDatabase {
       ingestState: String(r.ingest_state ?? 'review') as NonNullable<MediaItem['ingestState']>,
       qcWarnings: JSON.parse(String(r.qc_warnings_json ?? '[]')),
       ...(r.broadcast_policy_json || r.show_policy ? { broadcast: validateMediaPolicy(JSON.parse(String(r.broadcast_policy_json ?? r.show_policy))) } : {}),
-    }));
+    };
   }
 
   scheduleBounds(): { firstMs: number; lastMs: number; count: number } | undefined {

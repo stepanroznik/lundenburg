@@ -17,6 +17,7 @@ The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s.
 | [NACHT.md](NACHT.md), [NACHT-DESIGN.md](NACHT-DESIGN.md) | Lundenburg Nacht evening profile and its visual language |
 | [INTERMISSIONS.md](INTERMISSIONS.md) | Intermission films, seasonal continuity and the December 1–25 Christmas collection with Jeschischek |
 | [ADVERTISING.md](ADVERTISING.md) | Ad inventory, seasonal tags, downloading, bumpers |
+| [BROADCAST-MEDIA.md](BROADCAST-MEDIA.md) | Offline loudness normalization and DVB-T teletext |
 | [WEATHER.md](WEATHER.md) | Weather programme, voices, scheduling, isolated Pi service |
 | [ACQUISITION.md](ACQUISITION.md) | Automated content acquisition worker |
 | [AI.md](AI.md) | ChatGPT-plan AI integration |
@@ -159,9 +160,10 @@ npm run subtitles:prepare -- --weather-only
 ```
 
 Run preparation after new library ingest. Weather generation automatically
-prepares its original-language caption tracks when the optional converter is
-installed. This implements DVB subtitles, not teletext page 888. Internet HLS
-currently carries video/audio only and does not expose these DVB tracks.
+prepares its original-language text cues and also renders bitmap captions when
+the optional converter is installed. The [DVB-T teletext workflow](BROADCAST-MEDIA.md#dvb-t-teletext)
+uses the same offline preparation command for page 888. Internet HLS currently
+carries video/audio only.
 
 ### Conforming media to the broadcast raster
 

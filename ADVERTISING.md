@@ -35,6 +35,10 @@ Prague date again before playing a seasonal spot.
 
 ## Downloading and ingest
 
+New ads receive verified two-pass EBU R 128 audio at −23 LUFS. The
+[loudness report and backfill](BROADCAST-MEDIA.md#loudness) also cover ads already
+in the inventory.
+
 `yt-dlp` downloads the source and the ingest service atomically creates a
 1920x1080 H.264/yuv420p 25 fps, AAC 48 kHz playout copy under the generated media
 root. To ingest the six approved initial spots, use `npm run ads:bootstrap`.

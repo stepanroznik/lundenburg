@@ -150,3 +150,60 @@ channel ident. After re-rendering a master without publishing it, run
 Final MP4s, SRT/VTT captions and the gallery are on the external media drive under `/mnt/lkp-media/LKP/.generated/lkp-pausenfilme/`. Original multilingual captions use the existing browser/gallery track infrastructure; these intermissions do not advertise prepared DVB subtitle streams. The broadcaster never generates voices or frames. Selected publication does not regenerate or invalidate the older fifteen broadcast masters. Failed encodes are checked before replacing a master; `--skip-existing` skips audio generation and bundling entirely when all selected masters match.
 
 For an explicitly authorized background finish on the Pi, run `node --import tsx scripts/finish-christmas.ts` detached under `nice`/`ionice`. It runs the full tests first, prepares only cached speech, renders one worker at a time, exports the gallery, preserves and synchronizes the isolated Pi source copies, and activates the existing acquisition release workflow before publishing the four seasonal entries. It waits for an older in-flight worker to finish before exposing the new library. It does not start playout or rebuild the live timetable. Source changes during the job stop publication. `runtime/christmas-production/latest.json` records the PID, stage, outputs, failures, and any remaining PC/remote synchronization requirements; each job has separate test and render logs. Re-running skips current masters.
+
+## Schedule-matched show trailers
+
+`npm run trailers -- plan` reads the next seven days of SQLite and proposes one
+placement per scheduled regular LKP show and spoken language where an existing
+whole, hidden intermission can accommodate it. Placements are at least 30
+minutes apart and land between five minutes and three hours before the
+announced same-day programme. The report lists shows without eligible airings
+or slots. Each variant is keyed by the programme, title, language, presenter,
+Prague clock time and frame length. The same approved variant can be used again
+on another date if those details match.
+
+The renderer uses the shared character rig, lip sync, Fredoka and end logo.
+Knurpsi and Sisi share German coverage, Schalinka speaks Czech, and Haluschka
+speaks Slovak. English editions use Sisi with English synthesis. Neutral
+programmes use German station continuity. Candidate footage comes from early
+episodes and is limited to the first third. The selector excludes known
+intro, recap and credits regions, tests motion and black/white frames, and
+rejects text found by Tesseract. These checks guide selection. Review each
+shot for spoilers, legibility, source logos and any text the OCR missed.
+Programme audio is discarded. Every final master is 1080p30 with stereo
+48 kHz AAC and runs for no more than 12 seconds.
+
+Install the freely available `tesseract-ocr` package for the renderer.
+`tesseract-ocr-deu`, `tesseract-ocr-ces` and `tesseract-ocr-slk` improve scans
+in those languages. English OCR data is the fallback. Chromium, FFmpeg and the
+existing speech cache are shared with regular intermissions.
+
+```bash
+npm run trailers -- plan
+npm run trailers -- render TRAILER_ID
+# Review trailer.mp4, the four PNG stills and the metadata in the reported directory.
+npm run trailers -- approve TRAILER_ID --sha256 REVIEWED_DIGEST
+npm run trailers -- refresh --publish
+```
+
+Default rendering and the timer use the exact cached line and make zero
+speech API calls. When an operator has verified available ElevenLabs allowance,
+`render TRAILER_ID --audio tts` can prepare one line through the existing
+cache. No API is called until usable footage has been selected. If a
+recording exceeds the slot even after modestly tightening delivery, staging
+stops and leaves the intermission as scheduled.
+
+Artwork awaiting review lives in
+`.generated/lkp-pausenfilme/trailers/review/TRAILER_ID/`. Approval binds the
+reviewed MP4 digest and prepares its broadcast loudness. Publishing registers
+reviewed assets against the live timetable. Playout checks both the exact
+intermission and the advertised programme again at the actual handoff. If the
+programme moved, the asset changed, or no approval matches, the original
+intermission plays. Programme times and EPG entries stay as scheduled.
+
+The optional Pi user units `lkp-trailers.service` and `lkp-trailers.timer`
+refresh placements four times daily, publishing approved matches and staging
+up to two new cache-ready masters per run. A changed slot may create a
+different review candidate. Missing cache entries and the reason a show
+cannot be placed are included in the unit's journal report. Enable the units
+only on the production checkout with access to the existing speech cache.

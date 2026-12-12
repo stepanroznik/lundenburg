@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { bundle } from '@remotion/bundler';
 import { openBrowser, renderMedia, renderStill, selectComposition } from '@remotion/renderer';
 import { loadConfig } from '../config.js';
+import { prepareLoudness } from '../loudness.js';
 import { brandFilms, nacht, programmeBlocks, type BrandFilm, type ProgrammeBlock } from './identity.js';
 import { LogoSvg } from './Mark.js';
 import { BrandBoard } from './Board.js';
@@ -85,6 +86,7 @@ try {
       if (video?.codec_name !== 'h264' || video.width !== expectedWidth || video.height !== expectedWidth * 9 / 16 || video.pix_fmt !== 'yuv420p' ||
         rate[0]! / rate[1]! !== app.video.fps || audio?.codec_name !== 'aac' || Number(audio.sample_rate) !== 48000 || audio.channels !== 2 ||
         Math.abs(Number(probe.format.duration) - brandFilms[film].seconds) > .1) throw new Error(`Brand master QC failed: ${id}`);
+      if (mode === 'masters') await prepareLoudness(temporary, app, { playoutPath: output });
       fs.renameSync(temporary, output);
       produced.push({ id, path: output, durationMs: brandFilms[film].seconds * 1000, fullScreen: true, destination: brandFilms[film].destination });
     }

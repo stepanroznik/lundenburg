@@ -17,12 +17,15 @@ import { parse, stringify } from 'yaml';
 import { scanMedia, walk, parseEpisodeFilename } from '../media.js';
 import { assertMediaStorage } from '../media-storage.js';
 import { normalizeLanguage, stableId } from '../util.js';
+import { prepareLoudness } from '../loudness.js';
 import { writeEpgAtomic } from '../epg.js';
 import { AcquisitionStore, leaseRenewalMayWait } from './store.js';
 import { admission, unsupportedEdition, candidateScore, logicalKeys, normalize } from './model.js';
 import { austrianDiscovery, ceskaTelevize, mediathek } from './sources.js';
 import { BroadcastGuard, Deferred, Quarantined, DownloadHttpError, download, execute, reserve, progressWatch, processAlive, sameSignature, signature } from './io.js';
-import { enrichEditorial, enrichSubtitles, germanDescription, credential } from './enrichment.js';
+import { acquiredSubtitleLanguages, enrichEditorial, enrichSubtitles, germanDescription, credential, publisherSubtitleSources, usableSubtitle } from './enrichment.js';
+import { maintainSubtitles, subtitleBudget, subtitleCoverage, subtitleProviderError } from './subtitle-maintenance.js';
+import type { SubtitleBudget } from './subtitle-network.js';
 import { classifyNachtPending, deterministicNacht } from './nacht-classification.js';
 import { NachtStorage } from './nacht-storage.js';
 import { validateMediaPolicy } from '../channels.js';
@@ -31,6 +34,9 @@ import { publishSchedule, publicationFailureSummary } from './publication.js';
 import { workerPhase } from './supervisor.js';
 import { recoverAutomaticSources, recoverOrfDurationFailures } from './recovery.js';
 import { Monitoring,liveLeaseOwner,acquisitionRetryDelayMs } from './io.js';
+import { checkSponsorBlock, SponsorBlockUnavailable, youtubeSourceId } from './sponsorblock.js';
+import { prepareSponsorTrim } from './sponsorblock-media.js';
+import { interruptedSponsorBlockBackfill, recoverSponsorBlockBackfill } from './sponsorblock-backfill.js';
 export class ContentAcquisition {
 
 
@@ -67,13 +73,10 @@ export class ContentAcquisition {
       this.budgetCache={files,candidates,usage,newBytes,nacht,keys,urls,indexedKeys,importedKeys,components};
       try{return read();}finally{this.budgetCache=previous;}
     }
-    private subtitleBudget=(kind:'search'|'download'):boolean=>{
-    const key=`subtitle-quota:${new Date().toISOString().slice(0,10)}:${kind}`;
-    const count=Number(this.store.state(key)??0),limit=kind==='search'?this.config.subtitleRequestsPerDay:this.config.subtitleDownloadsPerDay;
-    if(count>=limit)return false;this.store.set(key,String(count+1));return true;
-  };
+    private readonly subtitleBudget: SubtitleBudget;
     constructor(readonly app:AppConfig,readonly db:LkpDatabase,readonly config:AcquisitionConfig) {
     this.store=new AcquisitionStore(db);this.root=path.join(app.media.root,'.acquisition');
+    this.subtitleBudget = subtitleBudget(config, this.store);
     this.nachtStorage = new NachtStorage(app, this.store, config.subscriptions);
     for (const s of config.subscriptions.filter(s => s.profile === 'ln' && s.source === 'youtube')) {
       const pinned = this.store.state(`nacht-channel:${s.id}`);
@@ -337,17 +340,8 @@ export class ContentAcquisition {
                 throw new Deferred('No source at or above the 480p acquisition minimum; retry scheduled');
             applyEpisodeIdentity(c, s, metadata);
             this.store.remember(c);
-            const subtitles = (metadata.subtitles as Record<string,Array<{url?:string}>>|undefined);
-            if (s.profile === 'ln') c.subtitleSources = ['en', 'de', 'cs'].flatMap(language => {
-              const track = subtitles?.[language]?.find(t => t.url);
-              return track?.url ? [{ language, url: track.url }] : [];
-            });
-            const subtitleLanguage = c.language === 'neutral' ? 'cs' : c.language;
-            const caption = subtitles?.[subtitleLanguage]?.find(t => t.url);
-            if (caption?.url) {
-                c.subtitleUrl = caption.url;
-                c.subtitleLanguage = subtitleLanguage;
-            }
+            const captions = publisherSubtitleSources(metadata, c.language === 'neutral' ? 'cs' : c.language);
+            if (captions.length) c.subtitleSources = captions;
             if (typeof metadata.description === 'string' && metadata.description.length > 10)
                 c.description = metadata.description;
             const duration = Number(metadata.duration) * 1000;
@@ -463,12 +457,23 @@ export class ContentAcquisition {
         const finalDir = path.join(this.app.media.root, s.id, 'acquired', row.id);
         if (fs.existsSync(path.join(finalDir, 'ingest.json'))) {
             this.commit(finalDir, row.id);
+            if (c.source === 'youtube') fs.rmSync(dir, { recursive: true, force: true });
             return;
         }
         const video = source ?? await this.downloadCandidate(c, dir, s);
         this.store.transition(row.id, 'processing');
         const prepared = await this.prepare(video, s, dir), ext = path.extname(prepared.file);
         if (s.profile === 'ln' && Math.abs(Number(prepared.probe.format.duration) * 1000 - c.durationMs) > Math.max(2000, c.durationMs * .02)) throw new Quarantined('LN programme duration differs from the completed source metadata');
+        const sourceDurationMs = Math.round(Number(prepared.probe.format.duration) * 1000);
+        const sponsorBlock = c.source === 'youtube' ? await (async () => {
+            if (youtubeSourceId(c.sourceUrl) !== c.sourceId || Math.abs(sourceDurationMs - c.durationMs) > 2000)
+                throw new Quarantined('YouTube edition identity or duration failed SponsorBlock validation');
+            try { return await checkSponsorBlock(c.sourceId, sourceDurationMs); }
+            catch (error) {
+                if (error instanceof SponsorBlockUnavailable) throw new Deferred('SponsorBlock check unavailable; retry scheduled');
+                throw new Quarantined('SponsorBlock ranges require edition review');
+            }
+        })() : undefined;
         const output = path.join(dir, `episode${ext}`);
         if (prepared.file !== output) {
             if (source && prepared.file === source) {
@@ -511,7 +516,7 @@ export class ContentAcquisition {
         // Copy matching incoming sidecars before source-provided/provider subtitle handling.
         if (source) {
             const stem = source.slice(0, -path.extname(source).length);
-            for (const lang of ['de', 'cs', 'en'])
+            for (const lang of acquiredSubtitleLanguages)
                 for (const format of ['srt', 'ass']) {
                     const sidecar = `${stem}.${lang}.${format}`;
                     if (fs.existsSync(sidecar) && signature(sidecar).size < 2 * 1024 * 1024)
@@ -521,46 +526,62 @@ export class ContentAcquisition {
         const [scanned] = await scanMedia(this.app, undefined, { files: [output], probe: async () => prepared.probe, skipLocalAnalysis: true });
         if (!scanned)
             throw new Quarantined('Prepared media did not produce a catalogue item');
-        const item = normalizeCatalogue([scanned], this.db.listMedia(false))[0]!;
+        let item = normalizeCatalogue([scanned], this.db.listMedia(false))[0]!;
         if (s.profile === 'ln' && c.broadcastPolicy) item.broadcast = c.broadcastPolicy;
         item.audioLanguage = language;
         item.defaultLanguage = language;
-        item.subtitles = await enrichSubtitles(item, c, this.config, () => this.guard.check(), this.subtitleBudget);
+        item.subtitles = await enrichSubtitles(item, { ...c, ...sourceEpisodeNumbers(item) }, this.config, () => this.guard.check(),
+          this.subtitleBudget, { onProviderError: (provider, error) => subtitleProviderError(this.store, provider, error) });
         await enrichEditorial(item, this.config);
+        let publicationDir = dir;
+        if (sponsorBlock?.cuts.length) {
+            publicationDir = path.join(dir, 'sponsorblock-prepared');
+            fs.rmSync(publicationDir, { recursive: true, force: true });
+            fs.mkdirSync(publicationDir);
+            item = await prepareSponsorTrim({ item: { ...item, subtitles: item.subtitles.filter(track => track.syncStatus !== 'failed') },
+                probe: prepared.probe, result: sponsorBlock, directory: publicationDir,
+                ffprobe: this.app.media.ffprobe, guard: () => this.guard.check(), reserveBytes: this.config.reserveBytes,
+                stallSeconds: this.config.downloadStallSeconds });
+            fs.copyFileSync(path.join(dir, 'show.yaml'), path.join(publicationDir, 'show.yaml'));
+        }
         this.refreshQc(item);
         const acceptedKeys = (JSON.parse(this.store.files().find(f=>f.path===source)?.keys_json??'[]') as string[]);
         if (acceptedKeys.length)
             throw new Quarantined('Incoming asset is already indexed as existing media');
         if(isOrf(c) && shortOrfMedia(c.durationMs/1000,item.durationMs/1000))
             throw new Monitoring('ORF returned a short placeholder; monitoring availability');
-        c.durationMs = item.durationMs;
-        c.size = signature(output).size;
-        const finalReason = this.budget(c, s);
+        const finalCandidate = { ...c, durationMs: item.durationMs, size: signature(item.mediaPath).size };
+        const finalReason = this.budget(finalCandidate, s);
         if (finalReason==='duration/format outside curated range') {
-            this.store.remember(c);
+            this.store.remember(sponsorBlock ? c : finalCandidate);
             throw new Monitoring('Prepared duration outside curated range; monitoring source changes');
         }
         if (finalReason)
             throw new Deferred(finalReason);
-        item.technical = { ...item.technical, acquisition: { profile: s.profile ?? 'lkp', channelId: c.channelId, nachtClassification: c.nachtClassification, source: c.source, sourceId: c.sourceId, broadcaster: c.broadcaster, sourceUrl: c.sourceUrl, acquiredAt: Date.now(), rightsStatus: 'unknown', technicalAvailability: 'validated-accessible', publishedAt: c.publishedAt, expiresAt: c.expiresAt, originalTitle: c.originalTitle ?? c.title, classification: c.classification, classificationVersion: c.classificationVersion, classificationModel: c.classificationModel, description: description.provenance, ...(source ? { originalFilename: path.basename(source) } : {}) } };
-        const mapPath = (p:string) => p.startsWith(`${dir}${path.sep}`) ? path.join(finalDir, path.relative(dir, p)) : p;
+        item.technical = { ...item.technical, acquisition: { profile: s.profile ?? 'lkp', channelId: c.channelId, nachtClassification: c.nachtClassification, source: c.source, sourceId: c.sourceId, broadcaster: c.broadcaster, sourceUrl: c.sourceUrl, acquiredAt: Date.now(), rightsStatus: 'unknown', technicalAvailability: 'validated-accessible', publishedAt: c.publishedAt, expiresAt: c.expiresAt, originalTitle: c.originalTitle ?? c.title, classification: c.classification, classificationVersion: c.classificationVersion, classificationModel: c.classificationModel, description: description.provenance, ...(source ? { originalFilename: path.basename(source) } : {}), ...(sponsorBlock ? { sponsorBlock } : {}) } };
+        const publicationPath = item.mediaPath;
+        const mapPath = (p:string) => p.startsWith(`${publicationDir}${path.sep}`) ? path.join(finalDir, path.relative(publicationDir, p)) : p;
+        const loudness = await prepareLoudness(publicationPath, this.app, {
+            playoutPath: mapPath(publicationPath), reserveBytes: this.config.reserveBytes, guard: () => this.guard.check(),
+        });
+        item.technical.loudness = loudness;
         item.mediaPath = mapPath(item.mediaPath);
         item.subtitles = item.subtitles.map(t => t.path ? { ...t, path: mapPath(t.path) } : t);
         // Persist enriched markers in the immutable sidecar so a later ordinary scan retains them.
-        fs.writeFileSync(path.join(dir, 'episode.yaml'), stringify({ ...manualMeta, ...metadata, season: item.season, episode: item.episode, catalogue: item.technical.catalogue, externalIds: item.externalIds, markers: item.editorialMarkers, breakpoints: item.breakpoints, creditsPolicy: item.creditsPolicy, ...(item.broadcast ? { broadcast: item.broadcast } : {}) }));
+        fs.writeFileSync(path.join(publicationDir, 'episode.yaml'), stringify({ ...manualMeta, ...metadata, acquisition: item.technical.acquisition, season: item.season, episode: item.episode, catalogue: item.technical.catalogue, externalIds: item.externalIds, markers: item.editorialMarkers, breakpoints: item.breakpoints, creditsPolicy: item.creditsPolicy, ...(item.broadcast ? { broadcast: item.broadcast } : {}) }));
         // Keep only the canonical movie, subtitles, provenance and sidecars.
-        for (const name of fs.readdirSync(dir))
+        for (const name of fs.readdirSync(publicationDir))
             if (/^source\.|^prepared\./.test(name))
-                fs.unlinkSync(path.join(dir, name));
-        const videoFd = fs.openSync(output, 'r');
+                fs.unlinkSync(path.join(publicationDir, name));
+        const videoFd = fs.openSync(publicationPath, 'r');
         try {
             fs.fsyncSync(videoFd);
         }
         finally {
             fs.closeSync(videoFd);
         }
-        const manifestFile = path.join(dir, 'ingest.json');
-        fs.writeFileSync(manifestFile, JSON.stringify({ item, candidate: c, mediaSignature: signature(output), incoming: source, incomingSignature: sourceSignature }), { mode: 0o640 });
+        const manifestFile = path.join(publicationDir, 'ingest.json');
+        fs.writeFileSync(manifestFile, JSON.stringify({ item, candidate: finalCandidate, mediaSignature: signature(publicationPath), incoming: source, incomingSignature: sourceSignature }), { mode: 0o640 });
         const manifestFd = fs.openSync(manifestFile, 'r');
         try {
             fs.fsyncSync(manifestFd);
@@ -570,7 +591,7 @@ export class ContentAcquisition {
         }
         this.guard.check();
         fs.mkdirSync(path.dirname(finalDir), { recursive: true });
-        fs.renameSync(dir, finalDir);
+        fs.renameSync(publicationDir, finalDir);
         for (const directory of [finalDir, path.dirname(finalDir)]) {
             const fd = fs.openSync(directory, 'r');
             try {
@@ -581,6 +602,7 @@ export class ContentAcquisition {
             }
         }
         this.commit(finalDir, row.id);
+        if (publicationDir !== dir) fs.rmSync(dir, { recursive: true, force: true });
     }
     commit(dir:string, id:string) : void {
         const manifest = (JSON.parse(fs.readFileSync(path.join(dir,'ingest.json'),'utf8')) as {item:MediaItem;candidate:Candidate;mediaSignature?:{size:number;mtime:number};incoming?:string;incomingSignature?:{size:number;mtime:number}});
@@ -692,8 +714,8 @@ export class ContentAcquisition {
     }
     private refreshQc(item:MediaItem):void {
     item.qcWarnings=(item.qcWarnings??[]).filter(warning=>{
-      const language=/^Missing (de|cs|en) subtitles$/.exec(warning)?.[1];
-      if(language&&item.subtitles.some(t=>t.language===language))return false;
+      const language=/^Missing (de|cs|en|sk) subtitles$/.exec(warning)?.[1];
+      if(language&&item.subtitles.some(t=>t.language===language&&usableSubtitle(t)))return false;
       if(warning.startsWith('No reliable credits marker')&&item.editorialMarkers?.some(m=>m.kind==='credits'&&m.confidence>=.7))return false;
       if(warning.startsWith('No IMDb/TMDb/TVDB identifier')&&Object.keys(item.externalIds??{}).length)return false;
       return true;
@@ -736,7 +758,7 @@ export class ContentAcquisition {
   }
     async enrichExisting() : Promise<number> {
         let enriched = 0;
-        const subtitleEnabled = this.config.subtitleProviders.some(provider => Boolean(credential(this.config, provider.keyEnv)));
+        const imported = new Map(this.store.candidates(['imported']).map(row => [row.catalogueId, row.metadata]));
         for (const item of this.db.listMedia(false)) {
             if (enriched >= this.config.jobsPerRun || Date.now() >= this.batchDeadline)
                 break;
@@ -747,14 +769,12 @@ export class ContentAcquisition {
             const retryKey = `enrichment:${item.id}`;
             if (Number(this.store.state(retryKey) ?? 0) > Date.now())
                 continue;
-            const missing = subtitleEnabled && s.language !== 'neutral' && ['de', 'cs', 'en'].some(l => !item.subtitles.some(t => t.language === l));
-            if (!provenance?.retry && !missing && item.description.length > 20 && item.showDescription.length > 20)
+            if (!provenance?.retry && item.description.length > 20 && item.showDescription.length > 20)
                 continue;
             try {
                 this.guard.check(item.mediaPath);
-                const previousDescription = item.description, previousShowDescription = item.showDescription, previousTracks = JSON.stringify(item.subtitles);
-                const row = this.store.candidates(['imported']).find(r => r.catalogueId === item.id);
-                const c: Candidate = row?.metadata ?? { source: 'manual', sourceId: item.id, sourceUrl: `catalogue:${item.id}`, showId: item.showId, title: item.episodeTitle, language: s.language, description: item.description, descriptionLanguage: 'de', durationMs: item.durationMs, size: signature(item.mediaPath).size, broadcaster: 'catalogue', components: [], compilation: false, format: 'episode', available: true };
+                const previousDescription = item.description, previousShowDescription = item.showDescription;
+                const c: Candidate = imported.get(item.id) ?? { source: 'manual', sourceId: item.id, sourceUrl: `catalogue:${item.id}`, showId: item.showId, title: item.episodeTitle, language: s.language, description: item.description, descriptionLanguage: 'de', durationMs: item.durationMs, size: signature(item.mediaPath).size, broadcaster: 'catalogue', components: [], compilation: false, format: 'episode', available: true };
                 if (provenance?.retry || item.description.length <= 20) {
                     const german = await germanDescription(c, s, this.config, this.paidRequests++ < this.config.metadataRequestsPerRun, { database: this.db.db, projectRoot: this.app.projectRoot });
                     item.description = german.text;
@@ -762,8 +782,7 @@ export class ContentAcquisition {
                 }
                 if (!item.showDescription)
                     item.showDescription = s.description;
-                item.subtitles = await enrichSubtitles(item, c, this.config, () => this.guard.check(item.mediaPath), this.subtitleBudget);
-                if (item.description !== previousDescription || item.showDescription !== previousShowDescription || JSON.stringify(item.subtitles) !== previousTracks) {
+                if (item.description !== previousDescription || item.showDescription !== previousShowDescription) {
                     if (item.description !== previousDescription) {
                         const metadata = item.mediaPath.slice(0, -path.extname(item.mediaPath).length) + '.yaml';
                         const previous = fs.existsSync(metadata) ? parse(fs.readFileSync(metadata, 'utf8')) : {};
@@ -819,8 +838,14 @@ export class ContentAcquisition {
     }
     return Math.min(idle,next);
   }
-    async run(options:{indexOnly?:boolean;discoverOnly?:boolean;indexLimit?:number;scheduled?:boolean}={}) : Promise<Record<string,unknown>> {
-        if (options.scheduled && Number(this.store.state('next-automatic-run') ?? 0) > Date.now())
+    subtitleReport(summaryOnly = false): unknown {
+        return subtitleCoverage(this.app, this.db, this.config, summaryOnly);
+    }
+
+    async run(options:{indexOnly?:boolean;discoverOnly?:boolean;indexLimit?:number;scheduled?:boolean;
+        subtitleBackfill?: { limit: number; localOnly?: boolean; id?: string }}={}) : Promise<Record<string,unknown>> {
+        const interruptedSponsorBlock = interruptedSponsorBlockBackfill(this.app);
+        if (options.scheduled && !interruptedSponsorBlock && Number(this.store.state('next-automatic-run') ?? 0) > Date.now())
             return { idleUntil: Number(this.store.state('next-automatic-run')) };
         this.dirs();
         const owner = `${process.pid}:${randomUUID()}`;
@@ -841,8 +866,18 @@ export class ContentAcquisition {
         } }, 20_000);
         const checkLease = () => { if (leaseError)
             throw leaseError; };
+        const guardSubtitles = (file?: string) => {
+            checkLease();
+            if (Date.now() >= this.batchDeadline) throw new Deferred('Run time budget reached');
+            this.guard.check(file);
+        };
         const result: Record<string,unknown> = {};
         try {
+            if (interruptedSponsorBlock) recoverSponsorBlockBackfill(this.db, this.app, file => this.guard.check(file));
+            if (options.subtitleBackfill) {
+                this.batchDeadline = Date.now() + this.config.maxRunSeconds * 1000;
+                return await maintainSubtitles(this.app, this.db, this.store, this.config, guardSubtitles, this.batchDeadline, options.subtitleBackfill);
+            }
             // Finish catalogue migration after any worker from the previous immutable
             // release has completed its batch. This runs under the normal lease.
             if (!this.store.state('catalogue-v1-normalized')) {
@@ -991,6 +1026,11 @@ export class ContentAcquisition {
             result.imported = imported;
             workerPhase('enriching');
             result.enriched = await this.enrichExisting();
+            if (Date.now() < this.batchDeadline) {
+                workerPhase('preparing-subtitles');
+                result.subtitles = await maintainSubtitles(this.app, this.db, this.store, this.config, guardSubtitles,
+                  this.batchDeadline, { limit: this.config.jobsPerRun });
+            }
             await this.regenerate();
             workerPhase('finishing');
             result.nachtRetired = this.nachtStorage.cleanup();

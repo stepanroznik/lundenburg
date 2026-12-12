@@ -289,15 +289,18 @@ test('silent neutral media acquires audio without re-encoding compatible video',
   }finally{close();}
 });
 
-test('completed downloads are reused and metadata is trusted without decoding or whole-file fingerprints',async()=>{
+test('completed downloads are reused with source-language metadata and no whole-file fingerprints',async()=>{
   const {app,sub,db,service,close}=fixture();const originalFetch=globalThis.fetch;try{
     await service.index(0);sub.source='mediathek';sub.maxDuration=600;
     const c={...candidate(sub),title:'Trusted source episode',durationMs:240000};
     const id=service.store.remember(c),dir=path.join(app.media.root,'.acquisition/staging',id);fs.mkdirSync(dir,{recursive:true});
-    const file=path.join(dir,'source.mp4');fs.writeFileSync(file,Buffer.alloc(200000,1));
+    const file=path.join(dir,'source.mp4');
+    execFileSync('ffmpeg',['-nostdin','-v','error','-f','lavfi','-i','color=c=blue:s=854x480:r=10:d=2',
+      '-f','lavfi','-i','sine=frequency=440:duration=2','-c:v','libx264','-threads','1','-c:a','aac',
+      '-metadata:s:a:0','language=eng','-shortest',file]);
     const stat=fs.statSync(file);
-    // Cached headers deliberately differ from source runtime and audio-language tags.
-    // The fake bytes would fail a full decode; ingestion must use only these headers.
+    // The source runtime and language deliberately differ from the file's metadata.
+    // The real audio allows the offline loudness pass to verify the cached download.
     db.db.prepare('INSERT INTO acquisition_probe_cache VALUES(?,?,?,?)').run(file,stat.size,stat.mtimeMs,JSON.stringify({format:{duration:'2'},streams:[{index:0,codec_type:'video',codec_name:'h264',width:854,height:480},{index:1,codec_type:'audio',codec_name:'aac',tags:{language:'eng'}}]}));
     globalThis.fetch=async()=>{throw new Error('Completed download must not be fetched again');};
     const worker=service as unknown as {ingest(row:ReturnType<typeof service.store.candidates>[number],source:undefined):Promise<void>};

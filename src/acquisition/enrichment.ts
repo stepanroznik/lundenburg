@@ -8,7 +8,10 @@ export interface DescriptionProvenance { original?:string; originalLanguage?:str
 import { createAiService, aiConfig, germanEpg } from '../ai/index.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execute } from './io.js';
+import { Deferred } from './io.js';
+import { SubtitleHttpError, fetchSubtitleText, type SubtitleProvider } from './subtitle-network.js';
+import { normalizeSubtitle, publishSubtitle, validateSidecar, validateSrt } from './subtitle-text.js';
+import { retimeSrt, type SponsorBlockResult } from './sponsorblock.js';
 import { fetchText } from './sources.js';
 import { editorialEnd } from '../editorial.js';
 import { normalizeLanguage } from '../util.js';
@@ -55,113 +58,178 @@ export async function germanDescription(c:Candidate, s:Subscription, config:Acqu
         return fallback;
     }
 }
-export function validateSrt(text:string,durationMs:number):boolean {
-  if(!text.trim()||Buffer.byteLength(text)>2*1024*1024)return false;
-  const timings=[...text.matchAll(/(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})/g)];
-  if(!timings.length)return false;
-  let previous=-1;
-  for(const m of timings){const time=(i:number)=>(Number(m[i])*3600+Number(m[i+1])*60+Number(m[i+2]))*1000+Number(m[i+3]);const start=time(1),end=time(5);
-    if(start<previous||end<=start||end>durationMs+1500)return false;previous=start;}
-  return true;
+export { validateSrt, ttmlToSrt } from './subtitle-text.js';
+
+export const acquiredSubtitleLanguages = ['de', 'cs', 'en', 'sk'] as const;
+const subtitleLanguages = new Set<string>(acquiredSubtitleLanguages);
+export const usableSubtitle = (track: SubtitleTrack): boolean => track.syncStatus !== 'failed' &&
+  (track.kind === 'dvb-bitmap' || ['subrip', 'srt', 'ass', 'ssa', 'mov_text', 'webvtt'].includes(track.codec ?? ''));
+
+type SourceTracks = NonNullable<Candidate['subtitleSources']>;
+export function publisherSubtitleSources(metadata: Record<string, unknown>, preferredLanguage?: string): SourceTracks {
+  const sources = metadata.subtitles as Record<string, Array<{ url?: string; ext?: string }>> | undefined;
+  const languages = preferredLanguage ? [preferredLanguage, ...acquiredSubtitleLanguages.filter(l => l !== preferredLanguage)] : acquiredSubtitleLanguages;
+  return languages.flatMap(language => {
+    const formats = Object.entries(sources ?? {}).filter(([code, value]) => normalizeLanguage(code) === language && Array.isArray(value))
+      .sort(([a], [b]) => Number(b === language) - Number(a === language)).flatMap(([, value]) => value);
+    const chosen = ['vtt', 'srt', 'ttml'].map(format => formats.find(track => track.url && track.ext === format)).find(Boolean) ??
+      formats.find(track => track.url && !track.ext);
+    return chosen?.url ? [{ language, url: chosen.url }] : [];
+  });
 }
-export function ttmlToSrt(xml:string):string | undefined {
-  if(!/<(?:[\w-]+:)?tt[\s>]/i.test(xml))return undefined;
-  // Broadcaster TTML normally supplies absolute paragraph times. Refuse unknown parent offsets.
-  if(/<(?:[\w-]+:)?(?:body|div)\b[^>]*\bbegin=/i.test(xml))throw new Error('Unsupported relative subtitle timing');
-  const fps=Number(/(?:\w+:)?frameRate="([0-9.]+)"/.exec(xml)?.[1]??25);
-  const time=(value:string):number=>{
-    const clock=/^(\d+):(\d{2}):(\d{2})(?:[.,](\d+)|:(\d+))?$/.exec(value);
-    if(clock)return (Number(clock[1])*3600+Number(clock[2])*60+Number(clock[3]))*1000+Number(`0.${clock[4]??0}`)*1000+(clock[5]?Number(clock[5])/fps*1000:0);
-    const offset=/^([0-9.]+)(ms|s|m|h)$/.exec(value);if(offset)return Number(offset[1])*({ms:1,s:1000,m:60000,h:3600000}[offset[2] as 's']);
-    throw new Error('Invalid TTML timestamp');
-  };
-  const stamp=(ms:number)=>{const n=Math.round(ms);return `${String(Math.floor(n/3600000)).padStart(2,'0')}:${String(Math.floor(n/60000)%60).padStart(2,'0')}:${String(Math.floor(n/1000)%60).padStart(2,'0')},${String(n%1000).padStart(3,'0')}`;};
-  const entries:string[]=[];
-  for(const match of xml.matchAll(/<(?:[\w-]+:)?p\b([^>]*)>([\s\S]*?)<\/(?:[\w-]+:)?p>/gi)) {
-    const attrs=match[1]!,begin=/\bbegin="([^"]+)"/.exec(attrs)?.[1],end=/\bend="([^"]+)"/.exec(attrs)?.[1];
-    if(!begin||!end)throw new Error('Subtitle paragraph lacks absolute bounds');
-    const text=match[2]!.replace(/<(?:[\w-]+:)?br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&')
-      .replace(/&#(x[0-9a-f]+|[0-9]+);/gi,(_m,n:string)=>String.fromCodePoint(n.startsWith('x')?parseInt(n.slice(1),16):Number(n))).trim();
-    entries.push(`${entries.length+1}\n${stamp(time(begin))} --> ${stamp(time(end))}\n${text}\n`);
-  }
-  if(!entries.length)throw new Error('No TTML paragraphs');return entries.join('\n');
+
+/** Exact OpenSubtitles hash of the current file, using only two small reads. */
+export async function openSubtitlesHash(file: string): Promise<string> {
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    const size = (await handle.stat()).size;
+    if (size < 131072) throw new Error('File too short for provider hash');
+    let hash = BigInt(size);
+    for (const position of [0, size - 65536]) {
+      const buf = Buffer.alloc(65536);
+      const { bytesRead } = await handle.read(buf, 0, buf.length, position);
+      if (bytesRead !== buf.length) throw new Error('File changed during subtitle provider hash');
+      for (let i = 0; i < buf.length; i += 8) hash = BigInt.asUintN(64, hash + buf.readBigUInt64LE(i));
+    }
+    return hash.toString(16).padStart(16, '0');
+  } finally { await handle.close(); }
 }
-async function importSubtitle(input:string,output:string,duration:number,guard:()=>void):Promise<void> {
-  guard();
-  const text=new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(input));
-  const ttml=ttmlToSrt(text);
-  if(ttml!==undefined)fs.writeFileSync(output,ttml);
-  else await execute('ffmpeg',['-nostdin','-v','error','-y','-i',input,'-c:s','srt',output],guard);
-  if(!validateSrt(fs.readFileSync(output,'utf8'),duration)){fs.unlinkSync(output);throw new Error('Subtitle timing validation failed');}
+
+export interface SubtitleLookupOptions {
+  localOnly?: boolean;
+  onProviderError?: (provider: SubtitleProvider, error: unknown) => void;
+  refreshSource?: () => Promise<SourceTracks>;
 }
-// Exact OpenSubtitles file-hash matches only; fuzzy title results are never attached.
-export async function openSubtitlesHash(file:string):Promise<string> {
-  const size=fs.statSync(file).size;if(size<131072)throw new Error('File too short for provider hash');
-  const handle=await fs.promises.open(file,'r');let hash=BigInt(size);
-  try{for(const position of [0,size-65536]){const buf=Buffer.alloc(65536);await handle.read(buf,0,65536,position);for(let i=0;i<65536;i+=8)hash=BigInt.asUintN(64,hash+buf.readBigUInt64LE(i));}}finally{await handle.close();}
-  return hash.toString(16).padStart(16,'0');
+
+function recordedCuts(item: MediaItem): SponsorBlockResult | undefined {
+  const sponsor = (item.technical.acquisition as { sponsorBlock?: SponsorBlockResult } | undefined)?.sponsorBlock;
+  return sponsor?.version === 1 && sponsor.cuts.length > 0 ? sponsor : undefined;
 }
-export async function enrichSubtitles(item:MediaItem,c:Candidate,config:AcquisitionConfig,guard:()=>void,budget:SubtitleBudget=()=>true):Promise<SubtitleTrack[]> {
-  const result:SubtitleTrack[]=[];const stem=item.mediaPath.slice(0,-path.extname(item.mediaPath).length);
-  const warnings=item.qcWarnings ?? (item.qcWarnings=[]);
-  const supplied = c.subtitleSources?.length ? c.subtitleSources : c.subtitleUrl ? [{ language: c.subtitleLanguage ?? c.language, url: c.subtitleUrl }] : [];
-  for (const source of supplied) {
-  const suppliedLang=normalizeLanguage(source.language);
-  if(suppliedLang&&['de','cs','en'].includes(suppliedLang)&&!item.subtitles.some(t=>t.language===suppliedLang)) {
-    const raw=`${stem}.source-subtitle`,output=`${stem}.${suppliedLang}.srt`;
-    try{
-      let text=await fetchText(source.url,{},2*1024*1024);
-      // Some KiKA endpoints wrap the subtitle URL in JSON rather than returning TTML.
-      if(text.trim().startsWith('{')){const wrapper=JSON.parse(text);const url=wrapper.url ?? wrapper.src ?? wrapper.subtitle?.url;if(typeof url!=='string')throw new Error('Unknown source subtitle schema');text=await fetchText(url,{},2*1024*1024);}
-      fs.writeFileSync(raw,text);await importSubtitle(raw,output,item.durationMs,guard);
-      result.push({language:suppliedLang,kind:'downloaded',path:output,codec:'srt',provider:c.broadcaster,providerId:c.sourceId,syncStatus:'unknown'});
-    }catch{warnings.push('Broadcaster subtitle unavailable or failed timing validation');}finally{if(fs.existsSync(raw))fs.unlinkSync(raw);}
-  }
-  }
-  for(const track of item.subtitles.filter(t=>t.path)) {
-    try {
-      const output=`${stem}.${track.language}.checked.srt`;await importSubtitle(track.path!,output,item.durationMs,guard);fs.unlinkSync(output);
-      result.push({...track,syncStatus:'unknown'});
-    }catch{warnings.push(`Rejected ${track.language} sidecar: invalid subtitle timing`);}
-  }
-  // Preserve embedded tracks first, followed by trusted source and validated sidecars.
-  const embedded=item.subtitles.filter(t=>t.streamIndex!==undefined);
-  const tracks=[...embedded,...result].filter((t,i,a)=>a.findIndex(o=>o.language===t.language)===i);
-  for(const provider of config.subtitleProviders) {
-    const key=credential(config,provider.keyEnv);if(!key)continue;
-    if(provider.name==='subdl'){
-      try{
-        const matches=await searchSubdl({...item,subtitles:tracks},c,config.subscriptions.find(s=>s.id===c.showId),key,guard,budget);
-        for(const match of matches){
-          if(tracks.some(t=>t.language===match.language))continue;
-          if(!budget('download'))break;
-          guard();const text=await downloadSubdl(match,key);
-          if(!validateSrt(text,item.durationMs))continue;
-          const output=`${stem}.${match.language}.srt`,temporary=`${output}.tmp`;
-          fs.writeFileSync(temporary,text);fs.renameSync(temporary,output);tracks.push(subdlTrack(match,output));
-        }
-      }catch{warnings.push('Free subtitle lookup unavailable; retry later');}
+
+export async function enrichSubtitles(item: MediaItem, c: Candidate, config: AcquisitionConfig, guard: () => void,
+    budget: SubtitleBudget = () => true, options: SubtitleLookupOptions = {}): Promise<SubtitleTrack[]> {
+  const stem = item.mediaPath.slice(0, -path.extname(item.mediaPath).length);
+  const warnings = item.qcWarnings ?? (item.qcWarnings = []);
+  const warn = (message: string) => { if (!warnings.includes(message)) warnings.push(message); };
+  const tracks: SubtitleTrack[] = [];
+  for (const track of item.subtitles) {
+    if (!track.path || track.kind === 'dvb-bitmap') {
+      tracks.push(track);
       continue;
     }
-    try{
-      if(!budget('search'))continue;
-      guard();const hash=await openSubtitlesHash(item.mediaPath);
-      const headers={'Api-Key':key,'User-Agent':'LKP v1.0','Content-Type':'application/json'};
-      const response=JSON.parse(await fetchText(`https://api.opensubtitles.com/api/v1/subtitles?moviehash=${hash}&languages=de,cs,en`,{headers}));
-      for(const row of response.data??[]) {
-        const attr=row.attributes,language=normalizeLanguage(attr?.language);
-        if(attr?.moviehash_match!==true||!language||!['de','cs','en'].includes(language)||tracks.some(t=>t.language===language))continue;
-        const stream=(item.technical.streams as Array<{codec_type?:string;avg_frame_rate?:string}>|undefined)?.find(s=>s.codec_type==='video');
-        const fraction=stream?.avg_frame_rate?.split('/').map(Number);const fps=fraction?.[0]&&fraction?.[1]?fraction[0]/fraction[1]:undefined;
-        if(attr.fps&&fps&&Math.abs(Number(attr.fps)-fps)>.05)continue;
-        const file=attr.files?.[0];if(!file?.file_id)continue;
-        if(!budget('download'))break;
-        const link=JSON.parse(await fetchText('https://api.opensubtitles.com/api/v1/download',{method:'POST',headers,body:JSON.stringify({file_id:file.file_id,sub_format:'srt'})}));
-        const text=await fetchText(link.link,{},2*1024*1024);if(!validateSrt(text,item.durationMs))continue;
-        const output=`${stem}.${language}.srt`;fs.writeFileSync(output,text);
-        tracks.push({language,kind:'downloaded',path:output,codec:'srt',provider:'opensubtitles',providerId:String(file.file_id),releaseName:String(attr.release??''),...(attr.fps?{sourceFps:Number(attr.fps)}:{}),syncStatus:'unknown'});
+    try {
+      if (!fs.existsSync(track.path)) continue;
+      const valid = await validateSidecar(track.path, item.durationMs, guard);
+      tracks.push({ ...track, syncStatus: valid ? track.syncStatus === 'failed' ? 'unknown' : track.syncStatus ?? 'unknown' : 'failed' });
+      if (!valid) warn(`Rejected ${track.language} sidecar: invalid subtitle timing`);
+    } catch (error) {
+      if (error instanceof Deferred) throw error;
+      tracks.push({ ...track, syncStatus: 'failed' });
+      warn(`Rejected ${track.language} sidecar: invalid subtitle timing`);
+    }
+  }
+  if (options.localOnly) return tracks;
+
+  const have = (language: string) => tracks.some(track => track.language === language && usableSubtitle(track));
+  const outputFor = (language: string) => `${stem}.${language}.srt`;
+  const wants = (language: string) => subtitleLanguages.has(language) && !have(language) && !fs.existsSync(outputFor(language));
+  const providerError = (provider: SubtitleProvider, error: unknown) => {
+    if (error instanceof Deferred) throw error;
+    options.onProviderError?.(provider, error);
+    warn(provider === 'source' ? 'Broadcaster subtitle unavailable or failed timing validation' : 'Free subtitle lookup unavailable; retry later');
+  };
+  const cuts = recordedCuts(item);
+  const sourceTuples = c.subtitleSources?.length ? c.subtitleSources : c.subtitleUrl
+    ? [{ language: c.subtitleLanguage ?? c.language, url: c.subtitleUrl }] : [];
+  const triedSourceUrls = new Set<string>();
+  const addPublisherTracks = async (sources: SourceTracks) => {
+    for (const source of sources) {
+      const language = normalizeLanguage(source.language);
+      if (!language || !wants(language) || triedSourceUrls.has(source.url)) continue;
+      if (!budget('download', 'source')) break;
+      triedSourceUrls.add(source.url);
+      try {
+        let text = await fetchSubtitleText(source.url, guard);
+        // Some KiKA endpoints wrap the caption object in JSON.
+        if (text.trim().startsWith('{')) {
+          const wrapper = JSON.parse(text), url = wrapper.url ?? wrapper.src ?? wrapper.subtitle?.url;
+          if (typeof url !== 'string') throw new Error('Unknown source subtitle schema');
+          text = await fetchSubtitleText(new URL(url, source.url).toString(), guard);
+        }
+        let raw = await normalizeSubtitle(text, path.dirname(stem), guard);
+        if (!validateSrt(raw, cuts?.sourceDurationMs ?? item.durationMs)) throw new Error('Subtitle timing validation failed');
+        if (cuts) raw = retimeSrt(raw, cuts.cuts);
+        if (!raw.trim()) continue;
+        if (!validateSrt(raw, item.durationMs)) throw new Error('Retimed subtitle is outside the current edit');
+        const output = outputFor(language);
+        if (publishSubtitle(output, raw, guard)) tracks.push({
+          language, kind: 'downloaded', path: output, codec: 'srt', provider: c.broadcaster,
+          providerId: c.sourceId, syncStatus: cuts ? 'adjusted' : 'unknown',
+        });
+      } catch (error) { providerError('source', error); }
+    }
+  };
+  await addPublisherTracks(sourceTuples);
+  if (options.refreshSource && !tracks.some(track => usableSubtitle(track)) && budget('search', 'source')) {
+    try { await addPublisherTracks(await options.refreshSource()); }
+    catch (error) { providerError('source', error); }
+  }
+
+  for (const provider of config.subtitleProviders) {
+    const key = credential(config, provider.keyEnv);
+    if (!key || !acquiredSubtitleLanguages.some(wants) || c.language === 'neutral') continue;
+    if (provider.name === 'subdl') {
+      if (cuts) continue; // Third-party release captions cannot assume the source edit.
+      try {
+        const matches = await searchSubdl({ ...item, subtitles: tracks }, c, config.subscriptions.find(s => s.id === c.showId), key, guard, budget);
+        for (const match of matches) {
+          if (!wants(match.language)) continue;
+          if (!budget('download', 'subdl')) break;
+          const text = await downloadSubdl(match, key, guard);
+          if (!validateSrt(text, item.durationMs)) continue;
+          const output = outputFor(match.language);
+          if (publishSubtitle(output, text, guard)) tracks.push(subdlTrack(match, output));
+        }
+      } catch (error) { providerError('subdl', error); }
+      continue;
+    }
+    try {
+      guard();
+      if (!budget('search', 'opensubtitles')) continue;
+      const hash = await openSubtitlesHash(item.mediaPath);
+      const headers = { 'Api-Key': key, 'User-Agent': 'LKP v1.0', 'Content-Type': 'application/json' };
+      const missing = acquiredSubtitleLanguages.filter(wants).join(',');
+      const response = JSON.parse(await fetchSubtitleText(`https://api.opensubtitles.com/api/v1/subtitles?moviehash=${hash}&languages=${missing}`, guard, { headers }));
+      for (const row of response.data ?? []) {
+        const attr = row.attributes, language = normalizeLanguage(attr?.language);
+        if (attr?.moviehash_match !== true || !language || !wants(language) || attr.files?.length !== 1) continue;
+        const feature = attr.feature_details;
+        if (c.season !== undefined && feature?.season_number !== undefined && Number(feature.season_number) !== c.season) continue;
+        if (c.episode !== undefined && feature?.episode_number !== undefined && Number(feature.episode_number) !== c.episode) continue;
+        if (Number(attr.duration_ms) > 0 && Math.abs(Number(attr.duration_ms) - item.durationMs) > 1500) continue;
+        const stream = (item.technical.streams as Array<{ codec_type?: string; avg_frame_rate?: string }> | undefined)?.find(s => s.codec_type === 'video');
+        const fraction = stream?.avg_frame_rate?.split('/').map(Number);
+        const fps = fraction?.[0] && fraction[1] ? fraction[0] / fraction[1] : undefined;
+        if (attr.fps && fps && Math.abs(Number(attr.fps) - fps) > .05) continue;
+        const fileId = Number(attr.files[0]?.file_id);
+        if (!Number.isSafeInteger(fileId) || fileId <= 0) continue;
+        if (!budget('download', 'opensubtitles')) break;
+        const link = JSON.parse(await fetchSubtitleText('https://api.opensubtitles.com/api/v1/download', guard, {
+          method: 'POST', headers, body: JSON.stringify({ file_id: fileId, sub_format: 'srt' }),
+        }));
+        const url = new URL(String(link.link));
+        if (url.hostname !== 'opensubtitles.com' && !url.hostname.endsWith('.opensubtitles.com')) continue;
+        const text = await fetchSubtitleText(url.toString(), guard);
+        const output = outputFor(language);
+        if (validateSrt(text, item.durationMs) && publishSubtitle(output, text, guard))
+          tracks.push({ language, kind: 'downloaded', path: output, codec: 'srt', provider: 'opensubtitles', providerId: String(fileId),
+            releaseName: String(attr.release ?? ''), ...(attr.fps ? { sourceFps: Number(attr.fps) } : {}), syncStatus: 'unknown' });
+        if (link.remaining === 0) {
+          options.onProviderError?.('opensubtitles', new SubtitleHttpError(429, Date.now() + 86_400_000));
+          break;
+        }
       }
-    }catch{warnings.push('Subtitle provider unavailable; retry later');}
+    } catch (error) { providerError('opensubtitles', error); }
   }
   return tracks;
 }

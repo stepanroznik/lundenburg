@@ -1,0 +1,19 @@
+[Unit]
+Description=Prepare broadcast audio to EBU R 128
+RequiresMountsFor=/mnt/lkp-media
+ConditionPathIsMountPoint=/mnt/lkp-media
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/lundenburg/lundenburg
+ExecStart=/usr/bin/node --import tsx src/cli.ts media loudness --minutes 20
+TimeoutStartSec=22min
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+CPUAffinity=0 1
+CPUQuota=30%
+MemoryMax=512M
+MemorySwapMax=0
+KillMode=control-group
+NoNewPrivileges=true

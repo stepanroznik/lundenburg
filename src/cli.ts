@@ -22,6 +22,7 @@ import { childrenSettings } from './children-settings.js';
 import { ageEligible, childrenPolicy } from './children-policy.js';
 import { durationClock, formatLocal, parseDateTime } from './util.js';
 import { AdBumperService, AdIngestService, initialAdUrls } from './ads.js';
+import { maintainLoudness } from './loudness-maintenance.js';
 
 const program = new Command();
 program.name('lkp').description('Lundenburg Kids Premium channel control').version('1.0.0');
@@ -35,6 +36,22 @@ function context(readonly = false): { config: ReturnType<typeof loadConfig>; db:
 }
 
 const media = program.command('media').description('media catalogue operations');
+const positiveInt = (value: string): number => {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error('Expected a positive integer');
+  return parsed;
+};
+media.command('loudness').description('prepare and verify broadcast audio offline')
+  .option('--report', 'read measurements and list assets still pending')
+  .option('--ads-only', 'restrict to the advertisement inventory')
+  .option('--generated-only', 'restrict to generated continuity and weather')
+  .option('--limit <n>', 'stop after preparing this many new assets', positiveInt)
+  .option('--minutes <n>', 'maximum duration of the off-air job', positiveInt)
+  .action(async options => {
+    const { config, db } = context(true);
+    try { await maintainLoudness(config, db, options, report => console.log(JSON.stringify(report))); }
+    finally { db.close(); }
+  });
 media.command('normalize').description('preview consistent titles and episode numbering without probing media')
   .option('--write', 'back up the database and update catalogue metadata')
   .action(async (options: { write?: boolean }) => {

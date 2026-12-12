@@ -12,7 +12,7 @@ export class TransportPacer extends Transform {
 
   constructor(private readonly bitrate: number, startsAtMs: number,
     private readonly continuity = new Map<number, number>(), private readonly timestampOffsetMs = 0,
-    private readonly onEmit?: () => void) {
+    private readonly onEmit?: () => void, private readonly mux?: (packet: Buffer, elapsedMs: number) => void) {
     super({ highWaterMark: 188 * 64 });
     if (!Number.isFinite(bitrate) || bitrate <= 0) throw new Error('Invalid transport bitrate');
     // NTP or host clock corrections must never interrupt constant-rate output.
@@ -30,7 +30,9 @@ export class TransportPacer extends Transform {
       const emit = (): void => {
         for (let index = 0; index < packets.length; index += 188) {
           if (packets[index] !== 0x47) { callback(new Error('Unaligned MPEG-TS output')); return; }
-          shiftTransportClocks(packets.subarray(index, index + 188), Math.round(this.timestampOffsetMs * 90));
+          const packet = packets.subarray(index, index + 188);
+          shiftTransportClocks(packet, Math.round(this.timestampOffsetMs * 90));
+          this.mux?.(packet, (this.bytes + index) * 8000 / this.bitrate);
           const pid = ((packets[index + 1]! & 0x1f) << 8) | packets[index + 2]!;
           if (pid === 0x1fff) continue;
           const header = packets[index + 3]!;
