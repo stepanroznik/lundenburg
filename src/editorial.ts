@@ -6,6 +6,7 @@ import type {
 } from './types.js';
 import type { RotationClip } from './intermissions/rotation.js';
 import { adAvailableAt } from './advertising/availability.js';
+import { sourceTimeline, type TimelineCut } from './sponsor-timeline.js';
 
 export interface BreakSignal {
   atMs: number;
@@ -137,8 +138,23 @@ export function creditAwareRanges(durationMs: number, markers: EditorialMarker[]
   return ranges;
 }
 
-function segment(range: SourceRange, mediaPath: string, fromMs = range.fromMs, toMs = range.toMs): PlayoutSegment {
-  return { type: range.type, mediaPath, fromMs, toMs, durationMs: toMs - fromMs };
+function segment(range: SourceRange, mediaPath: string, fromMs = range.fromMs, toMs = range.toMs, cuts?: readonly TimelineCut[]): PlayoutSegment {
+  return { type: range.type, mediaPath, fromMs, toMs, durationMs: toMs - fromMs, ...(cuts ? { spliceSource: true, spliceCuts: cuts.map(cut=>({...cut})) } : {}) };
+}
+
+/** v1 provenance describes an already-trimmed file; expose its joins only. */
+function legacySponsorBreaks(media: MediaItem): Breakpoint[] {
+  const sponsor=(media.technical.acquisition as {sponsorBlock?:{timelineMode?:string;sourceDurationMs?:number;cuts?:TimelineCut[]}}|undefined)?.sponsorBlock;
+  if(!sponsor || sponsor.timelineMode!==undefined || !Number.isSafeInteger(sponsor.sourceDurationMs) || !Array.isArray(sponsor.cuts))return [];
+  let removed=0,lastEnd=0;
+  const points:Breakpoint[]=[];
+  for(const cut of sponsor.cuts){
+    if(!Number.isSafeInteger(cut.startMs) || !Number.isSafeInteger(cut.endMs) || cut.startMs<lastEnd || cut.endMs<=cut.startMs || cut.endMs>sponsor.sourceDurationMs!)return [];
+    const atMs=cut.startMs-removed;
+    if(atMs>0 && atMs<media.durationMs)points.push(scoreBreakSignal({atMs,known:true}));
+    removed+=cut.endMs-cut.startMs;lastEnd=cut.endMs;
+  }
+  return Math.abs(sponsor.sourceDurationMs!-removed-media.durationMs)<=2000 ? points : [];
 }
 
 export function deterministicCharacter(eventId: string, breakIndex: number, seed: string): AdBumper['character'] {
@@ -169,10 +185,17 @@ export function buildPlayoutPlan(input: {
   const { eventId, eventStartMs, media, advertising, seed, programmeOrdinal } = input;
   const markers = media.editorialMarkers ?? [];
   const policy = media.creditsPolicy ?? 'shorten';
-  const ranges = creditAwareRanges(media.durationMs, markers, policy);
+  const creditRanges = creditAwareRanges(media.durationMs, markers, policy);
+  const retained = sourceTimeline(media);
+  const cuts = retained ? ((media.technical.acquisition as { sponsorBlock: { cuts: TimelineCut[] } }).sponsorBlock.cuts).map(cut=>({...cut})) : undefined;
+  const ranges = retained ? creditRanges.flatMap(range => retained.flatMap(part => {
+    const fromMs = Math.max(range.fromMs, part.fromMs), toMs = Math.min(range.toMs, part.toMs);
+    return toMs > fromMs ? [{ type: range.type, fromMs, toMs }] : [];
+  })) : creditRanges;
   const normalEnd = media.effectiveEditorialDurationMs ?? editorialEnd(markers, media.durationMs);
   const eligible = Boolean(advertising?.enabled) && programmeOrdinal % (advertising?.programmeInterval ?? 2) === 1;
-  let breaks = eligible ? chooseBreakpoints(media.breakpoints ?? [], normalEnd, {
+  const sponsorBreaks = retained ? retained.slice(0,-1).flatMap((range,index) => range.toMs < retained[index+1]!.fromMs ? [scoreBreakSignal({atMs:range.toMs,known:true})] : []) : legacySponsorBreaks(media);
+  let breaks = eligible ? chooseBreakpoints([...(media.breakpoints ?? []),...sponsorBreaks], normalEnd, {
     ...(advertising ? { minimumMinutes: advertising.minEditorialMinutes } : {}),
     ...(advertising ? { windowMinutes: advertising.searchWindowMinutes } : {}),
     ...(advertising ? { minimumScore: 0 } : {}),
@@ -191,26 +214,32 @@ export function buildPlayoutPlan(input: {
   const result: PlayoutSegment[] = [];
   let previousAdId: string | undefined;
   let breakIndex = 0;
-  for (const range of ranges) {
+  const insertBreak = () => {
+    const character = deterministicCharacter(eventId, breakIndex, seed);
+    const bumper = input.bumpers?.find((candidate) => candidate.character === character);
+    const adStartMs = eventStartMs + result.reduce((sum, part) => sum + part.durationMs, 0) + (bumper?.durationMs ?? 0);
+    const ads = chooseAds(input.ads ?? [], eventId, breakIndex, seed, previousAdId, advertising?.targetSeconds.max, adStartMs);
+    if (ads.length && bumper) {
+      result.push({ type: 'ad-ident', mediaPath: bumper.mediaPath, durationMs: bumper.durationMs, character });
+      for (const ad of ads) result.push({ type: 'ad', mediaPath: ad.mediaPath, durationMs: ad.durationMs, adId: ad.id, tags: [...ad.tags] });
+      previousAdId = ads.at(-1)?.id;
+      const intermission = chooseIntermission(input.intermissions ?? [], eventId, breakIndex, seed, eventStartMs + result.reduce((sum,part)=>sum+part.durationMs,0));
+      if (intermission) result.push({ type: 'intermission', mediaPath: intermission.mediaPath, durationMs: intermission.durationMs, intermissionId: intermission.id, ...(intermission.availability?{availability:intermission.availability}:{}) });
+    } else if (ads.length) warnings.push(`Break ${breakIndex + 1}: WERBUNG bumper unavailable; advertisements omitted`);
+    breakIndex += 1;
+  };
+  for (const [rangeIndex,range] of ranges.entries()) {
     const inside = breaks.filter((point) => point.atMs > range.fromMs && point.atMs < range.toMs);
     let cursor = range.fromMs;
     for (const point of inside) {
-      result.push(segment(range, media.mediaPath, cursor, point.atMs));
-      const character = deterministicCharacter(eventId, breakIndex, seed);
-      const bumper = input.bumpers?.find((candidate) => candidate.character === character);
-      const adStartMs = eventStartMs + result.reduce((sum, part) => sum + part.durationMs, 0) + (bumper?.durationMs ?? 0);
-      const ads = chooseAds(input.ads ?? [], eventId, breakIndex, seed, previousAdId, advertising?.targetSeconds.max, adStartMs);
-      if (ads.length && bumper) {
-        result.push({ type: 'ad-ident', mediaPath: bumper.mediaPath, durationMs: bumper.durationMs, character });
-        for (const ad of ads) result.push({ type: 'ad', mediaPath: ad.mediaPath, durationMs: ad.durationMs, adId: ad.id, tags: [...ad.tags] });
-        previousAdId = ads.at(-1)?.id;
-        const intermission = chooseIntermission(input.intermissions ?? [], eventId, breakIndex, seed, eventStartMs + result.reduce((sum,part)=>sum+part.durationMs,0));
-        if (intermission) result.push({ type: 'intermission', mediaPath: intermission.mediaPath, durationMs: intermission.durationMs, intermissionId: intermission.id, ...(intermission.availability?{availability:intermission.availability}:{}) });
-      } else if (ads.length) warnings.push(`Break ${breakIndex + 1}: WERBUNG bumper unavailable; advertisements omitted`);
+      result.push(segment(range, media.mediaPath, cursor, point.atMs, cuts));
+      insertBreak();
       cursor = point.atMs;
-      breakIndex += 1;
     }
-    if (cursor < range.toMs) result.push(segment(range, media.mediaPath, cursor));
+    if (cursor < range.toMs) result.push(segment(range, media.mediaPath, cursor, range.toMs, cuts));
+    const next=ranges[rangeIndex+1];
+    const actualJoin=next && retained?.some((part,index)=>part.toMs===range.toMs && retained[index+1]?.fromMs===next.fromMs && part.toMs<next.fromMs);
+    if(actualJoin && breaks.some(point=>point.atMs===range.toMs))insertBreak();
   }
   const segments = result.filter((part) => part.durationMs > 0);
   return { version: 1, programmeEventId: eventId, sourceDurationMs: media.durationMs, durationMs: segments.reduce((sum, part) => sum + part.durationMs, 0), segments, warnings };

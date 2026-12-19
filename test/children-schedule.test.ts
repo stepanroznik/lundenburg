@@ -15,6 +15,7 @@ import { LkpDatabase } from '../src/database.js';
 import type { ScheduleEntry } from '../src/types.js';
 import { generateEpgXml } from '../src/epg.js';
 import { locatePlayoutPosition } from '../src/editorial.js';
+import { childrenState } from '../src/children-state.js';
 
 const ms=(s:string)=>DateTime.fromISO(s,{zone:'Europe/Prague'}).toMillis();
 function fixture(age=3) {
@@ -123,6 +124,130 @@ test('chapter-only segmentation preserves all content and persistent multipart s
     const next=buildChildrenSchedule([long],'parts',ms('2026-10-27T08:30'),ms('2026-10-27T09:00'),rows.length,rows,f.app);
     assert.equal(rows[0]!.playoutPlan!.assembly!.sources[0]!.fromMs,0);
     assert.equal(next[0]!.playoutPlan!.assembly!.sources[0]!.fromMs,60*60_000);
+  }finally{f.close();}
+});
+test('unedited SponsorBlock media keeps logical schedule time and physical source offsets',()=>{
+  const f=fixture();try {
+    f.app.children!.slots=[];
+    const m={...f.media.find(m=>m.showId==='bluey')!,durationMs:120_000,
+      technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:0,endMs:10_000},{startMs:40_000,endMs:50_000},{startMs:110_000,endMs:120_000}]}}}};
+    const start=ms('2026-10-26T08:31');
+    const rows=buildChildrenSchedule([m],'cuts',start,start+90_000,0,[],f.app);
+    assert.equal(rows.length,1);assert.equal(rows[0]!.durationMs,90_000);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type==='content'?[s.fromMs,s.toMs]:s.type),[[10_000,40_000],[50_000,110_000]]);
+    assert.ok(rows[0]!.playoutPlan!.segments.every(s=>s.type==='content' && s.spliceSource));
+    assert.deepEqual(programmeParts(m,90_000).map(p=>[p.fromMs,p.toMs]),[[0,90_000]]);
+    const legacy={...m,durationMs:90_000,technical:{acquisition:{sponsorBlock:{version:1,sourceDurationMs:120_000,cuts:[{startMs:40_000,endMs:70_000}]}}}};
+    const old=buildChildrenSchedule([legacy],'legacy',start,start+90_000,0,[],f.app);
+    assert.equal(old[0]!.durationMs,90_000);
+    assert.equal(old[0]!.playoutPlan!.segments.reduce((n,s)=>n+s.durationMs,0),90_000);
+    assert.deepEqual(old[0]!.playoutPlan!.segments.map(s=>s.type==='content'?[s.fromMs,s.toMs]:s.type),[[0,90_000]]);
+  }finally{f.close();}
+});
+test('a shared operation cache refreshes source ranges after catalogue replacement',()=>{
+  const f=fixture();try {
+    f.app.children!.slots=[];
+    const base=f.media.find(m=>m.showId==='bluey')!;
+    const make=(endMs:number)=>({...base,durationMs:120_000,technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:30_000,endMs}]}}}});
+    const state=childrenState(),fillers={state,ads:[],clips:[],bumpers:[]};
+    const start=ms('2026-10-26T08:31');
+    const media=make(60_000);
+    buildChildrenSchedule([media],'cache',start,start+90_000,0,[],f.app,fillers);
+    media.technical.acquisition.sponsorBlock.cuts[0]!.endMs=90_000;
+    const next=start+86_400_000;
+    const rows=buildChildrenSchedule([media],'cache',next,next+60_000,0,[],f.app,fillers);
+    assert.equal(rows[0]!.durationMs,60_000);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type==='content'?[s.fromMs,s.toMs]:s.type),[[0,30_000],[90_000,120_000]]);
+  }finally{f.close();}
+});
+
+test('rerun rejects a frozen plan when the same media id gains a source cut',()=>{
+  const f=fixture();try {
+    const media={...f.media.find(m=>m.showId==='bluey')!,durationMs:60_000};
+    f.app.children!.slots=[{time:'09:30',minutes:1,showId:'bluey'}];
+    const start=ms('2026-10-26T09:30');
+    const first=buildChildrenSchedule([media],'rerun',start,start+60_000,0,[],f.app,{ads:[],bumpers:[],clips:[]});
+    f.app.children!.slots=[{time:'09:30',minutes:1,showId:'bluey',rerunOf:'09:30'}];
+    const changed={...media,technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:60_000,cuts:[{startMs:30_000,endMs:50_000}]}}}};
+    const clip={id:'fill',title:'Fill',kind:'silent' as const,mediaPath:media.mediaPath,durationMs:20_000,languages:['zxx'],synopsis:'Fill'};
+    const next=start+86_400_000;
+    const rows=buildChildrenSchedule([changed],'rerun',next,next+60_000,0,first,f.app,{ads:[],bumpers:[],clips:[clip]});
+    assert.equal(rows[0]!.playoutPlan!.assembly!.rerunOf,undefined);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type==='content'?[s.fromMs,s.toMs]:s.type),[[0,30_000],[50_000,60_000]]);
+    assert.deepEqual(validateTimeline(rows),[]);
+  }finally{f.close();}
+});
+test('rerun does not replay a seasonal ad after its availability ends',()=>{
+  const f=fixture();try {
+    f.app.children!.slots=[{time:'09:30',minutes:3,showId:'bluey'}];f.app.children!.adBreakEveryMinutes=1;
+    f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:0,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    f.app.station!.profiles.lkp.advertising=true;
+    const m={...f.media.find(m=>m.showId==='bluey')!,durationMs:120_000,
+      technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:70_000,endMs:80_000}]}}}};
+    const ad={id:'christmas',title:'Christmas',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:['christmas'],ageSuitability:'all-ages',sourceMetadata:{}};
+    const clip={id:'fill',title:'Fill',kind:'silent' as const,mediaPath:m.mediaPath,durationMs:25_000,languages:['zxx'],synopsis:'Fill'};
+    const fillers={ads:[ad],clips:[clip],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
+    const start=ms('2026-12-25T09:30');
+    const first=buildChildrenSchedule([m],'seasonal',start,start+135_000,0,[],f.app,fillers);
+    assert.ok(first[0]!.playoutPlan!.segments.some(s=>s.type==='ad'));
+    f.app.children!.slots=[{time:'09:30',minutes:3,showId:'bluey',rerunOf:'09:30'}];
+    const next=ms('2026-12-26T09:30');
+    const rows=buildChildrenSchedule([m],'seasonal',next,next+135_000,0,first,f.app,fillers);
+    assert.equal(rows[0]!.playoutPlan!.assembly!.rerunOf,undefined);
+    assert.ok(rows.every(e=>e.playoutPlan!.segments.every(s=>s.type!=='ad')));
+    assert.deepEqual(validateTimeline(rows),[]);
+  }finally{f.close();}
+});
+
+test('an eligible SponsorBlock join offers an ad without extending the slot',()=>{
+  const f=fixture();try {
+    f.app.children!.slots=[];f.app.children!.adBreakEveryMinutes=1;
+    f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:0,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    f.app.station!.profiles.lkp.advertising=true;
+    const m={...f.media.find(m=>m.showId==='bluey')!,durationMs:120_000,
+      technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:70_000,endMs:80_000}]}}}};
+    const ad={id:'a',title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}};
+    const fillers={ads:[ad],clips:[],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
+    const start=ms('2026-10-26T08:31');
+    const rows=buildChildrenSchedule([m],'cut-ad',start,start+135_000,0,[],f.app,fillers);
+    assert.equal(rows.length,1);assert.equal(rows[0]!.durationMs,135_000);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type),['content','ad-ident','ad','content']);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.flatMap(s=>s.type==='content'?[[s.fromMs,s.toMs]]:[]),[[0,70_000],[80_000,120_000]]);
+    assert.deepEqual(validateTimeline(rows),[]);
+  }finally{f.close();}
+});
+test('a SponsorBlock ad that crosses midnight counts against its start day',()=>{
+  const f=fixture();try {
+    f.app.children!.slots=[{time:'23:59',minutes:3,showId:'bluey'}];f.app.children!.adBreakEveryMinutes=1;f.app.children!.maximumAdPlaysPerDay=1;
+    f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:0,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    f.app.station!.profiles.lkp.advertising=true;
+    const original=f.media.find(m=>m.showId==='bluey')!;
+    const m={...original,durationMs:120_000,technical:{childrenPolicy:{...childrenPolicy(original,f.app.children!)!,excludedDayparts:[]},acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:50_000,endMs:60_000}]}}}};
+    const ad={id:'a',title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}};
+    const state=childrenState(),fillers={state,ads:[ad],clips:[],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
+    const start=ms('2026-10-26T23:59');
+    const rows=buildChildrenSchedule([m],'midnight',start,start+135_000,0,[],f.app,fillers);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type),['content','ad-ident','ad','content']);
+    assert.equal(state.dailyAdUses.get('2026-10-26:a'),1);
+    assert.equal(state.dailyAdUses.get('2026-10-27:a'),undefined);
+    assert.equal(state.lastAdEnd,ms('2026-10-27T00:00:15'));
+  }finally{f.close();}
+});
+test('a cut opportunity does not strand an unfillable hard-boundary tail',()=>{
+  const f=fixture();try {
+    f.app.children!.slots=[];f.app.children!.adBreakEveryMinutes=1;
+    f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:0,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    f.app.station!.profiles.lkp.advertising=true;
+    const m={...f.media.find(m=>m.showId==='bluey')!,durationMs:120_000,
+      technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:70_000,endMs:80_000}]}}}};
+    const ad={id:'a',title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}};
+    const clip={id:'fill',title:'Fill',kind:'silent' as const,mediaPath:m.mediaPath,durationMs:35_000,languages:['zxx'],synopsis:'Fill'};
+    const fillers={ads:[ad],clips:[clip],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
+    const start=ms('2026-10-26T08:31');
+    const rows=buildChildrenSchedule([m],'hard-cut',start,start+145_000,0,[],f.app,fillers);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type),['content','content']);
+    assert.equal(rows.at(-1)!.endsAtMs,start+145_000);
+    assert.deepEqual(validateTimeline(rows),[]);
   }finally{f.close();}
 });
 test('an empty age-eligible library refuses generation instead of scheduling holding screens',()=>{

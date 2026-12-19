@@ -4,9 +4,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { discoverSidecars, episodeTitleFromTemplate, findShowMetadataFile, isDiscoverableMediaFile, parseEpisodeFilename } from '../src/media.js';
-import { buildFfmpegArgs, internetFfmpegArgs, scheduleTimeForBroadcast, shiftScheduleForBroadcast } from '../src/playout.js';
+import { buildFfmpegArgs, internetFfmpegArgs, preparedRangeMatches, scheduleTimeForBroadcast, shiftScheduleForBroadcast } from '../src/playout.js';
 import { buildScheduleEntries } from '../src/schedule.js';
 import { config, item } from './helpers.js';
+
+test('a prebuffered encoder is reused only for the exact source range', () => {
+  assert.equal(preparedRangeMatches({ seekMs: 12000, limitMs: 4000 }, { seekMs: 12000, limitMs: 4000 }), true);
+  assert.equal(preparedRangeMatches({ seekMs: 12000, limitMs: 4000 }, { seekMs: 12001, limitMs: 4000 }), false);
+  assert.equal(preparedRangeMatches({ seekMs: 12000, limitMs: 4000 }, { seekMs: 12000, limitMs: 3999 }), false);
+  assert.equal(preparedRangeMatches({ seekMs: 12000 }, { seekMs: 12000, limitMs: 4000 }), false);
+});
 
 test('conventional episode filenames are parsed without duplicating metadata', () => {
   assert.deepEqual(parseEpisodeFilename('S01E03 - Tělesná stráž.mp4'), { season: 1, episode: 3, title: 'Tělesná stráž' });

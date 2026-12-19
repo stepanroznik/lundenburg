@@ -103,7 +103,7 @@ export interface SubtitleLookupOptions {
 
 function recordedCuts(item: MediaItem): SponsorBlockResult | undefined {
   const sponsor = (item.technical.acquisition as { sponsorBlock?: SponsorBlockResult } | undefined)?.sponsorBlock;
-  return sponsor?.version === 1 && sponsor.cuts.length > 0 ? sponsor : undefined;
+  return sponsor?.version === 1 && sponsor.timelineMode !== 'source' && sponsor.cuts.length > 0 ? sponsor : undefined;
 }
 
 export async function enrichSubtitles(item: MediaItem, c: Candidate, config: AcquisitionConfig, guard: () => void,

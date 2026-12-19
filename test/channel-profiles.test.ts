@@ -39,6 +39,19 @@ function fixture() {
   return { root, app, db, close: () => { db.close(); fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
+test('night schedule uses edited duration and original source offsets for uncut SponsorBlock media', () => {
+  const f = fixture();
+  try {
+    const media = { ...item('science', 1, 120_000), broadcast: policy(),
+      mediaPath: path.join(f.root, 'presentation.mp4'),
+      technical: { acquisition: { sponsorBlock: { timelineMode: 'source', sourceDurationMs: 120_000, cuts: [{ startMs: 30_000, endMs: 60_000 }] } } } };
+    const entries = buildScheduleEntries([media], 'source-cut', ms('2026-10-23T21:00:00'), ms('2026-10-23T21:10:00'), 0, [], schedulePlanning(f.db, f.app));
+    const event = entries.find(entry => entry.mediaId === media.id)!;
+    assert.ok(event); assert.equal(event.durationMs, 90_000);
+    assert.deepEqual(event.playoutPlan!.segments.map(s => s.type === 'content' ? [s.fromMs, s.toMs] : []), [[0, 30_000], [60_000, 120_000]]);
+  } finally { f.close(); }
+});
+
 test('profile windows follow evening-start weekdays and civil DST dates after restarts', () => {
   const station = loadStationConfig(project)!;
   for (const [date, expected] of [

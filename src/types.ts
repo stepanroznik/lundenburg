@@ -81,7 +81,7 @@ export interface AdAsset {
 }
 
 export type PlayoutSegment =
-  | { type: 'content' | 'credits'; mediaId?: string; subtitles?: SubtitleTrack[]; mediaPath: string; fromMs: number; toMs: number; durationMs: number }
+  | { type: 'content' | 'credits'; mediaId?: string; subtitles?: SubtitleTrack[]; mediaPath: string; fromMs: number; toMs: number; durationMs: number; spliceSource?: boolean; spliceCuts?: Array<{startMs: number; endMs: number}> }
   | { type: 'ad-ident'; mediaPath: string; durationMs: number; character: 'knurpsi' | 'sisi' | 'schalinka' | 'haluschka' }
   | { type: 'ad'; mediaPath: string; durationMs: number; adId: string; tags?: string[] }
   | { type: 'intermission'; mediaPath: string; durationMs: number; intermissionId: string; availability?: 'christmas' };

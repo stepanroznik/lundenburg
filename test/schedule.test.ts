@@ -22,6 +22,12 @@ test('deterministic generation is gapless, ordered, and avoids adjacent shows', 
   assert.ok(episodesA.length >= 3);
   assert.ok(episodesA.every((episode, index) => episode === (index % 2) + 1));
 });
+test('a scheduler without optional planning still respects a source-timeline cut',()=>{
+  const media={...item('a',1,10_000),technical:{acquisition:{sponsorBlock:{timelineMode:'source',sourceDurationMs:10_000,cuts:[{startMs:3000,endMs:7000}]}}}};
+  const rows=buildScheduleEntries([media],'seed',1000,7000);
+  assert.equal(rows[0]!.durationMs,6000);
+  assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type==='content'?[s.fromMs,s.toMs]:s.type),[[0,3000],[7000,10000]]);
+});
 
 test('persisted schedule extends without changing existing entries', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-schedule-')); temporary.push(root);

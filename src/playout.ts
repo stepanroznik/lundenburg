@@ -23,11 +23,14 @@ import { recoveryIntermission } from './continuity.js';
 import { readRotationLibrary, type RotationClip } from './intermissions/rotation.js';
 import { liveTrailers } from './intermissions/trailers/publication.js';
 import { comingUpFilter, comingUpForPiece, type ComingUpOverlay } from './coming-up.js';
-import { preparedSubtitleTracks, dvbLanguage } from './subtitles.js';
+import { preparedSubtitleTracks, preparedSplicedSubtitleTracks, textSubtitleTracks, dvbLanguage } from './subtitles.js';
+import { retimePoint, type SponsorCut } from './acquisition/sponsorblock.js';
 import { cachedLoudness } from './loudness.js';
 import { TeletextService } from './teletext.js';
 import { refreshTeletextPages } from './teletext-pages.js';
 import { readTeletextSubtitle, type TeletextSubtitles } from './teletext-subtitles.js';
+import { spliceSoughtFilters, type SpliceRange } from './playout-splice.js';
+import { spliceTeletextSubtitles } from './teletext-splice.js';
 
 export interface BroadcastOptions {
   dryRun: boolean;
@@ -61,7 +64,7 @@ function seconds(ms: number): string { return (Math.max(0, ms) / 1000).toFixed(3
 export function buildFfmpegArgs(
   entry: ScheduleEntry, media: MediaItem | undefined, seekMs: number, remainingMs: number,
   animate: boolean, config: AppConfig, logo: PreparedLogo, outputOffsetMs = seekMs,
-  comingUp?: ComingUpOverlay,
+  comingUp?: ComingUpOverlay, spliceRanges?: readonly SpliceRange[], spliceCuts?: readonly SponsorCut[],
 ): string[] {
   if (config.station?.enabled) {
     config = profileConfig(config, entry.presentation?.profile ?? profileWindow(entry.startsAtMs, config.station).profile);
@@ -72,9 +75,15 @@ export function buildFfmpegArgs(
     '-filter_complex_threads', String(config.video.filterThreads),
     '-threads', String(config.video.decoderThreads), ...(entry.presentation?.loop ? ['-stream_loop', '-1'] : []), '-ss', seconds(seekMs), '-i', entry.mediaPath];
   if (!intermission) args.push('-threads', '1', '-framerate', String(config.video.fps), '-i', logo.path);
-  const prepared = intermission ? [] : preparedSubtitleTracks(entry, media, config);
+  const expectedText = intermission ? [] : textSubtitleTracks(entry, media);
+  if (spliceRanges?.length && !spliceCuts) throw new Error('SponsorBlock source splice lacks immutable cuts');
+  const prepared = intermission ? [] : spliceRanges?.length
+    ? preparedSplicedSubtitleTracks(entry, media, config, spliceCuts!) : preparedSubtitleTracks(entry, media, config);
+  if (spliceRanges?.length && (prepared.length !== expectedText.length || media?.subtitles.some(track => track.kind === 'dvb-bitmap' && track.syncStatus !== 'failed')))
+    throw new Error('SponsorBlock source splice lacks safe prepared subtitles');
   const subtitleInput = intermission ? 1 : 2;
-  prepared.forEach(track => args.push('-ss', seconds(seekMs), '-i', track.path!));
+  const subtitleSeekMs = spliceRanges?.length ? retimePoint(seekMs, spliceCuts!) : seekMs;
+  prepared.forEach(track => args.push('-ss', seconds(subtitleSeekMs), '-i', track.path!));
   const d = config.logo.transitionDurationMs / 1000;
   const eased = `(1-pow(1-min(t/${d}\\,1)\\,3))`;
   const scale = `(1+${config.logo.transitionZoom - 1}*sin(PI*${eased}))`;
@@ -115,6 +124,26 @@ export function buildFfmpegArgs(
     args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
     audioMap = `${nextInput++}:a:0`;
   }
+  if (spliceRanges?.length) {
+    // DVB and teletext subtitle packet clocks are still source-relative. Do not
+    // silently air incorrectly timed captions across a virtual edit.
+    if (spliceRanges[0]!.fromMs !== seekMs) throw new Error('Splice first range must match source seek');
+    const videoInputs = [0], audioInputs = [Number(audioMap.split(':')[0])];
+    for (const range of spliceRanges.slice(1)) {
+      videoInputs.push(nextInput++);
+      args.push('-threads', String(config.video.decoderThreads), '-ss', seconds(range.fromMs), '-i', entry.mediaPath);
+      if (loudness?.audio) {
+        audioInputs.push(nextInput++);
+        args.push('-threads', '1', '-ss', seconds(range.fromMs), '-i', loudness.audio);
+      } else if (loudness?.record.kind === 'no-audio') {
+        audioInputs.push(nextInput++);
+        args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
+      } else audioInputs.push(videoInputs.at(-1)!);
+    }
+    const splice = spliceSoughtFilters(spliceRanges, videoInputs, audioInputs);
+    filter = [...splice, filter.replace('[0:v:0]', '[spliceVideo]'), '[spliceAudio]apad=packet_size=512[spliceAudioPadded]'].join(';');
+    audioMap = '[spliceAudioPadded]';
+  }
   if (comingUp && !intermission) {
     const strip = comingUpFilter(comingUp, config, nextInput, 'programme');
     args.push(...strip.inputs);
@@ -133,7 +162,7 @@ export function buildFfmpegArgs(
     // buffer kept DTS ahead of PCR in the programme segment that reproduced
     // the remaining RF glitches.
     '-b:v', config.video.bitrate, '-maxrate', config.video.bitrate, '-bufsize', config.video.bitrate, '-g', String(config.video.fps * 2),
-    '-af', 'apad=packet_size=512', '-c:a', 'mp2', '-b:a', config.video.audioBitrate, '-ar', '48000', '-ac', '2',
+    ...(spliceRanges?.length ? [] : ['-af', 'apad=packet_size=512']), '-c:a', 'mp2', '-b:a', config.video.audioBitrate, '-ar', '48000', '-ac', '2',
     // Programme encoders restart at boundaries. A wall-clock offset keeps the
     // elementary-stream timestamps monotonic for the long-lived HLS remuxer.
     // Keep the value below MPEG-TS's 33-bit clock wrap. The HLS relay corrects
@@ -193,6 +222,15 @@ interface EncoderTarget {
   plannedOffsetMs?: number;
   programme?: ScheduleEntry;
   programmeOffsetMs?: number;
+  spliceRanges?: SpliceRange[];
+  spliceCuts?: SponsorCut[];
+}
+
+/** A prepared encoder is reusable only for the exact same source interval. */
+export function preparedRangeMatches(
+  prepared: { seekMs: number; limitMs?: number; spliceRanges?: SpliceRange[]; spliceCuts?: SponsorCut[] }, target: { seekMs: number; limitMs?: number; spliceRanges?: SpliceRange[]; spliceCuts?: SponsorCut[] },
+): boolean {
+  return prepared.seekMs === target.seekMs && prepared.limitMs === target.limitMs && JSON.stringify(prepared.spliceRanges) === JSON.stringify(target.spliceRanges) && JSON.stringify(prepared.spliceCuts) === JSON.stringify(target.spliceCuts);
 }
 
 interface PreparedEncoder {
@@ -231,7 +269,8 @@ class EncoderQueue {
     if (targetConfig.station?.enabled && !this.nachtLogo) this.nachtLogo = prepareLogo(profileConfig(targetConfig, 'ln'));
     if (target.entry.listingVisibility !== 'hidden') {
       const current = this.db.getMedia(target.sourceMediaId ?? target.entry.mediaId);
-      if (current?.mediaPath === target.entry.mediaPath) target.media = current;
+      if (target.spliceRanges && target.media?.mediaPath === target.entry.mediaPath) { /* retain immutable planned subtitle snapshot */ }
+      else if (current?.mediaPath === target.entry.mediaPath) target.media = current;
       else if (target.media?.mediaPath !== target.entry.mediaPath) target.media = undefined;
     }
     const startsAtMs = target.entry.startsAtMs + target.outputOffsetMs;
@@ -242,13 +281,14 @@ class EncoderQueue {
       target.limitMs ?? target.entry.durationMs - (target.plannedOffsetMs ?? target.seekMs),
       () => this.db.nextPublicEntries(programme.endsAtMs), this.config);
     const ffmpegArgs = buildFfmpegArgs(target.entry, target.media, target.seekMs, durationMs,
-      target.animate, targetConfig, target.entry.presentation?.profile === 'ln' ? this.nachtLogo ?? this.logo : this.logo, target.outputOffsetMs, comingUp);
+      target.animate, targetConfig, target.entry.presentation?.profile === 'ln' ? this.nachtLogo ?? this.logo : this.logo, target.outputOffsetMs, comingUp, target.spliceRanges, target.spliceCuts);
     const command = this.config.video.cpuAffinity ? 'taskset' : 'ffmpeg';
     const args = this.config.video.cpuAffinity ? ['--cpu-list', this.config.video.cpuAffinity, 'ffmpeg', ...ffmpegArgs] : ffmpegArgs;
     const child = spawnLogged(command, args, { stdio: ['ignore', 'pipe', 'pipe'] }, this.verbose);
     const transport = new PassThrough({ highWaterMark: 188 * 64 });
-    const teletextSubtitles = this.teletext && target.entry.listingVisibility !== 'hidden'
+    let teletextSubtitles = this.teletext && target.entry.listingVisibility !== 'hidden'
       ? readTeletextSubtitle(target.entry, target.media, targetConfig) : undefined;
+    if (target.spliceRanges) teletextSubtitles = spliceTeletextSubtitles(teletextSubtitles, target.spliceRanges);
     const source: PreparedEncoder = { target, child, done: waitFor(child), stderr: '', transport, teletextSubtitles };
     // Preparation errors are reported when the scheduled item is acquired.
     void source.done.catch(() => {});
@@ -298,7 +338,7 @@ class EncoderQueue {
     const scheduleBound = [candidate?.target.programme?.presentation?.block, target.programme?.presentation?.block].includes('trailer');
     const same = candidate && candidate.target.entry.id === target.entry.id &&
       (candidate.target.entry.mediaPath === target.entry.mediaPath || target.intermission && !scheduleBound) &&
-      Math.abs(candidate.target.seekMs - target.seekMs) < 1000;
+      preparedRangeMatches(candidate.target, target);
     if (!same) this.discard(candidate);
     this.active = same ? candidate : this.launch(target);
     return this.active;
@@ -327,20 +367,36 @@ class EncoderQueue {
   }
 }
 
+function spliceSpan(segments: NonNullable<ScheduleEntry['playoutPlan']>['segments'], index: number, offsetMs = 0): { end: number; durationMs: number; ranges?: SpliceRange[] } {
+  const first = segments[index]!;
+  if ((first.type !== 'content' && first.type !== 'credits') || !first.spliceSource)
+    return { end: index + 1, durationMs: first.durationMs - offsetMs };
+  const ranges = [{ fromMs: first.fromMs + offsetMs, toMs: first.toMs }];
+  let end = index + 1;
+  while (end < segments.length) {
+    const next = segments[end]!;
+    if ((next.type !== 'content' && next.type !== 'credits') || !next.spliceSource || next.mediaPath !== first.mediaPath || next.mediaId !== first.mediaId || JSON.stringify(next.spliceCuts) !== JSON.stringify(first.spliceCuts) || next.fromMs < ranges.at(-1)!.toMs) break;
+    ranges.push({ fromMs: next.fromMs, toMs: next.toMs }); end++;
+  }
+  const durationMs = ranges.reduce((sum, range) => sum + range.toMs - range.fromMs, 0);
+  return { end, durationMs, ...(ranges.length > 1 ? { ranges } : {}) };
+}
+
 function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, animate: boolean): EncoderTarget {
   const plan = entry.playoutPlan;
   if (!plan) return { entry, media, seekMs: 0, outputOffsetMs: 0, animate, intermission: entry.showId === 'lkp-intermissions', programme: entry, programmeOffsetMs: 0 };
   const segment = plan.segments[0]!;
+  const span = spliceSpan(plan.segments, 0);
   const internal = segment.type !== 'content' && segment.type !== 'credits';
   const { playoutPlan: _plan, ...base } = entry;
   return {
-    entry: { ...base, id: `${entry.id}:0`, mediaPath: segment.mediaPath, durationMs: segment.durationMs,
-      endsAtMs: entry.startsAtMs + segment.durationMs,
+    entry: { ...base, id: `${entry.id}:0`, mediaPath: segment.mediaPath, durationMs: span.durationMs,
+      endsAtMs: entry.startsAtMs + span.durationMs,
       ...(internal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
     media: internal ? undefined : segment.type === 'content' && segment.subtitles && media ? { ...media, mediaPath: segment.mediaPath, subtitles: segment.subtitles } : media,
     sourceMediaId: internal ? undefined : segment.mediaId,
     seekMs: internal ? 0 : segment.fromMs, outputOffsetMs: 0, animate: animate && !internal,
-    limitMs: segment.durationMs, intermission: segment.type === 'intermission',
+    limitMs: span.durationMs, intermission: segment.type === 'intermission', ...(span.ranges ? { spliceRanges: span.ranges, ...((segment.type === 'content' || segment.type === 'credits') && segment.spliceCuts ? { spliceCuts: segment.spliceCuts } : {}) } : {}),
     programme: entry, programmeOffsetMs: 0,
   };
 }
@@ -434,54 +490,60 @@ async function transcodePlayout(
   const { playoutPlan: _plan, ...baseEntry } = entry;
   let cumulativeMs = plan.segments.slice(0, position.segmentIndex).reduce((sum, segment) => sum + segment.durationMs, 0);
   let last = { code: 0 as number | null, endedAtMs: Date.now() };
-  for (let index = position.segmentIndex; index < plan.segments.length; index += 1) {
+  for (let index = position.segmentIndex; index < plan.segments.length;) {
     if (queue.stopped || Date.now() >= stopAtMs) return last;
     const segment = plan.segments[index]!;
-    const segmentEndMs = entry.startsAtMs + cumulativeMs + segment.durationMs;
     const segmentElapsedMs = index === position.segmentIndex ? position.offsetMs : 0;
+    const span = spliceSpan(plan.segments, index, segmentElapsedMs);
+    const fullSpanMs = span.durationMs + segmentElapsedMs;
+    const segmentEndMs = entry.startsAtMs + cumulativeMs + fullSpanMs;
     if (segment.type === 'intermission' && !availableDuring(segment.availability, Date.now(), segment.durationMs-segmentElapsedMs)) {
       log('warn', 'Seasonal intermission omitted outside its permitted dates', { intermissionId: segment.intermissionId });
       cumulativeMs += segment.durationMs;
+      index = span.end;
       continue;
     }
     if (segment.type === 'ad' && !adAvailableAt({ ...segment, durationMs: segment.durationMs - segmentElapsedMs }, Date.now())) {
       log('warn', 'Seasonal advertisement omitted outside its permitted dates', { adId: segment.adId });
       cumulativeMs += segment.durationMs;
+      index = span.end;
       continue;
     }
     const internal = segment.type !== 'content' && segment.type !== 'credits';
     const target: EncoderTarget = {
       entry: { ...baseEntry, id: `${entry.id}:${index}`, startsAtMs: Date.now() - pastOffsetMs,
-        endsAtMs: segmentEndMs, durationMs: segment.durationMs, mediaPath: segment.mediaPath,
+        endsAtMs: segmentEndMs, durationMs: fullSpanMs, mediaPath: segment.mediaPath,
         ...(internal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
       media: internal ? undefined : segment.type === 'content' && segment.subtitles && media ? { ...media, mediaPath: segment.mediaPath, subtitles: segment.subtitles } : media, seekMs: (internal ? 0 : segment.fromMs) + segmentElapsedMs,
       sourceMediaId: internal ? undefined : segment.mediaId,
       outputOffsetMs: 0, animate: animate && index === 0,
-      limitMs: segment.durationMs - segmentElapsedMs,
+      limitMs: span.durationMs, ...(span.ranges ? { spliceRanges: span.ranges, ...((segment.type === 'content' || segment.type === 'credits') && segment.spliceCuts ? { spliceCuts: segment.spliceCuts } : {}) } : {}),
       intermission: segment.type === 'intermission',
       plannedStartsAtMs: entry.startsAtMs + cumulativeMs, plannedOffsetMs: segmentElapsedMs,
       programme: entry, programmeOffsetMs: cumulativeMs + segmentElapsedMs,
     };
     const nextSegment = (): EncoderTarget | undefined => {
-      const following = plan.segments[index + 1];
+      const following = plan.segments[span.end];
       if (!following) return nextProgramme();
+      const followingSpan = spliceSpan(plan.segments, span.end);
       const followingInternal = following.type !== 'content' && following.type !== 'credits';
       return {
-        entry: { ...baseEntry, id: `${entry.id}:${index + 1}`, startsAtMs: segmentEndMs,
-          endsAtMs: segmentEndMs + following.durationMs, durationMs: following.durationMs,
+        entry: { ...baseEntry, id: `${entry.id}:${span.end}`, startsAtMs: segmentEndMs,
+          endsAtMs: segmentEndMs + followingSpan.durationMs, durationMs: followingSpan.durationMs,
           mediaPath: following.mediaPath,
           ...(followingInternal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
         media: followingInternal ? undefined : following.type === 'content' && following.subtitles && media ? { ...media, mediaPath: following.mediaPath, subtitles: following.subtitles } : media,
         sourceMediaId: followingInternal ? undefined : following.mediaId,
         seekMs: followingInternal ? 0 : following.fromMs, outputOffsetMs: 0, animate: false,
-        limitMs: following.durationMs,
+        limitMs: followingSpan.durationMs, ...(followingSpan.ranges ? { spliceRanges: followingSpan.ranges, ...((following.type === 'content' || following.type === 'credits') && following.spliceCuts ? { spliceCuts: following.spliceCuts } : {}) } : {}),
         intermission: following.type === 'intermission',
-        programme: entry, programmeOffsetMs: cumulativeMs + segment.durationMs,
+        programme: entry, programmeOffsetMs: cumulativeMs + fullSpanMs,
       };
     };
     last = await transcodeEntry(target, config, sinks, stopAtMs, pastOffsetMs, onChild, queue, nextSegment, phase);
     phase.leadMs = segmentEndMs + pastOffsetMs - last.endedAtMs;
-    cumulativeMs += segment.durationMs;
+    cumulativeMs += fullSpanMs;
+    index = span.end;
   }
   return last;
 }

@@ -12,18 +12,46 @@ import { isCatalogueMovie } from './catalogue.js';
 import { stableId } from './util.js';
 import { childrenState, type ChildrenState } from './children-state.js';
 import { adAvailableAt } from './advertising/availability.js';
+import { retainedTimeline, sourceWindow, type TimelineCut } from './sponsor-timeline.js';
 
 export interface ChildrenFillers { clips: RotationClip[]; ads: AdAsset[]; bumpers: AdBumper[]; state?: ChildrenState }
 interface Source { media: MediaItem; fromMs: number; toMs: number; part?: number; parts?: number }
+const partsRevisions=new WeakMap<object,Map<string,string>>();
+// Scheduling uses a compressed logical clock; playout segments retain the file's physical clock.
+function timeline(media: MediaItem) {
+  const sponsor = (media.technical.acquisition as { sponsorBlock?: { timelineMode?: string; sourceDurationMs?: number; cuts?: TimelineCut[] } } | undefined)?.sponsorBlock;
+  const raw = sponsor?.timelineMode === 'source';
+  if (raw && (sponsor.sourceDurationMs !== media.durationMs || !Array.isArray(sponsor.cuts))) throw new Error(`Invalid SponsorBlock source timeline: ${media.id}`);
+  const ranges = raw ? retainedTimeline(media.durationMs, sponsor!.cuts!) : [{ fromMs: 0, toMs: media.durationMs }];
+  const durationMs = ranges.reduce((sum, range) => sum + range.toMs - range.fromMs, 0);
+  const logical = (physical: number) => ranges.reduce((sum, range) => sum + Math.max(0, Math.min(physical, range.toMs) - range.fromMs), 0);
+  const joins = raw ? ranges.slice(0, -1).map(range => logical(range.toMs)) : [];
+  // v1 records without an explicit mode refer to already-trimmed files; their
+  // recorded source cuts are provenance, and only locate potential ad breaks.
+  if (!raw && sponsor?.timelineMode === undefined && Array.isArray(sponsor?.cuts) && Number.isSafeInteger(sponsor.sourceDurationMs)) {
+    let removed = 0, lastEnd = 0, valid = sponsor.sourceDurationMs! > 0;
+    const candidates:number[]=[];
+    for (const cut of sponsor.cuts) {
+      if (!Number.isSafeInteger(cut.startMs) || !Number.isSafeInteger(cut.endMs) || cut.startMs < lastEnd || cut.endMs <= cut.startMs || cut.endMs > sponsor.sourceDurationMs!) { valid=false;break; }
+      const at = cut.startMs - removed;
+      if (at > 0 && at < durationMs) candidates.push(at);
+      removed += cut.endMs - cut.startMs;
+      lastEnd=cut.endMs;
+    }
+    if(valid && Math.abs(sponsor.sourceDurationMs! - removed - durationMs)<=2000)joins.push(...candidates);
+  }
+  return { ranges, durationMs, logical, raw, cuts: raw ? sponsor!.cuts!.map(cut=>({...cut})) : undefined, joins: [...new Set(joins)].sort((a,b)=>a-b) };
+}
 /** Split only at explicit editorial boundaries, never by duration alone. */
 export function programmeParts(media: MediaItem, maximumMs: number): Source[] {
-  if (media.durationMs <= maximumMs) return [{ media, fromMs: 0, toMs: media.durationMs }];
+  const clock = timeline(media);
+  if (clock.durationMs <= maximumMs) return [{ media, fromMs: 0, toMs: clock.durationMs }];
   const boundaries = [...new Set([0, ...(media.editorialMarkers ?? []).filter(m => m.kind === 'chapter' && m.confidence >= .7).map(m => m.startMs),
-    ...(media.breakpoints ?? []).filter(b => b.enabled && b.source === 'manual' && b.confidence >= .9).map(b => b.atMs), media.durationMs])]
-    .filter(n => Number.isSafeInteger(n) && n >= 0 && n <= media.durationMs).sort((a,b)=>a-b);
+    ...(media.breakpoints ?? []).filter(b => b.enabled && b.source === 'manual' && b.confidence >= .9).map(b => b.atMs), media.durationMs].map(clock.logical))]
+    .filter(n => Number.isSafeInteger(n) && n >= 0 && n <= clock.durationMs).sort((a,b)=>a-b);
   const result: Source[] = [];
   let cursor = 0;
-  while (cursor < media.durationMs) {
+  while (cursor < clock.durationMs) {
     const next = boundaries.filter(n => n > cursor && n-cursor <= maximumMs).at(-1);
     if (next === undefined) return []; // Keep unsegmentable programmes intact for a longer window.
     result.push({ media, fromMs: cursor, toMs: next }); cursor = next;
@@ -38,7 +66,12 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   if (!config.station?.enabled) throw new Error('Children clock requires station profile barriers');
   const zone = config.channel.timezone;
   const state=fillers?.state ?? childrenState();
+  if(!partsRevisions.has(state))partsRevisions.set(state,new Map());
+  const revisions=partsRevisions.get(state)!;
   const exists=(file:string)=>{if(!state.paths.has(file))state.paths.set(file,fs.existsSync(file));return state.paths.get(file)!;};
+  const clocks=new Map<string,ReturnType<typeof timeline>>();
+  const checkedParts=new Set<string>();
+  const clock=(m:MediaItem)=>{if(!clocks.has(m.id))clocks.set(m.id,timeline(m));return clocks.get(m.id)!;};
   const policy=(m:MediaItem)=>{if(!state.policies.has(m.id)){const p=childrenPolicy(m,c);if(p)state.policies.set(m.id,p);}return state.policies.get(m.id)!;};
   const weekAt=(at:number)=>{const day=Math.floor(at/86400000);if(!state.weeks.has(day))state.weeks.set(day,DateTime.fromMillis(at,{zone}).startOf('week').toMillis());return state.weeks.get(day)!;};
   const localDate=(at:number)=>DateTime.fromMillis(at,{zone}).toISODate()!;
@@ -63,9 +96,13 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       const key=e.playoutPlan.assembly.premiereDate+':'+e.playoutPlan.assembly.slot;
       if(!state.originals.has(key))state.originals.set(key,e);
     }
-    for(const segment of e.playoutPlan?.segments ?? [])if(segment.type==='ad'){
-      adUses.set(segment.adId,(adUses.get(segment.adId)??0)+1);
-      const key=date+':'+segment.adId;dailyAdUses.set(key,(dailyAdUses.get(key)??0)+1);state.lastAdEnd=e.endsAtMs;
+    let segmentEnd=e.startsAtMs;
+    for(const segment of e.playoutPlan?.segments ?? []){
+      const segmentStart=segmentEnd;segmentEnd+=segment.durationMs;
+      if(segment.type==='ad'){
+        adUses.set(segment.adId,(adUses.get(segment.adId)??0)+1);
+        const key=localDate(segmentStart)+':'+segment.adId;dailyAdUses.set(key,(dailyAdUses.get(key)??0)+1);state.lastAdEnd=segmentEnd;
+      }
     }
     fillerLastUse.set(e.mediaId,e.endsAtMs);
     const sources=e.playoutPlan?.assembly?.sources ?? [{mediaId:e.mediaId,fromMs:0,toMs:e.durationMs}];
@@ -205,9 +242,18 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     const dayKey=local.toISODate()!;
     const candidates = library.filter(m => {
       if(showId && m.showId!==showId)return false;
-      if(!state.parts.has(m.id))state.parts.set(m.id,programmeParts(m,policy(m).preferredSlotDurationMinutes*60_000));
+      if(!checkedParts.has(m.id)){
+        const cached=state.parts.get(m.id);
+        const revision=JSON.stringify([m.durationMs,m.editorialMarkers,m.breakpoints,
+          (m.technical.acquisition as {sponsorBlock?:unknown}|undefined)?.sponsorBlock,policy(m).preferredSlotDurationMinutes]);
+        // The operation cache can outlive a catalogue snapshot. Never plan with
+        // the old object's durations or cut metadata after an ingest update.
+        if(!cached || cached[0]?.media!==m || revisions.get(m.id)!==revision)state.parts.set(m.id,programmeParts(m,policy(m).preferredSlotDurationMinutes*60_000));
+        revisions.set(m.id,revision);
+        checkedParts.add(m.id);
+      }
       const parts=state.parts.get(m.id)!;
-      const minimum=parts.length?Math.min(...parts.map(p=>p.toMs-p.fromMs)):m.durationMs;
+      const minimum=parts.length?Math.min(...parts.map(p=>p.toMs-p.fromMs)):clock(m).durationMs;
       const continuing=parts.length>1 && uses(m,parts[0]!.fromMs)>uses(m,parts.at(-1)!.fromMs);
       const key=dayKey+':'+m.id;if(!state.seasonal.has(key))state.seasonal.set(key,programmeEligible(m,cursor,zone));
       return minimum<=budget && (!c.minimumFlexibleEpisodeSeconds || showId || tailMode || !['ms-rachel','miss-josi'].includes(m.showId) || minimum>=c.minimumFlexibleEpisodeSeconds*1000) &&
@@ -234,7 +280,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       const parts=partsById.get(m.id)!;
       return parts.length>1 && uses(m,parts[0]!.fromMs)>uses(m,parts.at(-1)!.fromMs) ? 1:0;
     };
-    const short=(m:MediaItem)=>c.minimumFlexibleEpisodeSeconds && ['ms-rachel','miss-josi'].includes(m.showId) && m.durationMs<c.minimumFlexibleEpisodeSeconds*1000?1:0;
+    const short=(m:MediaItem)=>c.minimumFlexibleEpisodeSeconds && ['ms-rachel','miss-josi'].includes(m.showId) && clock(m).durationMs<c.minimumFlexibleEpisodeSeconds*1000?1:0;
     const compare=(a:MediaItem,b:MediaItem)=>pending(b)-pending(a) || scores.get(b.id)!-scores.get(a.id)! || short(a)-short(b) || uses(a)-uses(b) || lastUse(a)-lastUse(b) || programmeOrder(a,b) || a.id.localeCompare(b.id);
     const byShow=new Map<string,MediaItem[]>();
     for(const m of candidates){const group=byShow.get(m.showId)??[];group.push(m);byShow.set(m.showId,group);}
@@ -248,12 +294,12 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       // Assemble consecutive short episodes of one show; fillers form separate listing events.
       if (sources.length && m.showId!==sources[0]!.media.showId) continue;
       const prepared=partsById.get(m.id)!;
-      const parts=prepared.length ? prepared : m.durationMs<=budget ? [{media:m,fromMs:0,toMs:m.durationMs}] : [];
+      const parts=prepared.length ? prepared : clock(m).durationMs<=budget ? [{media:m,fromMs:0,toMs:clock(m).durationMs}] : [];
       const minimum=Math.min(...parts.map(p=>uses(m,p.fromMs)));
       const source=parts.find(p=>uses(m,p.fromMs)===minimum);
       if (!source || source.toMs-source.fromMs > remaining) continue;
       // Avoid replaying the same source during a block or within the preceding hour when alternatives exist.
-      if (lastUse(m)>cursor-60*60_000 && candidates.some(o=>o.id!==m.id && lastUse(o)<=cursor-60*60_000 && o.durationMs<=remaining)) continue;
+      if (lastUse(m)>cursor-60*60_000 && candidates.some(o=>o.id!==m.id && lastUse(o)<=cursor-60*60_000 && clock(o).durationMs<=remaining)) continue;
       sources.push(source);remaining-=source.toMs-source.fromMs;
       if (remaining<30_000) break;
     }
@@ -267,7 +313,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       };
       let fits=closes();
       while(!fits && sources.length>1){const removed=sources.pop()!;remaining+=removed.toMs-removed.fromMs;fits=closes();}
-      if(!fits)for(const m of group){const source=(partsById.get(m.id)?.length?partsById.get(m.id)!:[{media:m,fromMs:0,toMs:m.durationMs}]).find(p=>p.toMs-p.fromMs<=budget);if(!source)continue;sources.splice(0,sources.length,source);remaining=budget-(source.toMs-source.fromMs);if(closes()){fits=true;break;}}
+      if(!fits)for(const m of group){const source=(partsById.get(m.id)?.length?partsById.get(m.id)!:[{media:m,fromMs:0,toMs:clock(m).durationMs}]).find(p=>p.toMs-p.fromMs<=budget);if(!source)continue;sources.splice(0,sources.length,source);remaining=budget-(source.toMs-source.fromMs);if(closes()){fits=true;break;}}
       if(!fits){sources.length=0;remaining=budget;continue;}
     }
     if(sources.length)break;
@@ -286,8 +332,52 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     if (!sources.length) return false;
     const first=sources[0]!.media;
     const id=stableId(seed,'assembly',cursor,...sources.map(s=>`${s.media.id}:${s.fromMs}`));
-    const segments: PlayoutSegment[]=sources.map(s=>({type:'content',mediaId:s.media.id,mediaPath:s.media.mediaPath,subtitles:s.media.subtitles,fromMs:s.fromMs,toMs:s.toMs,durationMs:s.toMs-s.fromMs}));
-    const durationMs=budget-remaining;
+    const segments: PlayoutSegment[]=[];
+    let elapsed=0, lastPodEnd=state.lastAdEnd, spare=remaining;
+    const plannedAdUses=new Map<string,number>();
+    for (const source of sources) {
+      const sourceClock=clock(source.media);
+      const joins=sourceClock.joins.filter(at=>at>source.fromMs && at<source.toMs);
+      const bounds=[source.fromMs,...joins,source.toMs];
+      for (let i=0;i<bounds.length-1;i++) {
+        const from=bounds[i]!, to=bounds[i+1]!;
+        for(const range of sourceWindow(sourceClock.ranges,from,to)) {
+          const length=range.toMs-range.fromMs;
+          const previous=segments.at(-1);
+          if(previous?.type==='content' && previous.mediaId===source.media.id && previous.toMs===range.fromMs) {
+            previous.toMs=range.toMs;previous.durationMs+=length;
+          } else segments.push({type:'content',mediaId:source.media.id,mediaPath:source.media.mediaPath,subtitles:source.media.subtitles,fromMs:range.fromMs,toMs:range.toMs,durationMs:length,...(sourceClock.raw?{spliceSource:true as const,spliceCuts:sourceClock.cuts!.map(cut=>({...cut}))}:{})});
+          elapsed+=length;
+        }
+        // A cut is an opportunity, not a mandatory ad: respect station cadence,
+        // inventory, programme window and the existing per-day limits.
+        if(i===bounds.length-2 || !c.adBreakEveryMinutes || !config.advertising?.enabled || !config.station!.profiles.lkp.advertising || cursor+elapsed-lastPodEnd<c.adBreakEveryMinutes*60_000) continue;
+        const maxAdMs=config.advertising.targetSeconds.max*1000;
+        const bumper=fillers?.bumpers.filter(b=>exists(b.mediaPath)).sort((a,b)=>a.mediaPath.localeCompare(b.mediaPath))[0];
+        if(!bumper) continue;
+        const at=cursor+elapsed+bumper.durationMs, day=localDate(at);
+        const closesHardTail=(pod:number)=>{
+          if(until!==endMs)return true;
+          const rest=spare-pod;
+          if(rest===0)return true;
+          const after=cursor+(budget-remaining)+(remaining-spare)+pod;
+          return clips.some(clip=>exists(clip.mediaPath) && rotationClipAt(clip,after) &&
+            (clip.durationMs===rest || clip.kind==='ident' && clip.durationMs<=10_000 && rest>0 && rest<=clip.durationMs));
+        };
+        const ad=(fillers?.ads ?? []).filter(a=>a.enabled && exists(a.mediaPath) && Number.isSafeInteger(a.durationMs) && a.durationMs>0 &&
+          (!a.ageSuitability || /^(?:all(?:-ages)?|children|family|toddler|preschool|0\+?)$/i.test(a.ageSuitability)) &&
+          adAvailableAt(a,at) && (!c.maximumAdPlaysPerDay || (dailyAdUses.get(day+':'+a.id)??0)+(plannedAdUses.get(day+':'+a.id)??0)<c.maximumAdPlaysPerDay) &&
+          bumper.durationMs+a.durationMs<=spare && bumper.durationMs+a.durationMs<=Math.min(180_000,maxAdMs) && closesHardTail(bumper.durationMs+a.durationMs))
+          .sort((a,b)=>(adUses.get(a.id)??0)-(adUses.get(b.id)??0) || a.durationMs-b.durationMs || a.id.localeCompare(b.id))[0];
+        if(!ad) continue;
+        const pod=bumper.durationMs+ad.durationMs;
+        segments.push({type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character},
+          {type:'ad',mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]});
+        plannedAdUses.set(day+':'+ad.id,(plannedAdUses.get(day+':'+ad.id)??0)+1);
+        elapsed+=pod;spare-=pod;lastPodEnd=cursor+elapsed;
+      }
+    }
+    const durationMs=elapsed;
     const languages=[...new Set(sources.map(s=>s.media.audioLanguage ?? s.media.defaultLanguage ?? 'zxx'))];
     const titles=sources.map(s=>`${s.part && s.parts ? `${s.part>1?'Fortsetzung · ':''}Teil ${s.part}/${s.parts}: `:''}${s.media.episodeTitle}${s.part && s.parts && s.part<s.parts?' · Fortsetzung folgt':''}`);
     push({id,sequence,mediaId:first.id,showId:first.showId,showTitle:first.showTitle,episodeTitle:titles.join(' / '),description:sources.map(s=>s.media.description).join(' '),
@@ -365,7 +455,52 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       const original=state.originals.get(yesterdayDate+':'+active.rerunOf);
       const originals=original?[original]:[];
       const sources=originals.flatMap(e=>e.playoutPlan?.assembly?.sources ?? []);
-      const compatible=sources.length && sources.every(s=>(!c.maximumEpisodePlaysPerDay || (dailyUses.get(date+':'+s.mediaId)??0)<c.maximumEpisodePlaysPerDay) && library.some(m=>m.id===s.mediaId && programmeEligible(m,cursor,zone) && !childrenPolicy(m,c)!.excludedDayparts?.includes(daypart(local.hour+local.minute/60))));
+      const sameSourceTimelines=originals.every(old=>{
+        const plan=old.playoutPlan;
+        if(!plan?.assembly)return false;
+        return plan.assembly.sources.every(source=>{
+          const current=catalogueById.get(source.mediaId);
+          if(!current)return false;
+          try {
+            const expected=sourceWindow(clock(current).ranges,source.fromMs,source.toMs);
+            const actual:Array<{fromMs:number;toMs:number}>=[];
+            for(const segment of plan.segments){
+              if(segment.type!=='content' && segment.type!=='credits')continue;
+              if((segment.mediaId ?? (plan.assembly!.sources.length===1 ? old.mediaId : undefined))!==source.mediaId)continue;
+              if(segment.mediaPath!==current.mediaPath || segment.fromMs<0 || segment.toMs>current.durationMs || segment.toMs<=segment.fromMs)return false;
+              const prior=actual.at(-1);
+              if(prior?.toMs===segment.fromMs)prior.toMs=segment.toMs;
+              else actual.push({fromMs:segment.fromMs,toMs:segment.toMs});
+            }
+            return JSON.stringify(expected)===JSON.stringify(actual);
+          } catch { return false; }
+        });
+      });
+      const rerunAdsCompatible=(()=>{
+        let nextStart=cursor, lastEnd=state.lastAdEnd, firstAdInPod=false;
+        const planned=new Map<string,number>();
+        for(const old of originals){
+          for(const segment of old.playoutPlan?.segments ?? []){
+            if(segment.type==='ad-ident'){
+              if(!config.advertising?.enabled || !config.station!.profiles.lkp.advertising || !exists(segment.mediaPath) ||
+                c.adBreakEveryMinutes && nextStart-lastEnd<c.adBreakEveryMinutes*60_000)return false;
+              firstAdInPod=true;
+            }
+            if(segment.type==='ad'){
+              const ad=(fillers?.ads ?? []).find(a=>a.id===segment.adId && a.enabled && a.mediaPath===segment.mediaPath);
+              const day=localDate(nextStart), key=day+':'+segment.adId;
+              if(!ad || !exists(segment.mediaPath) || !adAvailableAt(ad,nextStart) || !adAvailableAt(segment,nextStart) ||
+                c.maximumAdPlaysPerDay && (dailyAdUses.get(key)??0)+(planned.get(key)??0)>=c.maximumAdPlaysPerDay)return false;
+              if(!firstAdInPod && c.adBreakEveryMinutes && nextStart-lastEnd<c.adBreakEveryMinutes*60_000)return false;
+              planned.set(key,(planned.get(key)??0)+1);lastEnd=nextStart+segment.durationMs;
+              firstAdInPod=true;
+            } else if(segment.type!=='ad-ident') firstAdInPod=false;
+            nextStart+=segment.durationMs;
+          }
+        }
+        return true;
+      })();
+      const compatible=sources.length && sameSourceTimelines && rerunAdsCompatible && sources.every(s=>(!c.maximumEpisodePlaysPerDay || (dailyUses.get(date+':'+s.mediaId)??0)<c.maximumEpisodePlaysPerDay) && library.some(m=>m.id===s.mediaId && programmeEligible(m,cursor,zone) && !childrenPolicy(m,c)!.excludedDayparts?.includes(daypart(local.hour+local.minute/60))));
       const duration=originals.reduce((sum,e)=>sum+e.durationMs,0);
       if(compatible && originals.length && originals.every((e,i)=>!i || originals[i-1]!.endsAtMs===e.startsAtMs) && cursor+duration<=Math.min(endMs,until+toleranceMs)) {
         for(const old of originals) {
@@ -378,7 +513,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       }
     }
     if(active.showId==='weekend-film') {
-      const film=library.filter(m=>isCatalogueMovie(m) && m.durationMs<=until-cursor).sort((a,b)=>lastUse(a)-lastUse(b) || programmeOrder(a,b))[0];
+      const film=library.filter(m=>isCatalogueMovie(m) && clock(m).durationMs<=until-cursor).sort((a,b)=>lastUse(a)-lastUse(b) || programmeOrder(a,b))[0];
       fillSlot(film?.showId);continue;
     }
     const show=active.olderShowId && c.targetAgeYears>=6 ? active.olderShowId : active.showId;

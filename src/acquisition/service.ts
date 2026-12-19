@@ -35,7 +35,6 @@ import { workerPhase } from './supervisor.js';
 import { recoverAutomaticSources, recoverOrfDurationFailures } from './recovery.js';
 import { Monitoring,liveLeaseOwner,acquisitionRetryDelayMs } from './io.js';
 import { checkSponsorBlock, SponsorBlockUnavailable, youtubeSourceId } from './sponsorblock.js';
-import { prepareSponsorTrim } from './sponsorblock-media.js';
 import { interruptedSponsorBlockBackfill, recoverSponsorBlockBackfill } from './sponsorblock-backfill.js';
 export class ContentAcquisition {
 
@@ -533,17 +532,7 @@ export class ContentAcquisition {
         item.subtitles = await enrichSubtitles(item, { ...c, ...sourceEpisodeNumbers(item) }, this.config, () => this.guard.check(),
           this.subtitleBudget, { onProviderError: (provider, error) => subtitleProviderError(this.store, provider, error) });
         await enrichEditorial(item, this.config);
-        let publicationDir = dir;
-        if (sponsorBlock?.cuts.length) {
-            publicationDir = path.join(dir, 'sponsorblock-prepared');
-            fs.rmSync(publicationDir, { recursive: true, force: true });
-            fs.mkdirSync(publicationDir);
-            item = await prepareSponsorTrim({ item: { ...item, subtitles: item.subtitles.filter(track => track.syncStatus !== 'failed') },
-                probe: prepared.probe, result: sponsorBlock, directory: publicationDir,
-                ffprobe: this.app.media.ffprobe, guard: () => this.guard.check(), reserveBytes: this.config.reserveBytes,
-                stallSeconds: this.config.downloadStallSeconds });
-            fs.copyFileSync(path.join(dir, 'show.yaml'), path.join(publicationDir, 'show.yaml'));
-        }
+        const publicationDir = dir;
         this.refreshQc(item);
         const acceptedKeys = (JSON.parse(this.store.files().find(f=>f.path===source)?.keys_json??'[]') as string[]);
         if (acceptedKeys.length)
@@ -558,7 +547,7 @@ export class ContentAcquisition {
         }
         if (finalReason)
             throw new Deferred(finalReason);
-        item.technical = { ...item.technical, acquisition: { profile: s.profile ?? 'lkp', channelId: c.channelId, nachtClassification: c.nachtClassification, source: c.source, sourceId: c.sourceId, broadcaster: c.broadcaster, sourceUrl: c.sourceUrl, acquiredAt: Date.now(), rightsStatus: 'unknown', technicalAvailability: 'validated-accessible', publishedAt: c.publishedAt, expiresAt: c.expiresAt, originalTitle: c.originalTitle ?? c.title, classification: c.classification, classificationVersion: c.classificationVersion, classificationModel: c.classificationModel, description: description.provenance, ...(source ? { originalFilename: path.basename(source) } : {}), ...(sponsorBlock ? { sponsorBlock } : {}) } };
+        item.technical = { ...item.technical, acquisition: { profile: s.profile ?? 'lkp', channelId: c.channelId, nachtClassification: c.nachtClassification, source: c.source, sourceId: c.sourceId, broadcaster: c.broadcaster, sourceUrl: c.sourceUrl, acquiredAt: Date.now(), rightsStatus: 'unknown', technicalAvailability: 'validated-accessible', publishedAt: c.publishedAt, expiresAt: c.expiresAt, originalTitle: c.originalTitle ?? c.title, classification: c.classification, classificationVersion: c.classificationVersion, classificationModel: c.classificationModel, description: description.provenance, ...(source ? { originalFilename: path.basename(source) } : {}), ...(sponsorBlock ? { sponsorBlock: { ...sponsorBlock, timelineMode: 'source' } } : {}) } };
         const publicationPath = item.mediaPath;
         const mapPath = (p:string) => p.startsWith(`${publicationDir}${path.sep}`) ? path.join(finalDir, path.relative(publicationDir, p)) : p;
         const loudness = await prepareLoudness(publicationPath, this.app, {

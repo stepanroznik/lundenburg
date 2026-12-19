@@ -9,6 +9,8 @@ export interface SponsorBlockResult {
   checkedAtMs: number;
   cuts: SponsorCut[];
   operation?: string;
+  /** Source means the media still uses its original, uncut timeline. Missing means legacy prepared media. */
+  timelineMode?: 'source';
 }
 
 const categories = ['sponsor', 'selfpromo'] as const;

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { config, item } from './helpers.js';
-import { textSubtitleTracks, prepareSubtitle, preparedSubtitleTracks } from '../src/subtitles.js';
+import { textSubtitleTracks, prepareSubtitle, preparedSubtitleTracks, prepareSplicedSubtitle, preparedSplicedSubtitleTracks } from '../src/subtitles.js';
 import { buildFfmpegArgs } from '../src/playout.js';
 import { buildScheduleEntries } from '../src/schedule.js';
 
@@ -84,5 +84,57 @@ test('a conformed replacement inherits rendered embedded captions under its new 
     const [prepared] = preparedSubtitleTracks({ mediaPath: media.mediaPath } as never, media, app);
     assert.equal(fs.readFileSync(prepared!.path!, 'utf8'), 'bitmaps');
     assert.notEqual(path.dirname(prepared!.path!), oldDir);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('cut-specific subtitle cache retimes cues and never replaces physical-clock captions', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-spliced-subs-')), app = config(root);
+  try {
+    fs.mkdirSync(app.media.root, { recursive: true });
+    fs.mkdirSync(path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles'), { recursive: true });
+    const renderer = path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles/render');
+    fs.writeFileSync(renderer, 'fixture renderer');
+    const caption = path.join(root, 'episode.de.srt'); fs.writeFileSync(caption, 'source');
+    const media = { ...item('s', 1, 10000), mediaPath: path.join(root, 'episode.mp4'), subtitles: [
+      { language: 'de', kind: 'sidecar' as const, codec: 'srt', path: caption },
+    ] };
+    const entry = { mediaPath: media.mediaPath } as never;
+    const commands: string[][] = [];
+    const run = async (command: string, args: string[]) => {
+      commands.push([command, ...args]);
+      if (command === 'ffmpeg') fs.writeFileSync(args.at(-1)!, '[Events]\nFormat: Layer, Start, End, Text\nDialogue: 0,0:00:05.00,0:00:06.00,After cut\n');
+      else if (command === renderer && args[0] !== '--verify') {
+        assert.match(fs.readFileSync(args[0]!, 'utf8'), /0:00:03\.00,0:00:04\.00,After cut/);
+        assert.equal(args[4], '8000');
+        fs.writeFileSync(args[1]!, 'bitmap');
+      } else if (command === renderer) return JSON.stringify({ nonempty: 1, maxDepth: 4 });
+      else return JSON.stringify({ streams: [{ codec_name: 'dvb_subtitle', tags: { language: 'deu' } }] });
+      return '';
+    };
+    const cuts = [{ startMs: 2000, endMs: 4000 }];
+    const output = await prepareSplicedSubtitle(entry, media.subtitles[0]!, app, 10000, cuts, run);
+    assert.equal(preparedSubtitleTracks(entry, media, app).length, 0);
+    assert.equal(preparedSplicedSubtitleTracks(entry, media, app, cuts)[0]?.path, output);
+    assert.equal(preparedSplicedSubtitleTracks(entry, media, app, [{ startMs: 2000, endMs: 4500 }]).length, 0);
+    const count = commands.length;
+    assert.equal(await prepareSplicedSubtitle(entry, media.subtitles[0]!, app, 10000, cuts, run), output);
+    assert.equal(commands.length, count, 'valid cache is reused');
+    await assert.rejects(() => prepareSplicedSubtitle(entry, media.subtitles[0]!, app, 10000, [{ startMs: 0, endMs: 10000 }], run));
+    await assert.rejects(() => prepareSplicedSubtitle(entry, { language: 'de', kind: 'dvb-bitmap' }, app, 10000, cuts, run));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('real DVB renderer emits source-cut captions on the edited clock', { skip: !process.env.LKP_DVB_RENDER_RUNTIME, timeout: 120000 }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-spliced-dvb-real-')), app = config(root);
+  try {
+    fs.mkdirSync(app.media.root, { recursive: true });
+    app.storage.runtimeDirectory = process.env.LKP_DVB_RENDER_RUNTIME!;
+    const caption = path.join(root, 'episode.de.srt');
+    fs.writeFileSync(caption, '1\n00:00:05,000 --> 00:00:06,000\nAfter cut\n');
+    const track = { language: 'de', kind: 'sidecar' as const, codec: 'srt', path: caption };
+    const output = await prepareSplicedSubtitle({ mediaPath: path.join(root, 'episode.mp4') }, track, app, 10000,
+      [{ startMs: 2000, endMs: 4000 }]);
+    const data = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 's:0', '-show_packets', '-of', 'json', output], { encoding: 'utf8' })) as { packets: Array<{ pts_time: string }> };
+    assert.ok(data.packets.some(packet => Math.abs(Number(packet.pts_time) - 3) < 0.1), 'caption should start at 3 s after cutting 2 s');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

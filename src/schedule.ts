@@ -14,6 +14,19 @@ import { stableId } from './util.js';
 import { ordinaryProgramme, programmeOrder, programmeRotation } from './acquisition/programming.js';
 import { eligibleFor } from './channels.js';
 import { buildProfileSchedule, type RotationRecord } from './channel-schedule.js';
+import { editedDuration, sourceCuts, sourceTimeline, withAuditedSponsorTimelines } from './sponsor-timeline.js';
+import { preparedSplicedSubtitleTracks, textSubtitleTracks } from './subtitles.js';
+
+/** Do not schedule a virtual edit until its captions are ready for playout. */
+function spliceReadyCatalogue(items: MediaItem[], config: AppConfig): MediaItem[] {
+  return withAuditedSponsorTimelines(items, config).filter(media => {
+    const ranges = sourceTimeline(media);
+    if (!ranges || ranges.length < 2) return true;
+    if (media.subtitles.some(track => track.kind === 'dvb-bitmap' && track.syncStatus !== 'failed')) return false;
+    const entry = { mediaPath: media.mediaPath } as ScheduleEntry;
+    return preparedSplicedSubtitleTracks(entry, media, config, sourceCuts(media)!).length === textSubtitleTracks(entry, media).length;
+  });
+}
 
 interface ShowBucket { id: string; weight: number; episodes: MediaItem[] }
 export interface SchedulePlanning { state?: ChildrenState; onProgress?: (progress:{date:string;events:number;completedDays:number;totalDays:number;elapsedMs:number})=>void; config: AppConfig; ads: AdAsset[]; clips: RotationClip[]; bumpers: AdBumper[]; partitionEndMs?: number; history?: RotationRecord[]; reserved?: ScheduleEntry[]; nowMs?: number }
@@ -117,7 +130,7 @@ export function buildScheduleEntries(
   let previousClip = previousEntries.filter((entry) => entry.showId === intermissionShowId).at(-1)?.mediaId.replace(/^intermission-/, '');
   const result: ScheduleEntry[] = [];
   while (cursor < targetEndMs) {
-    const fits = (item: MediaItem) => !planning?.partitionEndMs || item.durationMs <= planning.partitionEndMs - cursor;
+    const fits = (item: MediaItem) => !planning?.partitionEndMs || editedDuration(item) <= planning.partitionEndMs - cursor;
     const availableShows = shows.map(show => ({ ...show, episodes: programmeRotation(show.episodes, cursor, zone).filter(fits) })).filter(show => show.episodes.length);
     if (!availableShows.length && planning?.partitionEndMs) break;
     if (!availableShows.length) throw new Error('No season-appropriate ordinary programmes');
@@ -148,9 +161,9 @@ export function buildScheduleEntries(
     const media = selectedFilm ?? show!.episodes[playCount % show!.episodes.length]!;
     const startsAtMs = cursor;
     const id = stableId(seed, sequence, media.id, startsAtMs);
-    let playoutPlan = planning ? buildPlayoutPlan({
-      eventId: id, eventStartMs: startsAtMs, media, ...(planning.config.advertising ? { advertising: planning.config.advertising } : {}),
-      ads: planning.ads, bumpers: planning.bumpers, intermissions: planning.clips, seed, programmeOrdinal,
+    let playoutPlan = planning || sourceTimeline(media) ? buildPlayoutPlan({
+      eventId: id, eventStartMs: startsAtMs, media: planning ? media : { ...media, creditsPolicy: 'full' }, ...(planning?.config.advertising ? { advertising: planning.config.advertising } : {}),
+      ads: planning?.ads ?? [], bumpers: planning?.bumpers ?? [], intermissions: planning?.clips ?? [], seed, programmeOrdinal,
     }) : undefined;
     if (planning?.partitionEndMs && playoutPlan && cursor + playoutPlan.durationMs > planning.partitionEndMs) {
       playoutPlan = buildPlayoutPlan({ eventId: id, eventStartMs: startsAtMs, media, ads: [], bumpers: [], intermissions: [], seed, programmeOrdinal });
@@ -281,7 +294,7 @@ export function ensureSchedule(
   const startMs = last?.endsAtMs ?? requestedStart;
   const sequence = last ? last.sequence + 1 : 0;
   const planning: SchedulePlanning = schedulePlanning(db, config);
-  const entries = buildScheduleEntries(db.listMedia(), config.schedule.seed, startMs, targetEnd, sequence, previous, planning);
+  const entries = buildScheduleEntries(spliceReadyCatalogue(db.listMedia(), config), config.schedule.seed, startMs, targetEnd, sequence, previous, planning);
   db.insertSchedule(entries);
   const intermissions = config.children?.enabled ? 0 : reconcileIntermissions(db, config);
   const bounds = db.scheduleBounds()!;
@@ -343,7 +356,7 @@ export function rebuildFutureSchedule(
   if (!boundary) throw new Error('No safe future programme boundary');
   const prefix = db.listSchedule(bounds.firstMs, boundary.startsAtMs);
   const future = db.listSchedule(boundary.startsAtMs, bounds.lastMs + 1);
-  const catalogue=db.listMedia().map(media => hooks.replacement?.media.get(media.id) ?? media);
+  const catalogue=spliceReadyCatalogue(db.listMedia().map(media => hooks.replacement?.media.get(media.id) ?? media), config);
   // Routine acquisition refreshes a rolling window. Keep distant published
   // events intact rather than compiling the entire year for every batch.
   const requestedRetainedBoundary=config.station?.enabled&&hooks.untilMs!==undefined
@@ -420,7 +433,7 @@ export function setChildrenAge(db: LkpDatabase, config: AppConfig, age: number, 
   const prefix=old.filter(e=>e.sequence<first.sequence), tail=old.filter(e=>e.sequence>=first.sequence);
   const preserved=(e:ScheduleEntry)=>e.presentation?.profile==='ln' || e.showId==='lkp-weather' || e.presentation?.kind==='handover';
   const generated:ScheduleEntry[]=[];
-  const catalogue=db.listMedia(),fillers={ads:db.listAds(),clips:readRotationLibrary(config),bumpers:readBumpers(config),state:childrenState()};
+  const catalogue=spliceReadyCatalogue(db.listMedia(),config),fillers={ads:db.listAds(),clips:readRotationLibrary(config),bumpers:readBumpers(config),state:childrenState()};
   let index=0,sequence=first.sequence;
   while(index<tail.length) {
     const e=tail[index]!;

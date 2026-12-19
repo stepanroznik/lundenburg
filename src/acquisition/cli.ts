@@ -10,7 +10,7 @@ import { NachtClassifier, validateNachtClassification } from './nacht-classifica
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {superviseBatch} from './supervisor.js';
-import { applySponsorBlock, auditSponsorBlock, sponsorBlockSummary } from './sponsorblock-backfill.js';
+import { auditSponsorBlock, sponsorBlockSummary } from './sponsorblock-backfill.js';
 export function registerContent(program:Command):void {
   const content=program.command('content').description('unattended bounded content discovery and canonical ingestion');
   content.option('--policy <file>','acquisition policy YAML');
@@ -55,13 +55,14 @@ export function registerContent(program:Command):void {
       console.log('Reviewed LN decision saved.');
     } finally { db.close(); }
   });
-  content.command('sponsorblock').description('audit YouTube assets or install verified SponsorBlock edits')
+  content.command('sponsorblock').description('audit YouTube assets for SponsorBlock playback cuts')
     .option('--audit', 'check unchecked YouTube programmes against SponsorBlock')
-    .option('--apply', 'back up and install verified cuts with guarded schedule replanning')
-    .option('--limit <count>', 'maximum API lookups or shortened assets this run', Number)
+    .option('--apply', 'unavailable: files are no longer edited by SponsorBlock')
+    .option('--limit <count>', 'maximum API lookups this run', Number)
     .option('--id <media-id>', 'apply one audited asset by catalogue ID')
     .option('--wait-for-lease', 'wait up to five minutes for the current acquisition batch')
     .action(async (options: { audit?: boolean; apply?: boolean; limit?: number; id?: string; waitForLease?: boolean }) => {
+      if (options.apply) throw new Error('SponsorBlock file editing is disabled; audited cuts are applied during playout');
       if (options.audit && options.apply) throw new Error('Choose a SponsorBlock audit or installation');
       if (options.id && !options.apply) throw new Error('A SponsorBlock media ID requires --apply');
       const limit = options.limit ?? (options.apply ? 12 : 200);
@@ -73,7 +74,6 @@ export function registerContent(program:Command):void {
       process.once('SIGTERM', interrupt);
       try {
         if (options.audit) await auditSponsorBlock(service.app, db, limit, () => interrupted);
-        if (options.apply) await applySponsorBlock(service.app, db, service.config, limit, () => interrupted, options.id, options.waitForLease ? 300_000 : 0);
         console.log(JSON.stringify(sponsorBlockSummary(service.app, db), null, 2));
       } finally {
         process.removeListener('SIGINT', interrupt);

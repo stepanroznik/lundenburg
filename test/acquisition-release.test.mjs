@@ -98,6 +98,7 @@ test('educational ingestion reuses German classification, retains subtitles/mark
     service.dirs(); service.store.set('inventory-complete', '1');
     const file = path.join(root, 'incoming.mp4');
     await execute('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=854x480:r=10:d=2', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '2', '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', file]);
+    const originalBytes = fs.readFileSync(file);
     fs.writeFileSync(path.join(root, 'incoming.de.srt'), '1\n00:00:00,100 --> 00:00:01,000\nHallo!\n');
     fs.writeFileSync(path.join(root, 'incoming.yaml'), 'markers:\n  - {kind: credits, startMs: 1500, endMs: 2000, source: manual, confidence: 1}\n');
     const c = { source: 'youtube', sourceId: 'd-uF2J9xAWQ', sourceUrl: 'https://www.youtube.com/watch?v=d-uF2J9xAWQ', showId: subscription.id,
@@ -115,10 +116,12 @@ test('educational ingestion reuses German classification, retains subtitles/mark
     assert.equal(item.audioLanguage, 'de'); assert.equal(item.season, undefined); assert.equal(item.episode, 1); assert.equal(item.technical.catalogue.episodeNumberSource, 'local');
     assert.equal(item.technical.acquisition.sourceId, c.sourceId); assert.deepEqual(item.technical.acquisition.classification, classification);
     assert.deepEqual(item.technical.acquisition.sponsorBlock.cuts, [{ startMs: 300, endMs: 500 }]);
-    assert.ok(Math.abs(item.durationMs - 1800) < 120);
+    assert.equal(item.technical.acquisition.sponsorBlock.timelineMode, 'source');
+    assert.ok(Math.abs(item.durationMs - 2000) < 120);
+    assert.deepEqual(fs.readFileSync(item.mediaPath), originalBytes, 'uncut compatible source is published without video modification');
     assert.ok(item.subtitles.some(t => t.language === 'de')); assert.ok(item.editorialMarkers.some(m => m.kind === 'credits'));
-    assert.equal(item.effectiveEditorialDurationMs, 1300);
-    assert.match(fs.readFileSync(item.subtitles.find(t => t.language === 'de').path, 'utf8'), /00:00:00,800/);
+    assert.equal(item.effectiveEditorialDurationMs, 1500);
+    assert.match(fs.readFileSync(item.subtitles.find(t => t.language === 'de').path, 'utf8'), /00:00:01,000/);
     assert.equal(service.duplicate({ ...c, classification: { ...classification, rank: 'B' } }), item.id);
     await service.index(25);
     assert.equal(service.duplicate(c), item.id);

@@ -6,6 +6,7 @@ import { programmeOrder } from './acquisition/programming.js';
 import { isCatalogueMovie } from './catalogue.js';
 import { stableId } from './util.js';
 import { DateTime } from 'luxon';
+import { editedDuration, sourceCuts, sourceTimeline } from './sponsor-timeline.js';
 
 export interface PresentationAsset { id: string; path: string; durationMs: number; fullScreen: boolean; destination: string }
 export function stationAssets(config: AppConfig): Map<string, PresentationAsset> {
@@ -118,7 +119,7 @@ export function buildProfileSchedule(catalogue: MediaItem[], seed: string, start
     const budget = cutoff - cursor;
     const bumperMs = (assets.get('intro-neugierig')?.durationMs ?? 0) + assets.get('outro')!.durationMs;
     const eligible = catalogue.filter(m => {
-      if (!availableNight(m,cursor) || m.durationMs + bumperMs > budget || !Number.isSafeInteger(m.durationMs) || m.durationMs <= 0) return false;
+      if (!availableNight(m,cursor) || editedDuration(m) + bumperMs > budget || !Number.isSafeInteger(m.durationMs) || m.durationMs <= 0) return false;
       const p = mediaPolicy(m, station);
       if (!station.profiles.ln.languages.includes(m.audioLanguage ?? m.defaultLanguage ?? 'unknown') || !station.profiles.ln.categories.includes(p.category)) return false;
       if (p.retention === 'latest-only') return newsDue && m.id === news?.id;
@@ -147,12 +148,12 @@ export function buildProfileSchedule(catalogue: MediaItem[], seed: string, start
       return (count.get(m.id)??0)<=collectionMinimum(m.showId);
     });
     // The news offset is a preference, not a reason to hold a static station card.
-    if (station.avoidHandoverLogoPadding && !selected && beforeNews && news && news.durationMs+bumperMs<=windowEnd-cursor) selected=news;
+    if (station.avoidHandoverLogoPadding && !selected && beforeNews && news && editedDuration(news)+bumperMs<=windowEnd-cursor) selected=news;
     // Near dawn, use an intact independent short rather than hours/minutes of the logo loop.
     // Narrative multipart order is retained; independent comedy collections can fill by duration.
     if (station.avoidHandoverLogoPadding && !selected && !beforeNews && windowEnd-cursor<=30*60_000) {
       const shorts=catalogue.filter(m=>{
-        if(!availableNight(m,cursor) || m.durationMs+bumperMs>windowEnd-cursor || m.durationMs<=0) return false;
+        if(!availableNight(m,cursor) || editedDuration(m)+bumperMs>windowEnd-cursor || m.durationMs<=0) return false;
         const p=mediaPolicy(m,station);
         if(!station.profiles.ln.languages.includes(m.audioLanguage ?? m.defaultLanguage ?? 'unknown') || !station.profiles.ln.categories.includes(p.category) || (p.timeOfNight==='evening' && p.category!=='comedy') || p.retention==='latest-only') return false;
         if(p.seriesId && p.seriesOrder!==undefined && p.category!=='comedy') return false;
@@ -161,7 +162,7 @@ export function buildProfileSchedule(catalogue: MediaItem[], seed: string, start
         }
         return true;
       });
-      shorts.sort((a,b)=>b.durationMs-a.durationMs || (count.get(a.id) ?? 0)-(count.get(b.id) ?? 0) || randomKey(a.id).localeCompare(randomKey(b.id)));
+      shorts.sort((a,b)=>editedDuration(b)-editedDuration(a) || (count.get(a.id) ?? 0)-(count.get(b.id) ?? 0) || randomKey(a.id).localeCompare(randomKey(b.id)));
       selected=shorts[0];
     }
     if (!selected) {
@@ -193,7 +194,7 @@ export function buildProfileSchedule(catalogue: MediaItem[], seed: string, start
             return station.profiles.ln.languages.includes(m.audioLanguage ?? m.defaultLanguage ?? 'unknown') && station.profiles.ln.categories.includes(p.category);
           });
           pool.sort((a,b)=>(mediaPolicy(a,station).intensity==='calm'?0:1)-(mediaPolicy(b,station).intensity==='calm'?0:1) || effectiveCount(a.id)-effectiveCount(b.id) || randomKey(a.id).localeCompare(randomKey(b.id)));
-          const cost=(m:MediaItem)=>m.durationMs+(assets.get(`intro-${blockFor(mediaPolicy(m,station).category)}`)?.durationMs ?? 0)+assets.get('outro')!.durationMs;
+          const cost=(m:MediaItem)=>editedDuration(m)+(assets.get(`intro-${blockFor(mediaPolicy(m,station).category)}`)?.durationMs ?? 0)+assets.get('outro')!.durationMs;
           const plan=fitNightTail(pool,windowEnd-from,Math.min(5000,ident.durationMs),cost);
           if(plan) {
             const removed=result.splice(first);
@@ -216,10 +217,13 @@ export function buildProfileSchedule(catalogue: MediaItem[], seed: string, start
     const publicationDate = publication(selected) ? DateTime.fromMillis(publication(selected), { zone: station.timezone }).toISODate()! : undefined;
     const description = policy.retention === 'latest-only' && publicationDate
       ? `${selected.description} Originalveröffentlichung: ${publicationDate}.` : selected.description;
-    push({ id: stableId(seed, sequence, selected.id, cursor), sequence, mediaId: selected.id, showId: selected.showId,
+    const programmeId = stableId(seed, sequence, selected.id, cursor);
+    const ranges = sourceTimeline(selected), durationMs = editedDuration(selected);
+    push({ id: programmeId, sequence, mediaId: selected.id, showId: selected.showId,
       showTitle: block === 'aktuell' ? 'Lundenburg Aktuell' : selected.showTitle, episodeTitle: selected.episodeTitle, description,
       ...(selected.season !== undefined ? { season: selected.season } : {}), ...(selected.episode !== undefined ? { episode: selected.episode } : {}),
-      startsAtMs: cursor, endsAtMs: cursor + selected.durationMs, durationMs: selected.durationMs, mediaPath: selected.mediaPath,
+      startsAtMs: cursor, endsAtMs: cursor + durationMs, durationMs, mediaPath: selected.mediaPath,
+      ...(ranges ? { playoutPlan: { version: 1 as const, programmeEventId: programmeId, sourceDurationMs: selected.durationMs, durationMs, segments: ranges.map(range => ({ type: 'content' as const, mediaPath: selected.mediaPath, mediaId: selected.id, subtitles: selected.subtitles, fromMs: range.fromMs, toMs: range.toMs, durationMs: range.toMs - range.fromMs, spliceSource: true, spliceCuts: sourceCuts(selected)! })), warnings: [] } } : {}),
       ...(selected.audioLanguage ? { audioLanguage: selected.audioLanguage } : {}), subtitleLanguages: [...new Set(selected.subtitles.filter(track => track.syncStatus !== 'failed').map(track => track.language))],
       listingVisibility: 'public', presentation: { profile: 'ln', kind: 'programme', block, genre: genreFor(policy.category), ...(publicationDate ? { publicationDate } : {}) } });
     count.set(selected.id, (count.get(selected.id) ?? 0) + 1); last.set(selected.id, cursor); previousShow = selected.showId;

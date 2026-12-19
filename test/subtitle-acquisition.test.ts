@@ -89,6 +89,26 @@ test('an original publisher caption is mapped through the recorded SponsorBlock 
   } finally { globalThis.fetch = originalFetch; dispose(); }
 });
 
+test('publisher captions retain source timing for an uncut SponsorBlock edition', async () => {
+  const { app, policy, dispose } = fixture(), originalFetch = globalThis.fetch;
+  try {
+    const media = { ...item('fixture', 1, 10000), mediaPath: path.join(app.media.root, 'uncut.mp4'), technical: {
+      acquisition: { sponsorBlock: { version: 1, timelineMode: 'source', sourceId: '01234567890', sourceDurationMs: 10000, checkedAtMs: 1,
+        cuts: [{ startMs: 2000, endMs: 4000 }] } },
+    } };
+    const c: Candidate = {
+      source: 'youtube', sourceId: '01234567890', sourceUrl: 'https://www.youtube.com/watch?v=01234567890',
+      showId: media.showId, title: media.episodeTitle, language: 'de', description: '', descriptionLanguage: 'de',
+      durationMs: 10000, size: 0, broadcaster: 'YouTube', subtitleUrl: 'https://publisher.example/edition',
+      components: [], compilation: false, format: 'episode', available: true,
+    };
+    globalThis.fetch = async () => new Response('1\n00:00:05,000 --> 00:00:06,000\nGuten Morgen!\n');
+    const [track] = await enrichSubtitles(media, c, policy, () => undefined);
+    assert.equal(track?.syncStatus, 'unknown');
+    assert.match(fs.readFileSync(track!.path!, 'utf8'), /00:00:05,000 --> 00:00:06,000/);
+  } finally { globalThis.fetch = originalFetch; dispose(); }
+});
+
 test('provider cooldown and anonymous OpenSubtitles quota survive worker batches', () => {
   const { policy, service, dispose } = fixture();
   try {

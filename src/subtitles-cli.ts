@@ -1,7 +1,8 @@
 import { Command } from 'commander';
 import { loadConfig } from './config.js';
 import { LkpDatabase } from './database.js';
-import { prepareSubtitle, textSubtitleTracks } from './subtitles.js';
+import { prepareSubtitle, prepareSplicedSubtitle, sourceSubtitleCuts, textSubtitleTracks } from './subtitles.js';
+import { withAuditedSponsorTimelines } from './sponsor-timeline.js';
 import { prepareTeletextSubtitle } from './teletext-subtitles.js';
 import type { ScheduleEntry } from './types.js';
 
@@ -11,7 +12,7 @@ program.command('prepare').option('--id <media-id>', 'prepare one catalogue asse
   let prepared = 0, failed = 0;
   try {
     const upcoming = db.listSchedule(Date.now() - 86400000, Date.now() + 7 * 86400000);
-    const items = options.weatherOnly ? [] : db.listMedia().filter(item => !options.id || item.id === options.id);
+    const items = options.weatherOnly ? [] : withAuditedSponsorTimelines(db.listMedia(), config).filter(item => !options.id || item.id === options.id);
     if (options.id && !items.length) throw new Error(`Unknown media item: ${options.id}`);
     const rank = new Map(upcoming.map(e => [e.mediaId, e.startsAtMs] as const).reverse());
     items.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
@@ -31,6 +32,8 @@ program.command('prepare').option('--id <media-id>', 'prepare one catalogue asse
       }
       try {
         const output = await prepareSubtitle(entry, track, config, duration);
+        const cuts = sourceSubtitleCuts(media);
+        if (cuts) await prepareSplicedSubtitle(entry, track, config, duration, cuts);
         console.log(JSON.stringify({ mediaId: entry.mediaId, language: track.language, output, status: 'ready' }));
         prepared++;
       } catch (error) {

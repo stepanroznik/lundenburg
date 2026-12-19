@@ -21,6 +21,36 @@ const ad = (id: string, durationMs = 25_000): AdAsset => ({
 });
 const clip: RotationClip = { id: 'ident', title: 'LKP', kind: 'ident', mediaPath: '/intermission.mp4', durationMs: 5_000, languages: ['de'], synopsis: 'LKP' };
 
+test('unedited SponsorBlock media plans only retained source intervals', () => {
+  const media = { ...item('episode', 1, 10000), creditsPolicy: 'full' as const,
+    technical: { acquisition: { sponsorBlock: { timelineMode: 'source', sourceDurationMs: 10000, cuts: [{ startMs: 3000, endMs: 7000 }] } } } };
+  const plan = buildPlayoutPlan({ eventId: 'event', eventStartMs: 0, media, seed: 'seed', programmeOrdinal: 0 });
+  assert.equal(plan.durationMs, 6000);
+  assert.deepEqual(plan.segments.map(part => part.type === 'content' ? [part.fromMs, part.toMs] : []), [[0, 3000], [7000, 10000]]);
+});
+test('a SponsorBlock join is an eligible editorial ad opportunity', () => {
+  const cut={startMs:18*60_000,endMs:18*60_000+20_000};
+  const media={...item('film',1,36*60_000),creditsPolicy:'full' as const,
+    technical:{acquisition:{sponsorBlock:{timelineMode:'source',sourceDurationMs:36*60_000,cuts:[cut]}}}};
+  const bumpers=(['knurpsi','sisi','schalinka','haluschka'] as const).map(character=>({character,mediaPath:`/bumper/${character}`,durationMs:2500}));
+  const plan=buildPlayoutPlan({eventId:'event',eventStartMs:0,media,advertising:policy,ads:[ad('a',30_000)],bumpers,seed:'seed',programmeOrdinal:1});
+  assert.deepEqual(plan.segments.map(part=>part.type),['content','ad-ident','ad','content']);
+  assert.deepEqual(plan.segments.flatMap(part=>part.type==='content'?[[part.fromMs,part.toMs]]:[]),[[0,cut.startMs],[cut.endMs,media.durationMs]]);
+  assert.ok(plan.segments.every(part=>part.type!=='content' || part.spliceSource && JSON.stringify(part.spliceCuts)===JSON.stringify([cut])));
+  cut.endMs+=1000;
+  assert.equal((plan.segments[0] as {spliceCuts?:Array<{endMs:number}>}).spliceCuts?.[0]?.endMs,18*60_000+20_000);
+});
+test('legacy processed SponsorBlock joins are ad opportunities without a second cut',()=>{
+  const cut={startMs:18*60_000,endMs:18*60_000+20_000};
+  const media={...item('film',1,36*60_000),creditsPolicy:'full' as const,
+    technical:{acquisition:{sponsorBlock:{version:1,sourceDurationMs:36*60_000+20_000,cuts:[cut]}}}};
+  const bumpers=(['knurpsi','sisi','schalinka','haluschka'] as const).map(character=>({character,mediaPath:`/bumper/${character}`,durationMs:2500}));
+  const plan=buildPlayoutPlan({eventId:'legacy',eventStartMs:0,media,advertising:policy,ads:[ad('a',30_000)],bumpers,seed:'seed',programmeOrdinal:1});
+  assert.deepEqual(plan.segments.map(part=>part.type),['content','ad-ident','ad','content']);
+  assert.deepEqual(plan.segments.flatMap(part=>part.type==='content'?[[part.fromMs,part.toMs]]:[]),[[0,cut.startMs],[cut.startMs,media.durationMs]]);
+  assert.ok(plan.segments.every(part=>part.type!=='content' || !part.spliceSource));
+});
+
 test('34-minute programme has no ad break and 36-minute programme has one', () => {
   assert.equal(desiredBreakCount(34 * 60_000), 0);
   assert.equal(desiredBreakCount(36 * 60_000), 1);

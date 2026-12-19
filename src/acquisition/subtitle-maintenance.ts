@@ -4,7 +4,8 @@ import type { AppConfig, MediaItem } from '../types.js';
 import type { LkpDatabase } from '../database.js';
 import { sourceEpisodeNumbers } from '../catalogue.js';
 import { discoverSidecars } from '../media.js';
-import { prepareSubtitle, textSubtitleTracks } from '../subtitles.js';
+import { prepareSubtitle, prepareSplicedSubtitle, sourceSubtitleCuts, textSubtitleTracks } from '../subtitles.js';
+import { withAuditedSponsorTimelines } from '../sponsor-timeline.js';
 import { prepareTeletextSubtitle } from '../teletext-subtitles.js';
 import { normalizeLanguage } from '../util.js';
 import { AcquisitionCommandError, extractorArgs } from './adapters.js';
@@ -26,7 +27,7 @@ interface ItemState {
   readyDvb?: number; readyTeletext?: number; prepFailed?: number;
   validationRevision?: number;
 }
-const validationRevision = 2;
+const validationRevision = 3;
 
 export function subtitleBudget(policy: AcquisitionConfig, store: AcquisitionStore): SubtitleBudget {
   return (kind, provider) => {
@@ -141,6 +142,7 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
     guard: (file?: string) => void, deadline: number, options: { limit: number; localOnly?: boolean; id?: string }): Promise<WorkSummary> {
   const now = Date.now(), states = readStates(db);
   const items = library(app, db).filter(item => !options.id || item.id === options.id);
+  const audited = new Map(withAuditedSponsorTimelines(items, app).map(item => [item.id, item]));
   if (options.id && items.length === 0) throw new Error('Unknown library asset for subtitle backfill');
   const imported = new Map(store.candidates(['imported']).flatMap(row => row.catalogueId ? [[row.catalogueId, row.metadata] as const] : []));
   const subscriptions = new Map(policy.subscriptions.map(s => [s.id, s]));
@@ -154,7 +156,7 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
     const canLookup = Boolean(c.subtitleUrl || c.subtitleSources?.length ||
       (refreshSource && !item.subtitles.some(usableSubtitle)) || (enabledProvider && c.language !== 'neutral'));
     const needsRecheck = () => (state.validationRevision ?? 0) < validationRevision &&
-      item.subtitles.some(track => track.syncStatus === 'failed');
+      (item.subtitles.some(track => track.syncStatus === 'failed') || Boolean(sourceSubtitleCuts(audited.get(item.id))));
     return { item, state, c, refreshSource, canLookup, needsRecheck };
   });
   queue.sort((a, b) => {
@@ -218,6 +220,8 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
           if (kind === 'dvb') {
             if (native.has(track.language)) continue;
             await prepareSubtitle(entry, track, app, item.durationMs, (command, args) => execute(command, args, check, 120_000));
+            const cuts = sourceSubtitleCuts(audited.get(item.id));
+            if (cuts) await prepareSplicedSubtitle(entry, track, app, item.durationMs, cuts, (command, args) => execute(command, args, check, 120_000));
             readyDvb++;
           } else {
             await prepareTeletextSubtitle(entry, track, app, item.durationMs, check);
