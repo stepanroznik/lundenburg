@@ -10,6 +10,7 @@ import {SilentScene} from '../src/intermissions/video/Silent.js';
 import {VoicedScene} from '../src/intermissions/video/Voiced.js';
 import {Logo} from '../src/intermissions/video/Logo.js';
 import type {Film} from '../src/intermissions/model.js';
+import {christmasMapBeats,christmasMapCue,type ChristmasMapMark} from '../src/intermissions/christmas-timing.js';
 
 const root='runtime/intermissions/review';fs.mkdirSync(root,{recursive:true});
 const moments:Record<string,number[]>={
@@ -26,7 +27,11 @@ for(const file of fs.readdirSync('runtime/intermissions/manifests').filter(f=>f.
   const end=(i:number)=>(film.cues[i]!.from+film.cues[i]!.frames)/30;
   let seconds=moments[film.skit.scene]??[.1,.5,1,2,3,4,5,6];
   if(film.skit.scene==='christmas-letters')seconds=[0,1,3,5,7,10,13,14].map(i=>(film.cues[i]!.from+15)/30);
-  if(film.skit.scene==='christmas-map')seconds=[2,3,5,7,11].map(i=>(film.cues[i]!.from+30)/30).concat(film.cues[13]!.from/30+1.65,film.cues[13]!.from/30+5.7,film.cues[23]!.from/30+.5);
+  if(film.skit.scene==='christmas-map'){
+    const at=(mark:ChristmasMapMark,offset=1)=>film.cues[christmasMapCue(film,mark)]!.from/30+offset;
+    const beats=christmasMapBeats(film);
+    seconds=[at('czech'),at('slovakia'),at('christkind'),at('poland'),at('feeding'),beats.taps[1]!,beats.treats+.8,beats.starTurns+.5];
+  }
   if(film.skit.scene==='soap') seconds=[.5,2,4,end(1),end(2)-.2,end(2)+.2,end(2)+.8,end(2)+1.3];
   if(film.skit.scene==='dam'){
     const permit=film.cues.findIndex(c=>c.text==='Und eine Baugenehmigung?'),p=film.cues[permit]!.from/30;

@@ -3,8 +3,33 @@ import type { Film } from './model.js';
 // Contacts follow the locked, cached performances (word alignment reviewed).
 // Keep Foley and the illustrated action on the same timeline.
 export const parcelStarts = [1, 3.4, 5.8, 8.2] as const;
+
+/** Map chapters start at these lines; looked up by text so script edits cannot shift the art. */
+export const christmasMapMarks = {
+  czech: 'Tady je Česko.',
+  slovakia: 'A k nám na Slovensko',
+  christkind: 'Und bei uns in Österreich',
+  germany: 'In vielen Familien in Deutschland',
+  finland: 'Ve Finsku',
+  poland: 'A v Polsku',
+  tio: 'A teď Katalánsko',
+  feeding: 'Děti mu před Vánoci',
+  taps: 'O Vánocích zpívají',
+  surprise: 'Počkej. Vykaká?',
+  ending: 'Jede Familie feiert',
+  star: 'A já už musím na cestu',
+  wardrobe: 'Ta ukazuje do skříně',
+} as const;
+export type ChristmasMapMark = keyof typeof christmasMapMarks;
+export function christmasMapCue(film: Film, mark: ChristmasMapMark) {
+  const index = film.cues.findIndex(c => c.text.startsWith(christmasMapMarks[mark]));
+  if (index < 0) throw new Error(`Christmas map line missing: ${christmasMapMarks[mark]}`);
+  return index;
+}
 export function christmasMapBeats(film: Film) {
-  const cue = (i: number) => (film.cues[i]?.from ?? 0) / film.fps;
-  return { taps: [1.65, 2.35, 3.05].map(t => cue(13) + t),
-    treats: cue(13) + 4.96, starTurns: cue(22) + 5.7 };
+  const cue = (mark: ChristmasMapMark) => (film.cues[christmasMapCue(film, mark)]?.from ?? 0) / film.fps;
+  const star = film.cues[christmasMapCue(film, 'star')]!;
+  // The star swings round in the pause after "správný směr", before Schalinka's reply.
+  return { taps: [1.65, 2.35, 3.05].map(t => cue('taps') + t),
+    treats: cue('taps') + 4.96, starTurns: (star.from + star.frames) / film.fps + .6 };
 }

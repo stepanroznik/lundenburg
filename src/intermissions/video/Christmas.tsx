@@ -6,7 +6,7 @@ import { Actor } from './Actor.js';
 import { Outdoor, smooth, ink } from './Scenery.js';
 import { mix } from './Motion.js';
 import { europe } from './Europe.js';
-import { christmasMapBeats, parcelStarts } from '../christmas-timing.js';
+import { christmasMapBeats, christmasMapCue, parcelStarts, type ChristmasMapMark } from '../christmas-timing.js';
 
 export function Star({ x=0, y=0, size=1, rotate=0 }: {x?:number;y?:number;size?:number;rotate?:number}) {
   return <g transform={`translate(${x} ${y}) scale(${size}) rotate(${rotate})`}><path d="M0-28L8-9 29-9 13 5 19 26 0 14-19 26-13 5-29-9-8-9Z" fill="#fdbf11" stroke="#ae9153" strokeWidth="3"/></g>;
@@ -115,14 +115,11 @@ function LetterScene({film,frame}:{film:Film;frame:number}) {
     <g transform="translate(965 936)" stroke={ink} strokeWidth="5"><path d="M-275 12L-247 104M275 12L247 104" strokeWidth="19"/><rect x="-350" y="-20" width="700" height="42" rx="16" fill="#b78059"/>{[-220,-78,78,220].map((x,i)=><g key={x} transform={`translate(${x} -40) rotate(${i*7-8})`}><rect x="-46" y="-17" width="92" height="43" fill="#fff5de"/><path d="M-44-15L0 8 44-15" fill="none"/></g>)}</g>
   </>;
 }
-const chapter=(index:number)=>index<2?'intro':index===2?'czech':index===3?'christkind':index===4?'germany':index===5?'finland':index<=8?'poland':index<=19?'tio':'ending';
 function GiftBringer({kind}:{kind:string}) {
   if(kind==='poland')return <g stroke={ink} strokeWidth="4">
     <g transform="translate(-97 -35)"><Star size={1.15}/><path d="M0 24V66" strokeWidth="8"/></g>
     <g transform="translate(92 -27) scale(.48)"><GiftBringer kind="christkind"/></g>
-    <g transform="translate(-98 104)"><path d="M-46-13Q0 16 46-13L32 23H-32ZM-32 23l-9 17m73-17l9 17" fill="#bb8b56"/>
-      <ellipse cy="-12" rx="27" ry="16" fill="#fff0ce"/><circle cx="-16" cy="-18" r="12" fill="#edc9a2"/><path d="M-20-19l6 2" strokeWidth="2"/><Star x={22} y={-48} size={.45}/></g>
-    <g transform="translate(94 106)"><path d="M-30 29L-22-6H22L30 29Z" fill="#b8414c"/><circle cy="-17" r="23" fill="#edc9a2"/>
+    <g transform="translate(0 106)"><path d="M-30 29L-22-6H22L30 29Z" fill="#b8414c"/><circle cy="-17" r="23" fill="#edc9a2"/>
       <path d="M-22-27L-18-58 0-69 18-58 22-27Z" fill="#b8414c"/><path d="M0-58V-33m-9-13H9" stroke="#edc36f" strokeWidth="3"/>
       <path d="M-19-5Q0 32 19-5" fill="#fff6df"/><path d="M42 27V-45q0-17 15-17t6 23" stroke="#c5a45f" fill="none"/>
       <circle cx="-8" cy="-17" r="2"/><circle cx="8" cy="-17" r="2"/></g>
@@ -153,11 +150,11 @@ function GiftBringer({kind}:{kind:string}) {
   </g>;
 }
 /** Domestic Tió: feed, blanket, three taps, then treats emerge from its rear. */
-function Tio({phase,frame,film}:{phase:number;frame:number;film:Film}) {
+function Tio({feeding,frame,film}:{phase:number;feeding:boolean;frame:number;film:Film}) {
   const t=frame/film.fps,beats=christmasMapBeats(film),reveal=smooth((t-beats.treats)/.7);
   const tap=beats.taps.find(at=>t>=at-.35&&t<at+.2);
   const swing=tap===undefined?-45:t<=tap?-45*(1-smooth((t-(tap-.35))/.35)):-45*smooth((t-tap)/.2);
-  return <g transform="translate(1495 452)" stroke={ink} strokeWidth="5">
+  return <g transform="translate(1515 400)" stroke={ink} strokeWidth="5">
     <ellipse cx="15" cy="135" rx="264" ry="28" fill="#d5bb8f" stroke="none"/>
     <path d="M-121 54l-23 51m117-51l17 51" stroke="#a87548" strokeWidth="19" strokeLinecap="round"/>
     <rect x="-143" y="-35" width="273" height="115" rx="48" fill="#9b6843"/><path d="M-90-10h170M-70 21H94" stroke="#bc9266" strokeWidth="3"/>
@@ -166,7 +163,7 @@ function Tio({phase,frame,film}:{phase:number;frame:number;film:Film}) {
     {reveal>0&&<g transform={`translate(${reveal*95} 0)`}><Gift x={125} y={86} size={.65} color="#79c718"/>{[0,1,2].map(i=><g key={i} transform={`translate(${130+i*35} ${124-i%2*22}) rotate(${i*17})`}><path d="M-14 0L-28-12V12ZM14 0L28-12V12Z" fill="#fdbf11"/><rect x="-14" y="-12" width="28" height="24" rx="8" fill="#fb6580"/></g>)}</g>}
     <path d={`M-45-37Q71-66 142-31L172 ${93-reveal*105}Q81 ${82-reveal*35}-24 72Z`} fill="#bc4250"/>
     <path d={`M-13-25L-1 67M28-33L42 70M77-35L91 ${59-reveal*22}`} stroke="#f1cf8f" strokeWidth="8"/>
-    {phase>=11&&phase<14&&<><ellipse cx="-175" cy="106" rx="55" ry="15" fill="#fff0d0"/><circle cx="-190" cy="83" r="21" fill="#fd6f04"/><path d="M-188 63l12-12" stroke="#79c718"/></>}
+    {feeding&&<><ellipse cx="-175" cy="106" rx="55" ry="15" fill="#fff0d0"/><circle cx="-190" cy="83" r="21" fill="#fd6f04"/><path d="M-188 63l12-12" stroke="#79c718"/></>}
     {tap!==undefined&&<g transform={`translate(100 -140) rotate(${swing})`}>
       <path d="M0 0L-90 105" stroke="#8e6247" strokeWidth="15" strokeLinecap="round"/>
       <path d="M190-45L21-11 18 17 190 25Z" fill="#497964"/>
@@ -175,27 +172,60 @@ function Tio({phase,frame,film}:{phase:number;frame:number;film:Film}) {
     {tap!==undefined&&Math.abs(t-tap)<.07&&<Star x={10} y={-35} size={.5}/>}
   </g>;
 }
+type MapChapter='intro'|'czech'|'slovakia'|'christkind'|'germany'|'finland'|'poland'|'tio'|'ending';
+const mapChapters=['czech','slovakia','christkind','germany','finland','poland','tio','ending'] as const satisfies readonly (MapChapter&ChristmasMapMark)[];
+const highlighted:Record<MapChapter,string[]>={intro:[],czech:['Czechia'],slovakia:['Czechia','Slovakia'],christkind:['Austria'],germany:['Germany'],
+  finland:['Finland'],poland:['Poland'],tio:[],ending:['Czechia','Slovakia','Austria','Germany','Finland','Poland']};
+/** One caption per chapter: who brings the presents there. The map itself says where. */
+const bringer:Partial<Record<MapChapter,string>>={czech:'Ježíšek',slovakia:'Ježiško',christkind:'Christkind',germany:'Weihnachtsmann',finland:'Joulupukki',poland:'Gwiazdor · Aniołek · Mikołaj',tio:'Tió de Nadal'};
+function Snow({frame,count=40,area=[0,0,1920,1080]}:{frame:number;count?:number;area?:[number,number,number,number]}) {
+  const [x0,y0,w,h]=area;
+  return <g fill="#fff" opacity=".75">{Array.from({length:count},(_,i)=>{const fall=(i*97+frame*(1.1+i%4*.25))%h;
+    return <circle key={i} cx={x0+(i*211+Math.sin(frame/40+i)*14)%w} cy={y0+fall} r={2+i%3*1.5}/>;})}</g>;
+}
 function MapScene({film,frame}:{film:Film;frame:number}) {
-  const index=Math.max(0,film.cues.reduce((last,c,i)=>frame>=c.from?i:last,-1)),part=chapter(index);
-  const names=part==='czech'?['Czechia']:part==='christkind'?['Austria','Germany']:part==='germany'?['Germany']:part==='finland'?['Finland']:part==='poland'?['Poland']:[];
-  const title=({intro:'Kouzelná vánoční mapa',czech:'Česko · Ježíšek',christkind:'Österreich und Teile Deutschlands · Christkind',germany:'Deutschland · Weihnachtsmann',finland:'Suomi · Joulupukki',poland:'Polska',tio:'Catalunya · Tió de Nadal',ending:'Každá rodina má své zvyky'}[part]);
-  const turn=smooth((frame/film.fps-christmasMapBeats(film).starTurns)/.35);
-  return <><rect width="1920" height="1080" fill="#163f53"/><rect x="70" y="105" width="1040" height="662" rx="35" fill="#d6ebee"/>
-    <defs><clipPath id="christmas-europe"><rect x="70" y="105" width="1040" height="662" rx="35"/></clipPath></defs><g clipPath="url(#christmas-europe)"><g transform="translate(100 100)">{europe.map(c=><path key={c.name} d={c.d} fill={names.includes(c.name)?'#fdbf11':'#99bdac'} stroke="#527c78" strokeWidth="1.8"/>)}
-      {part==='tio'&&<><circle cx="255" cy="580" r="25" fill="#fb6580" stroke="#fff0d0" strokeWidth="5"/><path d="M255 580L348 543" stroke="#004f4f" strokeWidth="3"/><text x="350" y="544" fill="#004f4f" fontSize="22">Catalunya</text></>}
-      <text x="20" y="635" fontSize="18" fill="#345f65">Natural Earth · Beispiele, keine festen Brauchgrenzen</text>
-    </g></g><rect x="1160" y="105" width="690" height="662" rx="35" fill="#fff2d5"/>
-    <text x="960" y="68" textAnchor="middle" fontSize="45" fill="#fff4d4">{title}</text>
-    {part==='tio'?<><Tio phase={index} frame={frame} film={film}/><text x="1505" y="664" textAnchor="middle" fontSize="35" fill="#004f4f">{index>=14?'Caga, tió!':'Polínko zůstává doma'}</text></>:part==='poland'?<><g transform="translate(1495 350)"><GiftBringer kind="poland"/></g>{['Gwiazdor · Aniołek','Dzieciątko','Święty Mikołaj'].map((s,i)=><text key={s} x="1505" y={550+i*58} textAnchor="middle" fontSize="37" fill="#004f4f">{s}</text>)}</>:part==='czech'?<Actor film={film} frame={frame} id="jeschischek" x={1495} y={340} scale={.9}/>:part==='christkind'||part==='germany'||part==='finland'?<g transform="translate(1505 390) scale(1.4)"><GiftBringer kind={part}/></g>:<>{index>=22?<g>
-      <g transform="translate(1668 421)" stroke={ink} strokeWidth="5"><rect x="-101" y="-154" width="202" height="314" rx="9" fill="#a47750"/><path d="M0-147V153M-112-153H112M-80 162v18M80 162v18" fill="none"/><circle cx="-16" cy="12" r="6" fill="#efd6a3"/><circle cx="16" cy="12" r="6" fill="#efd6a3"/><path d="M-61-93q28 17 45-2M26 83q24 15 43-2" stroke="#bd936d" fill="none"/></g>
-      <g transform="translate(1375 430)"><Star size={1.7} rotate={turn*90}/><path d={`M0 0L${turn*145} ${-105*(1-turn)}`} stroke="#dbac43" strokeWidth="7" strokeLinecap="round"/>
+  const index=Math.max(0,film.cues.reduce((last,c,i)=>frame>=c.from?i:last,-1));
+  const mark=(m:ChristmasMapMark)=>christmasMapCue(film,m);
+  const part=mapChapters.reduce<MapChapter>((current,c)=>index>=mark(c)?c:current,'intro');
+  const names=highlighted[part],t=frame/film.fps;
+  const fresh=smooth((frame-(film.cues[index]?.from??0))/12);
+  const turn=smooth((t-christmasMapBeats(film).starTurns)/.35);
+  const pulse=.5+.5*Math.sin(frame/9);
+  return <><rect width="1920" height="1080" fill="#163f53"/>
+    <radialGradient id="christmas-map-glow" cx=".5" cy=".42" r=".7"><stop offset="0" stopColor="#24607a"/><stop offset="1" stopColor="#102f3f"/></radialGradient>
+    <rect width="1920" height="1080" fill="url(#christmas-map-glow)"/>
+    <Snow frame={frame} count={34}/>
+    {/* The magic map: a framed parchment with the chapter's countries glowing. */}
+    <g stroke="#a8823f" strokeWidth="10"><rect x="62" y="62" width="1056" height="620" rx="38" fill="#f4e7c4"/></g>
+    <rect x="84" y="84" width="1012" height="576" rx="26" fill="#dcecea"/>
+    <defs><clipPath id="christmas-europe"><rect x="84" y="84" width="1012" height="576" rx="26"/></clipPath></defs>
+    <g clipPath="url(#christmas-europe)"><g transform="translate(150 92) scale(.88)">
+      {europe.map(c=><path key={c.name} d={c.d} fill={names.includes(c.name)?'#fdbf11':'#a5c6b6'} stroke={names.includes(c.name)?'#c4841a':'#6f968f'} strokeWidth={names.includes(c.name)?3:1.6}/>)}
+      {part==='tio'&&<circle cx="255" cy="580" r={20+pulse*8} fill="#fb6580" stroke="#fff0d0" strokeWidth="5"/>}
+    </g></g>
+    {([[96,96],[1084,96],[96,648],[1084,648]] as const).map(([x,y],i)=><Star key={i} x={x} y={y} size={.55} rotate={frame*.6+i*20}/>)}
+    {/* The story panel */}
+    <rect x="1170" y="62" width="690" height="620" rx="38" fill="#fff2d5" stroke="#e2c58a" strokeWidth="6"/>
+    <g opacity={fresh}>
+    {part==='tio'?<><Tio phase={index} feeding={index>=mark('feeding')&&index<mark('taps')} frame={frame} film={film}/>
+      {index>=mark('surprise')&&<text x="1515" y="635" textAnchor="middle" fontSize="54" fill="#bc4250" fontWeight="bold">Caga, tió!</text>}</>
+    :part==='poland'?<g transform="translate(1515 330) scale(1.5)"><GiftBringer kind="poland"/></g>
+    :part==='czech'||part==='slovakia'?<><Actor film={film} frame={frame} id="jeschischek" x={1495} y={250} scale={.82} parcels={3} emotion="happy" look={0}/>
+      {[0,1,2,3,4].map(i=><Star key={i} x={1300+i*110} y={150+Math.sin(frame/14+i)*14} size={.35+.12*Math.sin(frame/11+i*1.7)**2} rotate={frame+i*40}/>)}</>
+    :part==='christkind'||part==='germany'||part==='finland'?<g transform="translate(1515 340) scale(1.6)"><GiftBringer kind={part}/></g>
+    :part==='ending'?(index>=mark('star')?<g>
+      <g transform="translate(1690 370)" stroke={ink} strokeWidth="5"><rect x="-101" y="-154" width="202" height="314" rx="9" fill="#a47750"/><path d="M0-147V153M-112-153H112M-80 162v18M80 162v18" fill="none"/><circle cx="-16" cy="12" r="6" fill="#efd6a3"/><circle cx="16" cy="12" r="6" fill="#efd6a3"/><path d="M-61-93q28 17 45-2M26 83q24 15 43-2" stroke="#bd936d" fill="none"/>
+        {index>=mark('wardrobe')&&<path d="M101-20q40 10 30 40t-30 30" fill="#c8484f" stroke={ink} strokeWidth="4"/>}</g>
+      <g transform="translate(1380 380)"><Star size={1.9} rotate={turn*90}/><path d={`M0 0L${turn*150} ${-105*(1-turn)}`} stroke="#dbac43" strokeWidth="7" strokeLinecap="round"/>
       <circle r="11" fill="#fff4d4" stroke="#dbac43" strokeWidth="4"/></g>
-      <text x="1505" y="674" textAnchor="middle" fontSize="34" fill="#004f4f">Navigační hvězda</text>
-    </g>:<><Star x={1505} y={350} size={2.6}/><text x="1505" y="550" textAnchor="middle" fontSize="37" fill="#004f4f">Lundenburská pohádka</text><text x="1505" y="610" textAnchor="middle" fontSize="30" fill="#004f4f">Gemeinsam Freude schenken</text></>}</>}
-    <Actor film={film} frame={frame} id="schalinka" x={440} y={830} scale={.53} arm={75} look={5} emotion={index===14?'surprised':'happy'}/>
-    <Actor film={film} frame={frame} id="jeschischek" x={850} y={830} scale={.53} arm={65} look={4} emotion={index>=23?'thinking':'happy'} rightHand={index>=22?[117,128]:[104,158]} rightProp={index>=22?<Star rotate={turn*90}/>:undefined}/>
-    {(['knurpsi','sisi','haluschka'] as const).map((id,i)=><Actor key={id} film={film} frame={frame} id={id} x={1210+i*215} y={830} scale={.5} arm={75} look={-5}/>)}
-    <text x="95" y="1030" fontSize="25" fill="#fff4d4">Vánoční zvyky se liší podle kraje i rodiny. Die gemeinsame Geschenkplanung ist LKP-Fantasie.</text>
+    </g>:<g>{(['knurpsi','sisi','schalinka','haluschka','jeschischek'] as const).map((id,i)=><Actor key={id} film={film} frame={frame} freeze={40+i*17} id={id} x={1265+i*125} y={300+(i%2)*40} scale={.42} shadow={false} parcels={id==='jeschischek'?2:0}/>)}
+      <Star x={1515} y={150} size={1.6} rotate={frame*.5}/></g>)
+    :<g><Star x={1515} y={360} size={3.2} rotate={Math.sin(frame/30)*8}/>{[0,1,2,3,4,5].map(i=><Star key={i} x={1515+Math.cos(frame/40+i)*230} y={360+Math.sin(frame/40+i)*180} size={.3} rotate={frame*2}/>)}</g>}
+    {bringer[part]&&<text x="1515" y={part==='tio'?150:640} textAnchor="middle" fontSize={part==='poland'?38:58} fill="#004f4f" fontWeight="bold">{bringer[part]}</text>}
+    </g>
+    <Actor film={film} frame={frame} id="schalinka" x={430} y={822} scale={.58} arm={75} look={5} emotion={index===mark('surprise')?'surprised':'happy'}/>
+    <Actor film={film} frame={frame} id="jeschischek" x={860} y={822} scale={.58} arm={65} look={4} emotion={index>=mark('wardrobe')+1?'thinking':'happy'} rightHand={index>=mark('star')?[117,128]:[104,158]} rightProp={index>=mark('star')?<Star rotate={turn*90}/>:undefined}/>
+    {(['knurpsi','sisi','haluschka'] as const).map((id,i)=><Actor key={id} film={film} frame={frame} id={id} x={1250+i*240} y={822} scale={.55} arm={75} look={-5}/>)}
   </>;
 }
 export function ChristmasScene({film,frame}:{film:Film;frame:number}) {
