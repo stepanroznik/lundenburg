@@ -11,12 +11,12 @@ import { christmasMapBeats, christmasMapCue, parcelStarts, type ChristmasMapMark
 export function Star({ x=0, y=0, size=1, rotate=0 }: {x?:number;y?:number;size?:number;rotate?:number}) {
   return <g transform={`translate(${x} ${y}) scale(${size}) rotate(${rotate})`}><path d="M0-28L8-9 29-9 13 5 19 26 0 14-19 26-13 5-29-9-8-9Z" fill="#fdbf11" stroke="#ae9153" strokeWidth="3"/></g>;
 }
-export function ChristmasRoom({ frame }: {frame:number}) {
+export function ChristmasRoom({ frame, fireplaceX=1650 }: {frame:number;fireplaceX?:number}) {
   return <><rect width="1920" height="1080" fill="#174f58"/>
     <path d="M0 810H1920V1080H0Z" fill="#c39c79"/><path d="M0 812H1920" stroke="#f6dbad" strokeWidth="18"/>
     <g stroke="#997455" strokeWidth="3" opacity=".5">{[860,940,1030].map(y=><path key={y} d={`M0 ${y}H1920`}/>)}{[150,620,1120,1640].map(x=><path key={x} d={`M${x} 820L${x-150} 1080`}/>)}</g>
     <ellipse cx="975" cy="965" rx="760" ry="80" fill="#934756"/><ellipse cx="975" cy="962" rx="700" ry="54" fill="none" stroke="#e5bd83" strokeWidth="5"/>
-    <g transform="translate(1650 370)" stroke={ink} strokeWidth="5"><rect x="-236" y="-95" width="472" height="495" rx="15" fill="#d9b594"/>
+    <g transform={`translate(${fireplaceX} 370)`} stroke={ink} strokeWidth="5"><rect x="-236" y="-95" width="472" height="495" rx="15" fill="#d9b594"/>
       <path d="M-155 390V125Q-155-30 0-30T155 125V390Z" fill="#282f35"/><rect x="-260" y="-115" width="520" height="49" rx="9" fill="#f1dbc0"/>
       <path d="M-110 335l213 33m-190 1l190-36" stroke="#8e6247" strokeWidth="30" strokeLinecap="round"/>
       {[0,1,2].map(i=>{const x=-70+i*63,tip=180+Math.sin(frame/(9+i)+i)*17;return <g key={i} stroke="none">
@@ -32,22 +32,77 @@ export function ChristmasRoom({ frame }: {frame:number}) {
     <g transform="translate(790 270)" stroke="#e9d4af" strokeWidth="11"><rect x="-155" y="-145" width="310" height="310" rx="70" fill="#19394e"/><path d="M0-140V165M-150 10H155"/>{[[-90,-90],[76,-55],[-60,95],[100,109]].map(([x,y],i)=><circle key={i} cx={x} cy={y} r="4" fill="#fff4d4" stroke="none"/>)}</g>
   </>;
 }
-function Friends({film,frame,quiet=false}: {film:Film;frame:number;quiet?:boolean}) {
-  const ids:CharacterId[]=['knurpsi','sisi','schalinka','haluschka','jeschischek'];
-  if(quiet)return <>
-    <g stroke={ink} strokeWidth="5"><path d="M558 847v90M1265 847v90" strokeWidth="22" stroke="#6c4b3b"/>
-      <rect x="535" y="590" width="760" height="270" rx="75" fill="#bf795f"/>
-      {[570,805,1040].map(x=><rect key={x} x={x} y="615" width="220" height="180" rx="45" fill="#d08d6e"/>)}
-      <rect x="525" y="794" width="785" height="75" rx="35" fill="#e0a57d"/></g>
-    {ids.slice(0,4).map((id,i)=><Actor key={id} film={film} frame={frame} freeze={frame+i*31} id={id} x={625+i*185} y={665} scale={.61}
-      shadow={false} crouch={.55} arm={78} leftArm={-9} tilt={i===1?-7:4} look={2} outfit={id==='haluschka'?'scarf':'everyday'}/>)}
-    <path d="M571 798Q707 773 824 802Q1047 767 1266 800L1257 879Q1017 909 793 879Q676 901 566 864Z" fill="#437568" stroke={ink} strokeWidth="5"/>
-    {[630,760,890,1020,1150].map(x=><path key={x} d={`M${x} 799l-14 72`} stroke="#b4c4a1" strokeWidth="7" opacity=".65"/>)}
-    <ellipse cx="1465" cy="924" rx="173" ry="40" fill="#c78869" stroke={ink} strokeWidth="5"/>
-    <Actor film={film} frame={frame} id="jeschischek" x={1470} y={720} scale={.65} flip shadow={false} parcels={0} crouch={.5} tilt={-4} rightHand={[83,166]}/>
-    <Gift x={1350} y={944} size={.7} color="#cc5363"/>
-  </>;
-  return <>{ids.map((id,i)=><Actor key={id} film={film} frame={frame} freeze={frame+i*27} id={id} x={430+i*235} y={quiet?720:727} scale={.68} outfit={id==='haluschka'?'scarf':'everyday'} arm={72} leftArm={-5} tilt={quiet?Math.sin(frame/110+i)*2:0} look={id==='jeschischek'?-4:3} parcels={id==='jeschischek'?2:0} wingFlap={0} crouch={quiet?.65:0}/>)}</>;
+const sleepFrame=133; // inside the rig's blink window: eyes closed
+function Flames({frame,x,y,s=1}:{frame:number;x:number;y:number;s?:number}) {
+  return <g transform={`translate(${x} ${y}) scale(${s})`}>{[0,1,2,3].map(i=>{const dx=-95+i*62,tip=-150-Math.sin(frame/(7+i)+i*2)*26-(i%3===1?40:0);
+    return <g key={i}><path d={`M${dx-46} 0C${dx-80} -40 ${dx-40} -90 ${dx-22} ${tip*.55}Q${dx-20} ${tip*.35} ${dx+4} ${tip*.5}Q${dx+20} ${tip*.75} ${dx+6} ${tip}C${dx+80} ${tip*.45} ${dx+62} -30 ${dx+36} 0Z`} fill={i%2?'#fdbf11':'#ee792d'}/>
+      <path d={`M${dx-18} 0Q${dx-36} -38 ${dx+3} ${tip*.42}Q${dx+30} -40 ${dx+16} 0Z`} fill="#ffe7a8"/></g>;})}</g>;
+}
+/** Evening by the fire: warm light, snow outside, friends dozing under one blanket. */
+function Fireplace({film,frame}:{film:Film;frame:number}) {
+  const t=frame/film.fps,flicker=.82+.1*Math.sin(frame/3.1)+.08*Math.sin(frame/1.7);
+  const push=1+.045*smooth(t/20),doze=smooth((t-8.5)/2.2),glowStar=smooth((t-14.6)/.8);
+  const spark=t>5&&t<7.2?(t-5)/2.2:-1,magic=smooth((t-13)/1.6);
+  const ids:CharacterId[]=['knurpsi','sisi','schalinka','haluschka'];
+  return <g transform={`translate(960 600) scale(${push}) translate(-960 -600)`}>
+    <rect width="1920" height="1080" fill="#22404a"/>
+    <g opacity=".22" stroke="#3d6a6f" strokeWidth="3">{Array.from({length:24},(_,i)=><path key={i} d={`M${i*84} 0V800`}/>)}</g>
+    <radialGradient id="hearth-glow" cx="1300" cy="640" r="900" gradientUnits="userSpaceOnUse"><stop offset="0" stopColor="#ffb760" stopOpacity={.55*flicker}/><stop offset=".55" stopColor="#ff9a4a" stopOpacity={.14*flicker}/><stop offset="1" stopColor="#ff9a4a" stopOpacity="0"/></radialGradient>
+    {/* Floor and rug */}
+    <path d="M0 800H1920V1080H0Z" fill="#8f6a52"/><path d="M0 802H1920" stroke="#5b3f33" strokeWidth="16"/>
+    <g stroke="#7a5845" strokeWidth="3">{[870,950,1040].map(y=><path key={y} d={`M0 ${y}H1920`}/>)}</g>
+    <ellipse cx="1080" cy="985" rx="820" ry="78" fill="#8c3c48"/><ellipse cx="1080" cy="982" rx="760" ry="52" fill="none" stroke="#e5bd83" strokeWidth="5"/>
+    {/* Window with falling snow and moon */}
+    <g transform="translate(690 270)"><rect x="-170" y="-170" width="340" height="320" rx="60" fill="#0e2638" stroke="#e9d4af" strokeWidth="12"/>
+      <clipPath id="fire-window"><rect x="-164" y="-164" width="328" height="308" rx="55"/></clipPath>
+      <g clipPath="url(#fire-window)"><circle cx="85" cy="-90" r="36" fill="#fff5c6"/><path d="M-170 150Q-60 80 40 120T170 100V160H-170Z" fill="#dce9ef"/>
+        <g fill="#fff">{Array.from({length:22},(_,i)=><circle key={i} cx={-160+(i*67+Math.sin(frame/30+i)*12)%330} cy={-170+(i*53+frame*(1.3+i%3*.4))%320} r={2.5+i%3}/>)}</g></g>
+      <path d="M0-165V150M-165-10H165" stroke="#e9d4af" strokeWidth="11"/></g>
+    {/* Tree at the edge */}
+    <g transform="translate(205 770)" stroke={ink} strokeWidth="4"><path d="M-24-60H24V40H-24Z" fill="#7d5538"/>
+      <path d="M0-600L-130-380H-84L-200-210H-136L-255 10H255L136-210H200L84-380H130Z" fill="#2f6e57"/>
+      <path d="M-92-360Q0-300 96-366M-160-190Q0-110 160-192M-222-10Q0 55 220-10" fill="none" stroke="#e2be70" strokeWidth="8"/>
+      {Array.from({length:21},(_,i)=>{const row=i%7,y=-470+row*72,x=Math.sin(i*4.1)*(55+row*26);return <circle key={i} cx={x} cy={y} r={9+i%3*2} fill={['#fdbf11','#fb6580','#a9e5f5'][i%3]} opacity={.45+.55*Math.sin(frame/17+i*1.3)**2} stroke="none"/>;})}
+      <radialGradient id="tree-star-glow"><stop offset="0" stopColor="#fff4a8" stopOpacity=".9"/><stop offset="1" stopColor="#fff4a8" stopOpacity="0"/></radialGradient><circle cy="-600" r={90*glowStar} fill="url(#tree-star-glow)" opacity={glowStar*(.8+.2*Math.sin(frame/6))} stroke="none"/><Star y={-600} size={1.3+glowStar*.25}/>
+      <Gift x={-130} y={40} size={1.05}/><Gift x={125} y={38} color="#02aafd" size={.9}/></g>
+    {/* Fireplace with five stockings */}
+    <g transform="translate(1300 420)" stroke={ink} strokeWidth="5">
+      <rect x="-270" y="-110" width="540" height="490" rx="14" fill="#c9a07f"/>
+      <g stroke="#a98262" strokeWidth="3" fill="none">{[-40,40,120,200,280].map(y=><path key={y} d={`M-268 ${y}H268`}/>)}</g>
+      <path d="M-170 380V140Q-170-10 0-10T170 140V380Z" fill="#1f1d1f"/>
+      <path d="M-130 362l250 22m-240 4l230-32" stroke="#6e4735" strokeWidth="30" strokeLinecap="round"/>
+      <g stroke="none"><Flames frame={frame} x={0} y={356} s={1.05}/></g>
+      {spark>=0&&[0,1,2,3,4].map(i=><circle key={i} cx={-30+i*18+Math.sin(spark*8+i)*25} cy={250-spark*(160+i*40)} r={5-spark*3} fill="#ffd36b" stroke="none" opacity={1-spark}/>)}
+      <rect x="-300" y="-135" width="600" height="50" rx="10" fill="#efd8bb"/>
+      <path d="M-260-112Q-130-60 0-112T260-112" fill="none" stroke="#3c8264" strokeWidth="24"/>
+      {[-200,-100,0,100,200].map((x,i)=><circle key={x} cx={x} cy={-84+(i%2)*14} r="10" fill={['#fdbf11','#fb6580'][i%2]} opacity={.55+.45*Math.sin(frame/13+i)**2} stroke="none"/>)}
+      {(['#b97844','#f5f5f5','#77ad82','#fffaf0','#bf343e'] as const).map((c,i)=><g key={i} transform={`translate(${-210+i*105} -85) rotate(${Math.sin(frame/50+i)*2})`}>
+        <path d="M-20 0V75Q-20 98 8 100H34Q48 98 46 84Q44 72 22 72H18V0Z" fill={c}/><rect x="-24" y="-4" width="46" height="20" rx="6" fill="#fff0cf"/></g>)}
+    </g>
+    <rect width="1920" height="1080" fill="url(#hearth-glow)"/>
+    {/* Sofa, four friends and one blanket */}
+    <g transform="translate(-390 -70) scale(1.12)">
+      <g stroke={ink} strokeWidth="5"><path d="M558 847v90M1265 847v90" strokeWidth="22" stroke="#6c4b3b"/>
+        <rect x="535" y="590" width="760" height="270" rx="75" fill="#a8604f"/>
+        {[570,805,1040].map(x=><rect key={x} x={x} y="615" width="220" height="180" rx="45" fill="#bd7461"/>)}
+        <rect x="525" y="794" width="785" height="75" rx="35" fill="#c98767"/></g>
+      {ids.map((id,i)=>{const asleep=id==='haluschka'&&doze>.5;return <Actor key={id} film={film} frame={frame}
+        freeze={asleep?sleepFrame:id==='haluschka'&&doze>0&&frame%40<6?sleepFrame:frame+i*31} id={id}
+        x={625+i*185-(id==='haluschka'?doze*30:0)} y={665+(id==='haluschka'?doze*8:0)} scale={.61} shadow={false} crouch={.55} arm={78} leftArm={-9}
+        tilt={id==='haluschka'?4-doze*16:i===1?-7+magic*4:i===2?4-doze*5:4} look={id==='sisi'&&doze>.8&&t<13?5:i===1?-2:2} outfit={id==='haluschka'?'scarf':'everyday'}/>;})}
+      <path d="M571 798Q707 773 824 802Q1047 767 1266 800L1257 879Q1017 909 793 879Q676 901 566 864Z" fill="#437568" stroke={ink} strokeWidth="5"/>
+      <g stroke="#b4c4a1" strokeWidth="7" opacity=".6">{[630,760,890,1020,1150].map(x=><path key={x} d={`M${x} 799l-14 72`}/>)}</g>
+    </g>
+    {/* Jeschischek on his cushion near the fire */}
+    <ellipse cx="1650" cy="975" rx="180" ry="40" fill="#c78869" stroke={ink} strokeWidth="5"/>
+    {magic>0&&magic<1&&<g opacity={1-Math.abs(magic*2-1)}>{[0,1,2].map(i=>{const p=Math.min(1,magic*1.1+i*.05),x=1590-p*1390,y=640-Math.sin(p*Math.PI)*380-p*150;return <Star key={i} x={x} y={y+i*18} size={.28-i*.06} rotate={frame*4}/>;})}</g>}
+    <Actor film={film} frame={frame} id="jeschischek" x={1655} y={762} scale={.71} flip shadow={false} parcels={0} crouch={.5} tilt={-4+magic*3} look={magic>0&&magic<1?4:-2}
+      wingFlap={t>12.5&&t<14.2?Math.sin((t-12.5)/1.7*Math.PI)*.8:0} emotion="happy"/>
+    {/* Cocoa on a low table in the foreground */}
+    <g transform="translate(940 1010)" stroke={ink} strokeWidth="5"><rect x="-260" y="-26" width="520" height="40" rx="14" fill="#7a5340"/>
+      {[-190,-95,0,95,190].map((x,i)=><g key={x} transform={`translate(${x} -52)`}><path d="M-22-24H22V14Q22 26 10 26H-10Q-22 26-22 14Z" fill={['#e2a9bf','#a9e5f5','#fdbf11','#79c718','#fb6580'][i]}/><path d="M22-12q18 0 18 14t-18 12" fill="none" strokeWidth="5"/>
+        <path d={`M${-6+i%2*6}-34q-12-18 0-34t2-30`} fill="none" stroke="#fff" strokeWidth="5" opacity={.35+.25*Math.sin(frame/12+i)} transform={`translate(${Math.sin(frame/18+i)*5} ${-((frame*.6+i*9)%14)})`}/></g>)}</g>
+  </g>;
 }
 function Presents({ film, frame }: {film:Film;frame:number}) {
   const t=frame/film.fps, liftStarts=parcelStarts,x=875,y=535,scale=1.05;
@@ -55,7 +110,14 @@ function Presents({ film, frame }: {film:Film;frame:number}) {
   const trying=t>=11&&t<14, removing=t>=14&&t<16;
   const gesture=liftStarts.some(start=>t>=start&&t<start+1.6)||removing;
   return <><Outdoor season="winter" frame={frame}/>
-    <text x="960" y="130" textAnchor="middle" fontSize="52" fill="#004f4f">Ein Geschenk zu viel</text>
+    {/* Christmas Eve dusk over the shared winter set: deep sky, first stars, a warm cottage. */}
+    <linearGradient id="presents-dusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1d3d66" stopOpacity=".92"/><stop offset=".55" stopColor="#5d6f9c" stopOpacity=".55"/><stop offset=".8" stopColor="#f0b58a" stopOpacity=".12"/></linearGradient>
+    <rect width="1920" height="1080" fill="url(#presents-dusk)"/>
+    <circle cx="1510" cy="185" r="95" fill="#fff3c4" opacity=".18"/><circle cx="1510" cy="185" r="62" fill="#fff3c4"/>
+    {Array.from({length:16},(_,i)=><circle key={i} cx={(i*263+80)%1900} cy={40+(i*97)%300} r={2+i%3} fill="#fff6d0" opacity={.4+.6*Math.sin(frame/15+i*1.9)**2}/>)}
+    <g transform="translate(1660 700)" stroke={ink} strokeWidth="4"><path d="M-110 120V-10L0-90 110-10V120Z" fill="#9c6b4f"/><path d="M-135 0L0-110 135 0" fill="none" stroke="#f6f6f6" strokeWidth="22"/>
+      <rect x="-60" y="10" width="54" height="54" rx="6" fill="#ffd27a"/><rect x="18" y="40" width="44" height="80" rx="6" fill="#5d3b2c"/>
+      <circle cx="-33" cy="37" r="70" fill="#ffd27a" opacity=".18" stroke="none"/></g>
     <g stroke={ink} strokeWidth="5"><path d="M1190 811l-22 100m355-100l22 100" stroke="#956345" strokeWidth="22"/>
       <rect x="1140" y="795" width="435" height="32" rx="10" fill="#c29567"/><path d="M1170 810H1547" stroke="#e7c99d" strokeWidth="4"/></g>
     <Actor film={film} frame={frame} id="jeschischek" x={x} y={y+dy} scale={scale} parcels={0} shadow={flying===0}
@@ -84,12 +146,12 @@ function LetterScene({film,frame}:{film:Film;frame:number}) {
   const cueIndex=film.cues.reduce((last,c,i)=>frame>=c.from?i:last,-1),reveal=cueIndex>=13;
   const wish=cueIndex===6?0:cueIndex===8?3:Math.max(0,Math.min(3,cueIndex-1));
   const addressed=cueIndex>=10&&cueIndex<13,writing=cueIndex>=5&&cueIndex<10;
-  return <><ChristmasRoom frame={frame}/>
-    <Actor film={film} frame={frame} id="knurpsi" x={435} y={657} scale={.81} look={5} arm={75}/>
-    <Actor film={film} frame={frame} id="sisi" x={684} y={720} scale={.7} look={4} arm={75}/>
-    <Actor film={film} frame={frame} id="schalinka" x={1080} y={727} scale={.68} look={-4} arm={75}/>
-    <Actor film={film} frame={frame} id="haluschka" x={1310} y={720} scale={.7} outfit="scarf" look={-5} arm={75}/>
-    <Actor film={film} frame={frame} id="jeschischek" x={1630} y={640} scale={.88} flip parcels={2} tilt={addressed?4:0} emotion={cueIndex===11?'surprised':'happy'} look={4}/>
+  return <><ChristmasRoom frame={frame} fireplaceX={1735}/>
+    <Actor film={film} frame={frame} id="knurpsi" x={370} y={657} scale={.81} look={5} arm={75}/>
+    <Actor film={film} frame={frame} id="sisi" x={610} y={720} scale={.7} look={4} arm={75}/>
+    <Actor film={film} frame={frame} id="schalinka" x={1040} y={727} scale={.68} look={-4} arm={75}/>
+    <Actor film={film} frame={frame} id="haluschka" x={1265} y={720} scale={.7} outfit="scarf" look={-5} arm={75}/>
+    <Actor film={film} frame={frame} id="jeschischek" x={1490} y={655} scale={.84} flip parcels={2} tilt={addressed?4:0} emotion={cueIndex===11?'surprised':'happy'} look={4}/>
     <g transform="translate(962 355) rotate(-2)">
       <rect x="-290" y="-188" width="580" height="370" rx="8" fill="#bf9e70" opacity=".3" transform="translate(12 14)"/>
       <rect x="-290" y="-188" width="580" height="370" rx="8" fill="#fff8e8" stroke="#d6b87e" strokeWidth="5"/>
@@ -107,7 +169,7 @@ function LetterScene({film,frame}:{film:Film;frame:number}) {
         <rect x="-126" y="-27" width="252" height="65" rx="10" fill="#fff8e8" stroke="none"/>
         <text y="17" textAnchor="middle" fontSize="36" fill="#315f46" stroke="none">Pro Ježíška</text>
       </g>:<>
-        <text y="-132" textAnchor="middle" fontSize="34" fill="#004f4f">{writing?'Milý Ježíšku…':['Holzeisenbahn','Schmuckschatulle','Pastelky','Teplý šál'][wish]}</text>
+        {writing&&<text y="-132" textAnchor="middle" fontSize="34" fill="#004f4f">Milý Ježíšku…</text>}
         <Wish index={wish}/>
         {writing&&<g transform="translate(216 76) rotate(29)" stroke={ink} strokeWidth="3"><path d="M-10-90H10V35L0 58-10 35Z" fill="#e9b740"/><path d="M-10 35H10L0 58Z" fill="#ddbc87"/><path d="M-3 52L0 58 3 52" fill={ink}/></g>}
       </>}
@@ -231,7 +293,7 @@ function MapScene({film,frame}:{film:Film;frame:number}) {
 export function ChristmasScene({film,frame}:{film:Film;frame:number}) {
   switch(film.skit.scene) {
     case 'christmas-presents': return <Presents film={film} frame={frame}/>;
-    case 'christmas-fireplace': return <><ChristmasRoom frame={frame}/><Friends film={film} frame={frame} quiet/></>;
+    case 'christmas-fireplace': return <Fireplace film={film} frame={frame}/>;
     case 'christmas-letters': return <LetterScene film={film} frame={frame}/>;
     case 'christmas-map': return <MapScene film={film} frame={frame}/>;
     default: return null;
