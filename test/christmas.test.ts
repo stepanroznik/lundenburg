@@ -6,6 +6,7 @@ import {test} from 'node:test';
 import {DateTime} from 'luxon';
 import {availableDuring} from '../src/programming/availability.js';
 import {christmasSkits} from '../src/intermissions/christmas.js';
+import {christmasMapMarks} from '../src/intermissions/christmas-timing.js';
 import {characters,presenters,presenter} from '../src/characters/registry.js';
 import {eligibleSkits} from '../src/intermissions/model.js';
 import {chooseIntermission,clipAvailableAt,intermissionPlan,readRotationLibrary,type RotationClip} from '../src/intermissions/rotation.js';
@@ -68,4 +69,12 @@ test('long voiced Christmas film publishes in the existing library and persisten
     const segment=current.playoutPlan!.segments[0]!;assert.equal(segment.type,'intermission');
     if(segment.type==='intermission')assert.equal(segment.availability,'christmas');
   }finally{db.close();fs.rmSync(root,{recursive:true,force:true});}
+});
+test('Jeschischek is the one Ježíšek, and every map chapter line exists',()=>{
+  const map=christmasSkits.find(s=>s.id==='19-christmas-map')!;
+  const his=map.lines.filter(l=>l.speaker==='jeschischek').map(l=>l.text).join(' ');
+  assert.match(his,/Sem nosí dárky Jeschischek\. To jsem já!/);
+  assert.doesNotMatch(his,/zastupuj|pohádk/i,'he never stands in for another Ježíšek');
+  for(const [mark,start] of Object.entries(christmasMapMarks))
+    assert.equal(map.lines.filter(l=>l.text.startsWith(start)).length,1,mark);
 });
