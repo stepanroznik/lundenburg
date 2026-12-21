@@ -18,7 +18,7 @@ import { editedDuration, sourceCuts, sourceTimeline, withAuditedSponsorTimelines
 import { preparedSplicedSubtitleTracks, textSubtitleTracks } from './subtitles.js';
 
 /** Do not schedule a virtual edit until its captions are ready for playout. */
-function spliceReadyCatalogue(items: MediaItem[], config: AppConfig): MediaItem[] {
+export function spliceReadyCatalogue(items: MediaItem[], config: AppConfig): MediaItem[] {
   return withAuditedSponsorTimelines(items, config).filter(media => {
     const ranges = sourceTimeline(media);
     if (!ranges || ranges.length < 2) return true;

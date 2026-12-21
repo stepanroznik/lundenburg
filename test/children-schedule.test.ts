@@ -517,6 +517,28 @@ test('runtime recovery plays whole content and never extends a static logo past 
   }finally{f.close();}
 });
 
+test('runtime recovery honours audited SponsorBlock cuts and the edited duration',async()=>{
+  const {playableRecovery,recoveryState}=await import('../src/runtime-recovery.js');
+  const f=fixture();try {
+    const from=ms('2026-10-26T09:30');
+    const planned=buildChildrenSchedule(f.media,'recovery-cut',from,from+30*60_000,0,[],f.app)[0]!;
+    const {playoutPlan: _plan,...entry}=planned;
+    const base=f.media.find(m=>m.showId==='bluey' && m.id!==entry.mediaId)!;
+    const media={...base,subtitles:[],technical:{...base.technical,acquisition:{source:'youtube',sourceId:'abcdefghijk',sourceUrl:'https://www.youtube.com/watch?v=abcdefghijk'}}};
+    const stat=fs.statSync(media.mediaPath), cuts=[{startMs:60_000,endMs:120_000}];
+    fs.mkdirSync(path.join(f.app.storage.runtimeDirectory,'sponsorblock'),{recursive:true});
+    fs.writeFileSync(path.join(f.app.storage.runtimeDirectory,'sponsorblock','report.json'),JSON.stringify({version:1,findings:{[media.id]:{state:'deferred',sourceId:'abcdefghijk',signature:{size:stat.size,mtime:stat.mtimeMs},result:{sourceId:'abcdefghijk',sourceDurationMs:media.durationMs,cuts}}}}));
+    const result=playableRecovery(entry,from,from+390_000,[media],f.app,recoveryState(),[],[],[]);
+    assert.equal(result.durationMs,360_000);assert.equal(result.playoutPlan!.sourceDurationMs,420_000);
+    assert.deepEqual(result.playoutPlan!.segments.map(s=>s.type==='content'?[s.fromMs,s.toMs,s.spliceSource,s.spliceCuts]:[]),[[0,60_000,true,cuts],[120_000,420_000,true,cuts]]);
+    const soft=playableRecovery(entry,from,from+120_000,[media],f.app,recoveryState(),[],[],[]);
+    assert.equal(soft.durationMs,360_000);assert.equal(soft.playoutPlan!.segments.length,2);
+    const legacy={...media,technical:{acquisition:{source:'youtube',sourceId:'abcdefghijk',sourceUrl:'https://www.youtube.com/watch?v=abcdefghijk',sponsorBlock:{version:1,sourceId:'abcdefghijk',sourceDurationMs:480_000,cuts}}}};
+    const old=playableRecovery(entry,from,from+500_000,[legacy],f.app,recoveryState(),[],[],[]);
+    assert.equal(old.durationMs,420_000);assert.equal(old.playoutPlan!.segments.length,1);
+  }finally{f.close();}
+});
+
 test('Christmas films use flexible programme boundaries, keep clock anchors and resume without replay',()=>{
   const f=fixture();try {
     const library=JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8'));
