@@ -107,7 +107,7 @@ Tests cover the exact soap dialogue, immutable character languages, no network u
 
 ## Christmas: Jeschischek
 
-Jeschischek (Ježíšek, der Weihnachtsigel) is the fifth recurring cast member: a warm-brown hedgehog with a rounded cream face, a short snout, cream-and-gold wings, a red cape over a green coat and colourful parcels. He is kind, hardworking and a little clumsy. He speaks Czech only; the other four retain German, Czech and Slovak. His voice reuses an existing raw voice with a separate gentle Czech processing profile and the existing alignment/speech cache. Weather retains exactly its original four city presenters.
+Jeschischek (Ježíšek, der Weihnachtsigel) is the fifth recurring cast member: a warm-brown hedgehog with a rounded cream face, a short snout, cream-and-gold wings, a red cape over a green coat and colourful parcels. He is kind, hardworking and a little clumsy. He speaks Czech only; the other four retain German, Czech and Slovak. His own voice is ElevenLabs' default voice Eric on `eleven_v3` (set per character in the registry), chosen from a six-voice audition on 2026-12-20. ElevenLabs retires default voices on 2026-12-31, so every Jeschischek line has to be in the speech cache before then; a new line after that needs a new voice. Weather retains exactly its original four city presenters.
 
 | ID | Film | Master duration | Audio |
 | --- | --- | --- | --- |

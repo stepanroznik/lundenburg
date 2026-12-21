@@ -8,8 +8,11 @@ export const presenters = [
 // Weather retains its four city presenters; the cast includes seasonal visitors.
 export const characters = [...presenters, {
   id: 'jeschischek', name: 'Jeschischek', alternativeName: 'Ježíšek, der Weihnachtsigel',
-  language: 'cs', voiceId: 'eerdi6005Xy1VVWpejx6', speed: .88,
-  profile: 'christmas-gentle-v1', eq: 'highpass=f=75,treble=g=0.6:f=3000', color: '#806044',
+  // His own voice (auditioned 2026-12-20): ElevenLabs default voice Eric on eleven_v3.
+  // Default voices retire on 2026-12-31, so all his lines must be cached before then.
+  language: 'cs', voiceId: 'cjVigY5qzO86Huf0OWal', speed: .9, model: 'eleven_v3',
+  voiceSettings: { stability: .6, similarity_boost: .75, style: .1 },
+  profile: 'christmas-eric-v3', eq: 'highpass=f=75', color: '#806044',
 }] as const;
 export function presenter(id: Presenter): typeof presenters[number];
 export function presenter(id: CharacterId): typeof characters[number];
