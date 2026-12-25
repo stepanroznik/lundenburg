@@ -32,7 +32,7 @@ The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s.
 - persistent SQLite catalogue, schedule, and actual playout log;
 - deterministic weighted scheduling, episode order, no gaps/overlaps, no adjacent repeat when another show exists, and append-only extension;
 - exact current-event lookup and cold-start seek;
-- live 1080p30 logo overlay, with a three-rotation/ease-out zoom animation only at real programme transitions;
+- live 1080p30 logo overlay, with a Junction Classic train animation only at real programme transitions;
 - stable service/TS/ONID and elementary-stream PID configuration;
 - rolling TSDuck EIT input containing full event times and descriptions;
 - sidecar and embedded subtitle discovery (`cs`, `de`, `en`), with pass-through of genuine DVB bitmap inputs;
@@ -208,7 +208,13 @@ original once its replacement is verified and installed.
 
 ## Logo
 
-The supplied SVG is committed at [assets/logo/lkp-logo.svg](assets/logo/lkp-logo.svg). At broadcast startup it is rasterized once into `runtime/graphics`; the cached transparent PNG is then composited live, so source programmes remain untouched and future graphics can use the same live compositor. Width, position, opacity, transition duration, rotations, and zoom are in `config/lkp.yaml`.
+[Junction Classic](assets/logo/lkp-logo.svg) is shared by the player, printed guide and live overlay. The train stays in place while colour travels backwards through the L, K and P. The last frame matches the first. Cold starts, mid-programme resumes and LN use a still. Full-screen intermissions and breaks suppress the live overlay.
+
+The shared artwork lives in `src/branding/Junction.tsx`. After editing it, run `node --import tsx scripts/junction.ts` to update the checked-in SVG. Run `node --import tsx scripts/preview-junction.ts` for a standalone silent review at `runtime/design-review/classic/index.html`. The ident in this review uses sample cue times. Published films require a separate production review and publication.
+
+Startup caches a finite PNG sequence in `runtime/graphics` for the configured width, opacity, frame rate and duration (2.2 seconds by default). Custom artwork stays static. The encoder reads the sequence only at programme changes and holds its final frame. The position and size in `config/lkp.yaml` are the defaults for clean pictures.
+
+For known broadcaster marks, `src/logo-cover.ts` selects an opaque plate by catalogue ID, acquisition metadata and show. It measures the rectangle after scaling and padding to 1920×1080. The plate stays fixed under the logo through every content and credits segment. Unknown sources get no plate. For a new source, inspect the upper-left corner during the show and credits, check for clean copies and add a rule and test. Explicit null overrides exempt individual clean masters. LN retains its own mark on a navy plate.
 
 ## Lundenburg Nacht
 

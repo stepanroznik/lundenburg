@@ -30,6 +30,8 @@ of the year they air.
 
 ## 2. Redesign the LKP logo and interstitial animations
 
+2026-12-25 — Junction Classic selected and implemented in source. Remaining work includes review of the final motion, rendering and publication of updated masters, and receiver checks.
+
 Added 2026-11-28. The channel logo (`assets/logo/lkp-logo.svg`) and the
 interstitial/ident animations (`src/branding/`, `src/intermissions/`) should
 look more professional.
@@ -39,6 +41,8 @@ rendered and published, and the on-screen logo, EPG branding and web player
 use the new design consistently.
 
 ## 3. Cover source-channel logos with the LKP logo
+
+2026-12-25 — Fixed plates implemented for sampled ČT, NDR, ORF, SWR and 3sat material, with per-episode exceptions. Check remaining copies and live receiver output after deployment.
 
 Added 2026-11-28. Programmes acquired from other broadcasters still show their
 channel logo in the top-left corner. Only the LKP logo should be visible.

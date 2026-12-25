@@ -114,7 +114,7 @@ function Bumper({ t, block, outro }: { t: number; block: ProgrammeBlock; outro: 
 export function BrandScene({ film, frame, fps = 30, block = 'heimat' }: { film: BrandFilm; frame: number; fps?: number; block?: ProgrammeBlock }) {
   const t = Math.max(0, frame / fps);
   return <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
-    {film === 'day-continuity' ? <Logo frame={999}/> : film === 'evening' ? <Evening t={t}/> : film === 'morning' ? <Morning t={t}/> : film === 'intro' || film === 'outro' ? <Bumper t={t} block={block} outro={film === 'outro'}/> : film === 'continuity' ? <>
+    {film === 'day-continuity' ? <Logo frame={(t % 10) * 15}/> : film === 'evening' ? <Evening t={t}/> : film === 'morning' ? <Morning t={t}/> : film === 'intro' || film === 'outro' ? <Bumper t={t} block={block} outro={film === 'outro'}/> : film === 'continuity' ? <>
       <NightField t={30 / (2 * Math.PI) * Math.sin(t * 2 * Math.PI / 30)}/><Lockup t={10}/>
       <text x="960" y="850" textAnchor="middle" fontFamily={nacht.fonts.serif} fontSize="35" fill={c.gold}>Zeit zum Weitersehen.</text>
     </> : <>

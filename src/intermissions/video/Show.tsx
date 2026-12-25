@@ -9,7 +9,7 @@ export function Intermission({ film }: SkitProps) {
   const frame = useCurrentFrame();
   const logo = film.skit.kind === 'ident' || frame >= film.logoFrom;
   return <AbsoluteFill style={{ fontFamily: 'Fredoka, sans-serif', background: '#fffcf4' }}>
-    {logo ? <Logo frame={film.skit.kind === 'ident' ? frame : 999} {...(film.skit.kind === 'ident' ? { starts: film.cues.map(c=>c.from) } : {})} {...(film.skit.fact ? { fact: film.skit.fact } : {})}/> :
+    {logo ? <Logo frame={film.skit.kind === 'ident' ? frame : frame - film.logoFrom} {...(film.skit.kind === 'ident' ? { starts: film.cues.map(c=>c.from) } : {})} {...(film.skit.fact ? { fact: film.skit.fact } : {})}/> :
       <svg viewBox="0 0 1920 1080" width="100%" height="100%">
         {film.skit.kind === 'silent' ? <SilentScene film={film} frame={frame}/> : <VoicedScene film={film} frame={frame}/>}
       </svg>}

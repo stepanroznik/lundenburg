@@ -11,6 +11,7 @@ import { writeEpgAtomic } from './epg.js';
 import { refreshChildrenAge } from './children-settings.js';
 import { playableRecovery, recoveryState } from './runtime-recovery.js';
 import { ensureSchedule, readBumpers } from './schedule.js';
+import { coverBounds, sourcePlate } from './logo-cover.js';
 import { prepareLogo, type PreparedLogo } from './logo.js';
 import { channelEntryAllowed, loadStationConfig, profileConfig, profileWindow } from './channels.js';
 import { adAvailableAt } from './advertising/availability.js';
@@ -66,15 +67,16 @@ export function buildFfmpegArgs(
   animate: boolean, config: AppConfig, logo: PreparedLogo, outputOffsetMs = seekMs,
   comingUp?: ComingUpOverlay, spliceRanges?: readonly SpliceRange[], spliceCuts?: readonly SponsorCut[],
 ): string[] {
+  const profile = entry.presentation?.profile ?? (config.station?.enabled ? profileWindow(entry.startsAtMs, config.station).profile : 'lkp');
   if (config.station?.enabled) {
-    config = profileConfig(config, entry.presentation?.profile ?? profileWindow(entry.startsAtMs, config.station).profile);
-    if (entry.presentation?.profile === 'ln') animate = false;
+    animate &&= config.station.profiles[profile].animateProgrammeLogo;
+    config = profileConfig(config, profile);
   }
   const intermission = entry.showId === 'lkp-intermissions' || entry.listingVisibility === 'hidden' || (entry.presentation && entry.presentation.kind !== 'programme');
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin',
     '-filter_complex_threads', String(config.video.filterThreads),
     '-threads', String(config.video.decoderThreads), ...(entry.presentation?.loop ? ['-stream_loop', '-1'] : []), '-ss', seconds(seekMs), '-i', entry.mediaPath];
-  if (!intermission) args.push('-threads', '1', '-framerate', String(config.video.fps), '-i', logo.path);
+  if (!intermission) args.push('-threads', '1', '-framerate', String(config.video.fps), '-i', animate && logo.sequence ? logo.sequence : logo.path);
   const expectedText = intermission ? [] : textSubtitleTracks(entry, media);
   if (spliceRanges?.length && !spliceCuts) throw new Error('SponsorBlock source splice lacks immutable cuts');
   const prepared = intermission ? [] : spliceRanges?.length
@@ -84,33 +86,26 @@ export function buildFfmpegArgs(
   const subtitleInput = intermission ? 1 : 2;
   const subtitleSeekMs = spliceRanges?.length ? retimePoint(seekMs, spliceCuts!) : seekMs;
   prepared.forEach(track => args.push('-ss', seconds(subtitleSeekMs), '-i', track.path!));
-  const d = config.logo.transitionDurationMs / 1000;
-  const eased = `(1-pow(1-min(t/${d}\\,1)\\,3))`;
-  const scale = `(1+${config.logo.transitionZoom - 1}*sin(PI*${eased}))`;
-  const angle = `if(lt(t\\,${d})\\,2*PI*${config.logo.transitionRotations}*${eased}\\,0)`;
-  // The finite in-memory loop ends on an unrotated, normal-size frame.
-  // Framesync then holds it; animation filters do no work for the rest of the programme.
-  const frames = Math.ceil(d * config.video.fps) + 1;
-  const canvas = Math.ceil(Math.hypot(logo.width, logo.height) * config.logo.transitionZoom / 4) * 4;
-  const paddingLeft = Math.floor((canvas - logo.width) / 4) * 2;
-  const paddingTop = Math.floor((canvas - logo.height) / 4) * 2;
-  const bugFilter = animate
-    ? `[1:v:0]loop=loop=${frames - 1}:size=1:start=0,setpts=N/(${config.video.fps}*TB),` +
-      `format=rgba,` +
-      `scale=w='${logo.width}*${scale}':h='${logo.height}*${scale}':eval=frame,` +
-      // Rotate's zero-angle fast path can leave pixels outside the source rectangle
-      // in its reused output buffer. Supply the entire transparent canvas so the
-      // final held frame overwrites every pixel, including the animation's edges.
-      `pad=${canvas}:${canvas}:floor((ow-iw)/4)*2:floor((oh-ih)/4)*2:color=black@0:eval=frame,format=rgba,` +
-      `rotate=angle='${angle}':ow=${canvas}:oh=${canvas}:c=none,format=rgba,setsar=1,format=yuva420p[bug]`
-    : '[1:v:0]format=yuva420p[bug]';
+  const plate = !intermission && sourcePlate(entry, media);
+  const cover = plate ? coverBounds(plate, config.video) : undefined;
+  // The cover is part of the base image. Neither animation nor transparency
+  // can reveal the source bug, even on a seek, splice, or the last credit.
+  const background = cover
+    ? `,drawbox=x=${cover.left}:y=${cover.top}:w=${cover.width}:h=${cover.height}:color=${profile === 'ln' ? '0x101F2C' : '0xFFFCF4'}:t=fill`
+    : '';
+  const size = cover ? Math.min((cover.width - 4) / logo.width, (cover.height - 4) / logo.height) : 1;
+  const width = cover ? Math.max(2, 2 * Math.floor(size * logo.width / 2)) : logo.width;
+  const height = cover ? Math.max(2, 2 * Math.floor(size * logo.height / 2)) : logo.height;
+  const left = cover ? cover.left + Math.floor((cover.width - width) / 2) : config.logo.left;
+  const top = cover ? cover.top + Math.floor((cover.height - height) / 2) : config.logo.top;
+  const bugFilter = `[1:v:0]${cover ? `scale=${width}:${height},` : ''}format=yuva420p[bug]`;
   const videoFilter = [
     `[0:v:0]scale=${config.video.width}:${config.video.height}:force_original_aspect_ratio=decrease,` +
       `pad=${config.video.width}:${config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,` +
-      `fps=${config.video.fps},setsar=1,format=yuv420p[base]`,
+      `fps=${config.video.fps},setsar=1,format=yuv420p${background}[base]`,
     bugFilter,
-    `[base][bug]overlay=x=${config.logo.left - (animate ? paddingLeft : 0)}:` +
-      `y=${config.logo.top - (animate ? paddingTop : 0)}:` +
+    `[base][bug]overlay=x=${left}:` +
+      `y=${top}:` +
       'eval=init:eof_action=repeat:repeatlast=1:format=yuv420[v]',
   ].join(';');
   let filter = intermission ? `[0:v:0]scale=${config.video.width}:${config.video.height}:force_original_aspect_ratio=decrease,pad=${config.video.width}:${config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${config.video.fps},setsar=1,format=yuv420p[v]` : videoFilter;
