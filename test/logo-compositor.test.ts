@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -91,6 +91,21 @@ test('source pixels cannot leak through the moving train, its transparent holes 
       c.logo.width = 120;
       c.logo.transitionDurationMs = 2200;
       const logo = prepareLogo(c);
+      // Sample the strip above the windows in every 120 px frame. The
+      // rainbow must reach the tail without recolouring the cab itself.
+      const strip = execFileSync('ffmpeg', ['-v', 'error', '-threads', '1', '-i', logo.sequence!,
+        '-filter_threads', '1', '-vf', 'format=rgb24,crop=18:1:79:52',
+        '-threads', '1', '-f', 'rawvideo', 'pipe:1']);
+      assert.equal(strip.length, 67 * 18 * 3);
+      let sawGreen = false;
+      for (let offset = 0; offset < strip.length; offset += 18 * 3) {
+        if (strip[offset + 1]! > strip[offset]!) sawGreen = true;
+        for (let x = 5; x < 18; x++) {
+          const pixel = offset + x * 3;
+          assert.ok(strip[pixel]! > 190 && strip[pixel + 1]! < 65, 'cab must stay raspberry');
+        }
+      }
+      assert.ok(sawGreen, 'the colour wave must reach the rear of the train');
       const media = item('byl-jednou-jeden-zivot', 1);
       const entry = buildScheduleEntries([media], 'seed', 0, 10000)[0]!;
       const args = buildFfmpegArgs(entry, media, 0, 3000, true, c, logo);

@@ -18,11 +18,15 @@ test('Junction runs backwards through P and settles exactly on the committed Cla
   const rest = fs.readFileSync('assets/logo/lkp-logo.svg', 'utf8');
   assert.equal(junctionFrame(0), rest);
   assert.equal(junctionFrame(1), rest);
-  assert.match(junctionFrame(.45), /M228 180V25[^"]+" stroke="url\(#junction-1\)" stroke-dasharray/);
+  assert.match(junctionFrame(.45), /M199 180Q228 163 228 127V25[^"]+" stroke="url\(#junction-1\)" stroke-dasharray/);
   const frames = Array.from({ length: 101 }, (_, i) => trainMotion(i / 100));
   assert.ok(frames.every(({ bounce }) => Math.abs(bounce) <= 2.1));
   assert.ok(frames.some(({ bounce }) => Math.abs(bounce) > 1));
   assert.equal(frames.at(-1)!.bounce, 0);
+  assert.equal(frames.at(-1)!.wheelAngle, 4 * 360);
+  assert.ok(frames.every((f, i) => !i || f.wheelAngle > frames[i - 1]!.wheelAngle));
+  assert.match(junctionFrame(.25), /translate\(281 198\) rotate\(225\)/);
+  assert.match(junctionFrame(.25), /translate\(334 198\) rotate\(225\)/);
 });
 
 test('EPG represents canonical full event times and descriptions', () => {
