@@ -170,7 +170,7 @@ function LetterScene({film,frame}:{film:Film;frame:number}) {
         <text y="17" textAnchor="middle" fontSize="36" fill="#315f46" stroke="none">Pro Ježíška</text>
       </g>:<>
         {writing&&<text y="-132" textAnchor="middle" fontSize="34" fill="#004f4f">Milý Ježíšku…</text>}
-        <Wish index={wish}/>
+        {cueIndex>=1?<Wish index={wish}/>:<Star y={10} size={2.2} rotate={Math.sin(frame/25)*6}/>}
         {writing&&<g transform="translate(216 76) rotate(29)" stroke={ink} strokeWidth="3"><path d="M-10-90H10V35L0 58-10 35Z" fill="#e9b740"/><path d="M-10 35H10L0 58Z" fill="#ddbc87"/><path d="M-3 52L0 58 3 52" fill={ink}/></g>}
       </>}
     </g>
