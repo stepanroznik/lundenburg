@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateEpgXml } from '../src/epg.js';
-import { logoFrame } from '../src/logo.js';
+import { trainMotion } from '../src/branding/Junction.js';
+import { junctionFrame } from '../src/logo.js';
+import fs from 'node:fs';
 import { buildScheduleEntries } from '../src/schedule.js';
 import { parseDateTime } from '../src/util.js';
 import { config, item } from './helpers.js';
@@ -12,14 +14,15 @@ test('Europe/Prague date parsing respects both DST transitions', () => {
   assert.equal(parseDateTime('2026-10-26', zone) - parseDateTime('2026-10-25', zone), 25 * 3_600_000);
 });
 
-test('logo transition starts and finishes exactly and stays within zoom', () => {
-  const start = logoFrame(0, 1100, 3, 1.08);
-  const middle = Array.from({ length: 101 }, (_, i) => logoFrame(i * 11, 1100, 3, 1.08));
-  const end = logoFrame(1100, 1100, 3, 1.08);
-  assert.equal(start.angleRadians, 0); assert.equal(start.scale, 1);
-  assert.ok(Math.abs(end.angleRadians - 6 * Math.PI) < 1e-12);
-  assert.ok(Math.abs(end.scale - 1) < 1e-12);
-  assert.ok(middle.every((frame) => frame.scale >= 1 && frame.scale <= 1.080000000001));
+test('Junction runs backwards through P and settles exactly on the committed Classic mark', () => {
+  const rest = fs.readFileSync('assets/logo/lkp-logo.svg', 'utf8');
+  assert.equal(junctionFrame(0), rest);
+  assert.equal(junctionFrame(1), rest);
+  assert.match(junctionFrame(.45), /M228 180V25[^"]+" stroke="url\(#junction-1\)" stroke-dasharray/);
+  const frames = Array.from({ length: 101 }, (_, i) => trainMotion(i / 100));
+  assert.ok(frames.every(({ bounce }) => Math.abs(bounce) <= 2.1));
+  assert.ok(frames.some(({ bounce }) => Math.abs(bounce) > 1));
+  assert.equal(frames.at(-1)!.bounce, 0);
 });
 
 test('EPG represents canonical full event times and descriptions', () => {

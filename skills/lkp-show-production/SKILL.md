@@ -85,6 +85,7 @@ Inspect the repository before editing. Treat these files as the current source o
 - `src/intermissions/catalogue.ts` for skit scripts and scene metadata.
 - `src/intermissions/prepare.ts` for cue timing and speech preparation.
 - `src/intermissions/video/` for reusable motion, props, scenery, logo, and scene components.
+- `src/branding/Junction.tsx` for the shared Junction Classic train. Keep the two small white dots inside the cab, the connected P and the fixed cover underneath the moving colours. Update the SVG with `node --import tsx scripts/junction.ts` and inspect the silent browser preview with `node --import tsx scripts/preview-junction.ts`. Check coverage on the padded output using `src/logo-cover.ts`.
 - `src/intermissions/audio.ts` for deterministic foley.
 - `scripts/review-intermissions.tsx` for frame sheets and visual review.
 

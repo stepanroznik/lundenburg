@@ -68,8 +68,8 @@ local runtime directory:
 - `videos/*.srt` / `*.vtt`: optional original-language subtitles; no burned-in captions.
 - `catalogue.json`: machine-readable media inventory with meteorological season tags.
 - `manifests/*.json`: precise speech timing, lip-sync cues and animation input.
-- `brand/lkp-premium.svg`: standalone vector logo with embedded Fredoka font and the original rainbow L geometry.
-- `brand/channel-icon.svg`: original icon.
+- `brand/lkp-premium.svg`: standalone vector logo with embedded Fredoka font and the Junction Classic train and connected letter tracks.
+- `brand/channel-icon.svg`: Junction Classic at rest. The shared mark and colour animation live in `src/branding/Junction.tsx`. The spoken ident reveals the name at the three voice cues. Skit and trailer endings keep the whole name visible during the animation.
 - `stills/`: three story frames and the ending of every short.
 - `SCRIPTS.md`: final dialogue and factual references.
 
