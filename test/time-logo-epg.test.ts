@@ -18,6 +18,10 @@ test('Junction runs backwards through P and settles exactly on the committed Cla
   const rest = fs.readFileSync('assets/logo/lkp-logo.svg', 'utf8');
   assert.equal(junctionFrame(0), rest);
   assert.equal(junctionFrame(1), rest);
+  const corner = junctionFrame(0, true);
+  assert.notEqual(corner, rest);
+  assert.equal(junctionFrame(1, true), corner);
+  assert.match(junctionFrame(.45, true), /M208 199Q255 178 255 144V35[^"]+" stroke="url\(#corner-1\)" stroke-dasharray/);
   assert.match(junctionFrame(.45), /M199 180Q228 163 228 127V25[^"]+" stroke="url\(#junction-1\)" stroke-dasharray/);
   const frames = Array.from({ length: 101 }, (_, i) => trainMotion(i / 100));
   assert.ok(frames.every(({ bounce }) => Math.abs(bounce) <= 2.1));

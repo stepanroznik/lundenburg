@@ -102,18 +102,26 @@ test('the moving train hides the watermark but retains the picture through the o
       c.logo.width = 120;
       c.logo.transitionDurationMs = 2200;
       const logo = prepareLogo(c);
-      // Sample the strip above the windows in every 120 px frame. The
-      // rainbow must reach the tail without recolouring the cab itself.
-      const strip = execFileSync('ffmpeg', ['-v', 'error', '-threads', '1', '-i', logo.sequence!,
-        '-filter_threads', '1', '-vf', 'format=rgb24,crop=18:1:79:52',
-        '-threads', '1', '-f', 'rawvideo', 'pipe:1']);
-      assert.equal(strip.length, 67 * 18 * 3);
+      // Measure the actual raster. The P opening and the gap between the
+      // L and K must stay clear on video, including the thin white edge.
+      assert.equal(logo.width, 120);
+      assert.equal(logo.height, 73);
+      const rgba = execFileSync('ffmpeg', ['-v', 'error', '-threads', '1', '-i', logo.sequence!,
+        '-threads', '1', '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 3_000_000 });
+      const stride = logo.width * logo.height * 4;
+      assert.equal(rgba.length, 67 * stride);
       let sawGreen = false;
-      for (let offset = 0; offset < strip.length; offset += 18 * 3) {
-        if (strip[offset + 1]! > strip[offset]!) sawGreen = true;
-        for (let x = 5; x < 18; x++) {
-          const pixel = offset + x * 3;
-          assert.ok(strip[pixel]! > 190 && strip[pixel + 1]! < 65, 'cab must stay raspberry');
+      for (let frame = 0; frame < 67; frame++) {
+        const at = (x: number, y: number) => frame * stride + 4 * (y * logo.width + x);
+        for (let y = 22; y <= 27; y++) {
+          for (let x = 90; x <= 96; x++) assert.ok(rgba[at(x, y) + 3]! <= 5, 'P opening');
+          for (let x = 20; x <= 22; x++) assert.ok(rgba[at(x, y) + 3]! <= 5, 'letter spacing');
+        }
+        // Just above the windows the wave reaches the tail but never enters the cab.
+        if (rgba[at(79, 57) + 1]! > rgba[at(79, 57)]!) sawGreen = true;
+        for (let x = 84; x < 97; x++) {
+          const pixel = at(x, 57);
+          assert.ok(rgba[pixel]! > 190 && rgba[pixel + 1]! < 65, 'cab must stay raspberry');
         }
       }
       assert.ok(sawGreen, 'the colour wave must reach the rear of the train');
@@ -140,7 +148,7 @@ test('the moving train hides the watermark but retains the picture through the o
       const blue = pixels('blue', 'white');
       // Inside the P counter, above the train, on every frame.
       for (let i = 0; i < 90; i++) {
-        const at = i * 252 * 60 * 1.5 + (82 - 66) * 252 + (290 - 150);
+        const at = i * 252 * 60 * 1.5 + (84 - 66) * 252 + (298 - 150);
         assert.ok(red[at]! > blue[at]! + 25, `picture hidden at frame ${i}`);
       }
     } finally { fs.rmSync(root, { recursive: true, force: true }); }

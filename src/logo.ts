@@ -5,12 +5,13 @@ import { spawnSync } from 'node:child_process';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { JunctionSvg } from './branding/Junction.js';
+import { JunctionCornerSvg } from './branding/JunctionCorner.js';
 import type { AppConfig } from './types.js';
 
 export interface PreparedLogo { path: string; width: number; height: number; sequence?: string }
 
-export function junctionFrame(progress: number): string {
-  return renderToStaticMarkup(createElement(JunctionSvg, { progress })) + '\n';
+export function junctionFrame(progress: number, corner = false): string {
+  return renderToStaticMarkup(createElement(corner ? JunctionCornerSvg : JunctionSvg, { progress })) + '\n';
 }
 
 // Rasterize once at startup. The encoder reads one finite image sequence at a
@@ -19,12 +20,13 @@ export function prepareLogo(config: AppConfig): PreparedLogo {
   const { width, opacity, transitionDurationMs } = config.logo;
   const source = fs.readFileSync(config.logo.path);
   const animated = source.equals(Buffer.from(junctionFrame(0)));
+  const corner = animated && width <= 160;
   const last = animated ? Math.ceil(config.video.fps * transitionDurationMs / 1000) : 0;
   if (!Number.isSafeInteger(last) || last < 0 || last > 600) throw new Error('Invalid logo animation frame count');
   const hash = createHash('sha256').update(source).update(JSON.stringify([2, width, opacity, last]));
   // Include all motion artwork in the key even when the resting SVG is unchanged.
   const frames = Array.from({ length: last + 1 }, (_, i) =>
-    i === 0 || i === last ? source : Buffer.from(junctionFrame(i / last)));
+    animated ? Buffer.from(junctionFrame(last ? i / last : 0, corner)) : source);
   for (const frame of frames) hash.update(frame);
   const root = path.join(config.storage.runtimeDirectory, 'graphics');
   const directory = path.join(root, hash.digest('hex'));
