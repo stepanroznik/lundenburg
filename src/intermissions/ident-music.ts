@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { identSync } from './ident-timing.js';
 
-// Original five-second jingle for the channel ident, in C major. Modelled
+// Original jingle for the channel ident, in C major. Modelled
 // kalimba and tuned bars, so no samples, network or licences.
 // Every accent sits on a visible event; nothing in it is a noise effect.
 const rate = 48_000;
@@ -138,7 +138,7 @@ export function renderIdentMusic(seconds: number = identSync.duration): { left: 
   const wetLeft = room(send, [1559, 1697, 1861, 2017]), wetRight = room(send, [1601, 1733, 1901, 2069]);
   let peak = 1e-6;
   for (let i = 0; i < length; i++) {
-    const end = Math.min(1, (length - i) / (.9 * rate)), fade = end * end * (3 - 2 * end);
+    const end = Math.min(1, (length - i) / (.8 * rate)), fade = end * end * (3 - 2 * end);
     left[i] = (left[i]! + wetLeft[i]!) * fade; right[i] = (right[i]! + wetRight[i]!) * fade;
     peak = Math.max(peak, Math.abs(left[i]!), Math.abs(right[i]!));
   }

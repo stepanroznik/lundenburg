@@ -7,13 +7,14 @@ import { catalogue } from '../src/intermissions/catalogue.js';
 import type { Film } from '../src/intermissions/model.js';
 
 const skit = catalogue.find(s => s.kind === 'ident')!;
-const film = { skit, fps: 30, cues: identVoiceStarts.map((t, i) => ({ ...skit.lines[i]!, from: identFrame(t), frames: 30, asset: {} })), logoFrom: 120, durationInFrames: 150, sfx: 'x.wav' } as unknown as Film;
+const film = { skit, fps: 30, cues: identVoiceStarts.map((t, i) => ({ ...skit.lines[i]!, from: identFrame(t), frames: 30, asset: {} })), logoFrom: 83, durationInFrames: 113, sfx: 'x.wav' } as unknown as Film;
 
-test('6F ident sync points are exact and the film stays five seconds', () => {
+test('6F ident sync points are exact and the film fits its stored schedule slot', () => {
   assert.deepEqual([...identVoiceStarts], [0, 1.14, 1.745]);
   assert.equal(identSync.bonk, 2.447);
   assert.equal(identSync.holdFrom, 2.83);
   assert.equal(film.durationInFrames / film.fps, identSync.duration);
+  assert.ok(identSync.duration <= 3.78);
 });
 test('the ident plays composed music, with accents on the visible landings and no effects', () => {
   assert.equal(effectsFor(film).length, 0);
@@ -23,7 +24,7 @@ test('the ident plays composed music, with accents on the visible landings and n
 });
 test('the jingle is repeatable, leaves headroom for the voices and fades to silence', () => {
   const { left, right } = renderIdentMusic(), again = renderIdentMusic();
-  assert.equal(left.length, 48_000 * identSync.duration);
+  assert.equal(left.length, Math.ceil(48_000 * identSync.duration));
   assert.deepEqual(left, again.left);
   const peak = [...left, ...right].reduce((a, x) => Math.max(a, Math.abs(x)), 0);
   assert.ok(peak > .35 && peak <= .4201);

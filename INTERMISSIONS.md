@@ -1,6 +1,6 @@
 # LKP intermissions — Set 1
 
-Nineteen reusable 1080p30 shorts, including four Christmas films: the five-second channel ident, six dialogue skits, and two silent animations for each season, plus the Christmas collection. Characters share the weather show's SVG rig and established ElevenLabs voice profiles. Knurpsi and Sisi speak German, Schalinka Czech, and Haluschka Slovak. The ident's brand words are the explicitly requested exception. Sisi has white fur and blue irises.
+Nineteen reusable 1080p30 shorts, including four Christmas films: the 3.77-second channel ident, six dialogue skits, and two silent animations for each season, plus the Christmas collection. Characters share the weather show's SVG rig and established ElevenLabs voice profiles. Knurpsi and Sisi speak German, Schalinka Czech, and Haluschka Slovak. The ident's brand words are the explicitly requested exception. Sisi has white fur and blue irises.
 
 ## The films
 
@@ -69,7 +69,7 @@ local runtime directory:
 - `catalogue.json`: machine-readable media inventory with meteorological season tags.
 - `manifests/*.json`: precise speech timing, lip-sync cues and animation input.
 - `brand/lkp-premium.svg`: outlined 6F signature with a yellow ribbon tip and transparent Premium lettering. No font installation is required.
-- `brand/channel-icon.svg`: the selected 01 rainbow L at rest. The corner animation lives in `src/branding/flow/corner.js`. The five-second ident in `src/branding/flow/ident.js` starts with a single slide. The spoken ident reveals the name at the three voice cues (0, 1.14 and 1.745 seconds), and the ribbon taps the s at 2.447 seconds. Its jingle is composed in `src/intermissions/ident-music.ts` from modelled kalimba, marimba, celesta and bass, with every accent on a visible landing. Keep noise effects out of the ident. Skit and trailer endings keep the whole name visible during the animation.
+- `brand/channel-icon.svg`: the selected 01 rainbow L at rest. The corner animation lives in `src/branding/flow/corner.js`. The 3.77-second ident in `src/branding/flow/ident.js` starts with a single slide. The spoken ident reveals the name at the three voice cues (0, 1.14 and 1.745 seconds), and the ribbon taps the s at 2.447 seconds. Its jingle is composed in `src/intermissions/ident-music.ts` from modelled kalimba, marimba, celesta and bass, with every accent on a visible landing. Keep noise effects out of the ident. Skit and trailer endings keep the whole name visible during the animation.
 - `stills/`: three story frames and the ending of every short.
 - `SCRIPTS.md`: final dialogue and factual references.
 
