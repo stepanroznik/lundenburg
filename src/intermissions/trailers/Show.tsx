@@ -49,6 +49,6 @@ export function Trailer({ trailer, leadFrames, logoFrom, announcementFrame, cues
           transform: `translateY(${(1 - reveal) * 20}px)` }}>{trailerTimeLabel(trailer.language, trailer.time)}</div>
       </AbsoluteFill>
     </>}
-    {finish > 0 && <AbsoluteFill style={{ opacity: finish }}><Logo/></AbsoluteFill>}
+    {finish > 0 && <AbsoluteFill style={{ opacity: finish }}><Logo frame={frame - logoFrom}/></AbsoluteFill>}
   </AbsoluteFill>;
 }

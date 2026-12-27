@@ -1,8 +1,9 @@
+import { presentedBreaks } from './advertising/rotation.js';
 import { availableDuring } from './programming/availability.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { PassThrough, type Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import type { AppConfig, MediaItem, OutputMode, ScheduleEntry } from './types.js';
@@ -11,6 +12,7 @@ import { writeEpgAtomic } from './epg.js';
 import { refreshChildrenAge } from './children-settings.js';
 import { playableRecovery, recoveryState } from './runtime-recovery.js';
 import { ensureSchedule, readBumpers } from './schedule.js';
+import { logoTreatment, sourceMark } from './logo-cover.js';
 import { prepareLogo, type PreparedLogo } from './logo.js';
 import { channelEntryAllowed, loadStationConfig, profileConfig, profileWindow } from './channels.js';
 import { adAvailableAt } from './advertising/availability.js';
@@ -66,15 +68,29 @@ export function buildFfmpegArgs(
   animate: boolean, config: AppConfig, logo: PreparedLogo, outputOffsetMs = seekMs,
   comingUp?: ComingUpOverlay, spliceRanges?: readonly SpliceRange[], spliceCuts?: readonly SponsorCut[],
 ): string[] {
+  const profile = entry.presentation?.profile ?? (config.station?.enabled ? profileWindow(entry.startsAtMs, config.station).profile : 'lkp');
   if (config.station?.enabled) {
-    config = profileConfig(config, entry.presentation?.profile ?? profileWindow(entry.startsAtMs, config.station).profile);
-    if (entry.presentation?.profile === 'ln') animate = false;
+    animate &&= config.station.profiles[profile].animateProgrammeLogo;
+    config = profileConfig(config, profile);
   }
   const intermission = entry.showId === 'lkp-intermissions' || entry.listingVisibility === 'hidden' || (entry.presentation && entry.presentation.kind !== 'programme');
+  const mark = !intermission && profile === 'lkp' && sourceMark(entry, media);
+  const treatment = mark ? logoTreatment(mark, config.video, logo) : undefined;
+  const halo = treatment ? logo.repaired : undefined;
+  const art = halo ?? logo;
+  // Stable across restarts. Approximately one in four true starts can unfold.
+  // Never run half a word into the next edit, subtitle segment or picture edge.
+  const left = treatment?.left ?? config.logo.left;
+  const top = treatment?.top ?? config.logo.top;
+  if (animate && logo.repaired) {
+    animate = remainingMs >= config.logo.transitionDurationMs && left + 7.23 * logo.width <= config.video.width
+      && top + 1.63 * logo.width <= config.video.height
+      && createHash('sha256').update(entry.id).digest()[0]! < 64;
+  }
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin',
     '-filter_complex_threads', String(config.video.filterThreads),
     '-threads', String(config.video.decoderThreads), ...(entry.presentation?.loop ? ['-stream_loop', '-1'] : []), '-ss', seconds(seekMs), '-i', entry.mediaPath];
-  if (!intermission) args.push('-threads', '1', '-framerate', String(config.video.fps), '-i', logo.path);
+  if (!intermission) args.push('-threads', '1', '-framerate', String(config.video.fps), '-i', animate && art.sequence ? art.sequence : art.path);
   const expectedText = intermission ? [] : textSubtitleTracks(entry, media);
   if (spliceRanges?.length && !spliceCuts) throw new Error('SponsorBlock source splice lacks immutable cuts');
   const prepared = intermission ? [] : spliceRanges?.length
@@ -84,33 +100,13 @@ export function buildFfmpegArgs(
   const subtitleInput = intermission ? 1 : 2;
   const subtitleSeekMs = spliceRanges?.length ? retimePoint(seekMs, spliceCuts!) : seekMs;
   prepared.forEach(track => args.push('-ss', seconds(subtitleSeekMs), '-i', track.path!));
-  const d = config.logo.transitionDurationMs / 1000;
-  const eased = `(1-pow(1-min(t/${d}\\,1)\\,3))`;
-  const scale = `(1+${config.logo.transitionZoom - 1}*sin(PI*${eased}))`;
-  const angle = `if(lt(t\\,${d})\\,2*PI*${config.logo.transitionRotations}*${eased}\\,0)`;
-  // The finite in-memory loop ends on an unrotated, normal-size frame.
-  // Framesync then holds it; animation filters do no work for the rest of the programme.
-  const frames = Math.ceil(d * config.video.fps) + 1;
-  const canvas = Math.ceil(Math.hypot(logo.width, logo.height) * config.logo.transitionZoom / 4) * 4;
-  const paddingLeft = Math.floor((canvas - logo.width) / 4) * 2;
-  const paddingTop = Math.floor((canvas - logo.height) / 4) * 2;
-  const bugFilter = animate
-    ? `[1:v:0]loop=loop=${frames - 1}:size=1:start=0,setpts=N/(${config.video.fps}*TB),` +
-      `format=rgba,` +
-      `scale=w='${logo.width}*${scale}':h='${logo.height}*${scale}':eval=frame,` +
-      // Rotate's zero-angle fast path can leave pixels outside the source rectangle
-      // in its reused output buffer. Supply the entire transparent canvas so the
-      // final held frame overwrites every pixel, including the animation's edges.
-      `pad=${canvas}:${canvas}:floor((ow-iw)/4)*2:floor((oh-ih)/4)*2:color=black@0:eval=frame,format=rgba,` +
-      `rotate=angle='${angle}':ow=${canvas}:oh=${canvas}:c=none,format=rgba,setsar=1,format=yuva420p[bug]`
-    : '[1:v:0]format=yuva420p[bug]';
   const videoFilter = [
     `[0:v:0]scale=${config.video.width}:${config.video.height}:force_original_aspect_ratio=decrease,` +
       `pad=${config.video.width}:${config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,` +
-      `fps=${config.video.fps},setsar=1,format=yuv420p[base]`,
-    bugFilter,
-    `[base][bug]overlay=x=${config.logo.left - (animate ? paddingLeft : 0)}:` +
-      `y=${config.logo.top - (animate ? paddingTop : 0)}:` +
+      `fps=${config.video.fps},setsar=1,format=yuv420p${treatment ? ',' + treatment.filters : ''}[base]`,
+    '[1:v:0]format=yuva420p[bug]',
+    `[base][bug]overlay=x=${left - (halo?.dx ?? 0)}:` +
+      `y=${top - (halo?.dy ?? 0)}:` +
       'eval=init:eof_action=repeat:repeatlast=1:format=yuv420[v]',
   ].join(';');
   let filter = intermission ? `[0:v:0]scale=${config.video.width}:${config.video.height}:force_original_aspect_ratio=decrease,pad=${config.video.width}:${config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${config.video.fps},setsar=1,format=yuv420p[v]` : videoFilter;
@@ -261,12 +257,12 @@ class EncoderQueue {
   constructor(private readonly config: AppConfig, private readonly logo: PreparedLogo,
     private readonly verbose: boolean, private readonly clips: RotationClip[], private readonly db: LkpDatabase,
     readonly outputStallMs = defaultOutputStallMs, readonly teletext?: TeletextService) {
-    this.nachtLogo = config.station?.enabled ? prepareLogo(profileConfig(config, 'ln')) : undefined;
+    this.nachtLogo = config.station?.enabled ? prepareLogo(profileConfig(config, 'ln'), true) : undefined;
   }
 
   private launch(target: EncoderTarget): PreparedEncoder {
     const targetConfig = this.config.station && target.entry.presentation ? { ...this.config, station: { ...this.config.station, enabled: true } } : this.config;
-    if (targetConfig.station?.enabled && !this.nachtLogo) this.nachtLogo = prepareLogo(profileConfig(targetConfig, 'ln'));
+    if (targetConfig.station?.enabled && !this.nachtLogo) this.nachtLogo = prepareLogo(profileConfig(targetConfig, 'ln'), true);
     if (target.entry.listingVisibility !== 'hidden') {
       const current = this.db.getMedia(target.sourceMediaId ?? target.entry.mediaId);
       if (target.spliceRanges && target.media?.mediaPath === target.entry.mediaPath) { /* retain immutable planned subtitle snapshot */ }
@@ -655,7 +651,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   const pastOffsetMs = options.pastOffsetMs ?? 0;
   if (!Number.isSafeInteger(pastOffsetMs)) throw new Error('pastOffsetMs must be a non-negative safe integer');
   const epgOffsetMs = options.dryRun ? 0 : pastOffsetMs;
-  const logo = prepareLogo(config);
+  const logo = prepareLogo(config, true);
   ensureSchedule(db, config);
   const now = Date.now();
   writeBroadcastEpg(db, config, now, epgOffsetMs);
@@ -745,6 +741,8 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       next: state === 'running' ? encoderQueue.nextStatus() : null });
   };
   const fallbackState=recoveryState();
+  const onAir = (entry: ScheduleEntry) => presentedBreaks(entry, config.channel.timezone,
+    () => readBumpers(config), (from, to) => db.listSchedule(from, to));
   const trailerFor = liveTrailers(config, db, target => fs.existsSync(target.mediaPath) &&
     (!config.station?.enabled || channelEntryAllowed(target, mediaById.get(target.mediaId), config.station, target.startsAtMs, config.children, mediaById)));
   const recover=(entry:ScheduleEntry,from:number,until:number)=>playableRecovery(entry,from,until,[...mediaById.values()],config,fallbackState,readRotationLibrary(config),db.listAds(),readBumpers(config));
@@ -761,6 +759,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
         if (updated?.enabled && ((updated.activateAtMs ?? 0) <= scheduleNowMs || cursor?.presentation)) config.station = updated;
       }
       let entry = (config.station?.enabled ? db.currentAt(scheduleNowMs) : cursor) ?? db.currentAt(scheduleNowMs) ?? db.nextAfter(scheduleNowMs);
+      if (entry) entry = onAir(entry);
       let committedProfileEntryId = entry?.id;
       if (entry && committedProfileEntryId && config.station?.enabled && completedProfileEntries.has(committedProfileEntryId)) {
         const window = profileWindow(scheduleNowMs, config.station), end = Math.min(entry.endsAtMs, window.endsAtMs);
@@ -819,7 +818,8 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
           if (options.once) return undefined;
           const nextEntry = db.currentAt(entry.endsAtMs) ?? db.nextAfter(entry.endsAtMs);
           if (!nextEntry) return undefined;
-          const prepared = pastOffsetMs ? nextEntry : trailerFor(nextEntry, Date.now());
+          const next = onAir(nextEntry);
+          const prepared = pastOffsetMs ? next : trailerFor(next, Date.now());
           return firstEncoderTarget(prepared, mediaById.get(prepared.mediaId), true);
         };
         const result = await transcodePlayout(entry, mediaById.get(entry.mediaId), seekMs, !first && seekMs < 1000, config, sinks, deadline, pastOffsetMs, (child) => { currentFfmpeg = child; }, encoderQueue, nextProgramme, phase);

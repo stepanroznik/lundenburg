@@ -118,9 +118,7 @@ export function channelEntryAllowed(entry: ScheduleEntry, media: MediaItem | und
 export function profileConfig(config: AppConfig, id: ProfileId): AppConfig {
   const p = config.station?.profiles[id];
   if (!config.station?.enabled || !p) return config;
-  return { ...config, logo: { ...config.logo, path: p.logo, width: p.logoWidth,
-    transitionRotations: p.animateProgrammeLogo ? config.logo.transitionRotations : 0,
-    transitionZoom: p.animateProgrammeLogo ? config.logo.transitionZoom : 1 },
+  return { ...config, logo: { ...config.logo, path: p.logo, width: p.logoWidth },
     ...(id === 'ln' ? { comingUp: { enabled: false, minProgrammeMinutes: 16, leadSeconds: 60, durationSeconds: 20 } } : {}),
     ...(config.advertising ? { advertising: { ...config.advertising, enabled: p.advertising && config.advertising.enabled } } : {}) };
 }

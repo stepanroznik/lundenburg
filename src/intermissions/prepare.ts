@@ -5,6 +5,7 @@ import { SpeechCache } from '../weather/speech.js';
 import { loadWeatherConfig } from '../weather/config.js';
 import type { SpeechAtom as Atom } from '../weather/speech.js';
 import { catalogue, validateCatalogue } from './catalogue.js';
+import { identFrame, identSync, identVoiceStarts } from './ident-timing.js';
 import type { Film, Skit } from './model.js';
 
 export async function prepareFilm(skit: Skit, mode: 'tts' | 'cache' | 'silent' = 'cache'): Promise<Film> {
@@ -33,12 +34,13 @@ export async function prepareFilm(skit: Skit, mode: 'tts' | 'cache' | 'silent' =
           cues: asset.cues.filter(c=>c.end>first&&c.start<last).map(c=>({...c,start:Math.max(0,c.start-first)/speed,end:Math.min(last-first,c.end-first)/speed}))};
       }
       const frames = Math.ceil(asset.duration * fps);
-      cues.push({ ...l, from: cursor, frames, asset });
+      const from = skit.kind === 'ident' && identVoiceStarts[i] !== undefined ? identFrame(identVoiceStarts[i]!, fps) : cursor;
+      cues.push({ ...l, from, frames, asset });
       cursor += frames + Math.round((l.pauseAfter ?? .2) * fps);
       console.log(`${skit.id} ${i + 1}/${skit.lines.length}: ${asset.duration.toFixed(2)}s ${l.speaker}`);
     }
   }
-  const logoFrom = skit.kind === 'silent' ? Math.round((skit.seconds! - 1) * fps) : cursor + Math.round((skit.tail ?? .6) * fps);
+  const logoFrom = skit.kind === 'ident' ? identFrame(identSync.duration, fps) - 30 : skit.kind === 'silent' ? Math.round((skit.seconds! - 1) * fps) : cursor + Math.round((skit.tail ?? .6) * fps);
   const durationInFrames = skit.kind === 'ident' ? logoFrom + 30 : logoFrom + (skit.fact ? 90 : 30);
   return { skit, fps, cues, logoFrom, durationInFrames, sfx: `intermissions/sfx/${skit.id}.wav`, preview: skit.kind !== 'silent' && mode === 'silent' };
 }

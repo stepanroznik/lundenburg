@@ -12,7 +12,7 @@ Review and apply recommendations with `npm run lkp -- channels ratings` and `npm
 
 ## Identity and rendered assets
 
-The visual system and motion timing are documented in [NACHT-DESIGN.md](NACHT-DESIGN.md). The source mark, palette and reusable Remotion scenes live in `assets/logo/` and `src/branding/`. LKP keeps its rainbow logo and three-rotation transition. LN uses the navy, ivory and champagne identity with a static live logo; both handovers, the station ident, block intros, outro and continuity loops are full-screen pre-rendered assets.
+The visual system and motion timing are documented in [NACHT-DESIGN.md](NACHT-DESIGN.md). The source mark, palette and reusable Remotion scenes live in `assets/logo/` and `src/branding/`. LKP uses the selected 01 rainbow L with transparent crossings and the yellow-ended 6F ribbon in its ident. LN uses the navy, ivory and champagne identity with a static live logo; both handovers, the station ident, block intros, outro and continuity loops are full-screen pre-rendered assets.
 
 Render masters at low priority with `npm run branding:masters`. By default, large files are written to the media drive under `.generated/ln-brand`; they are not kept in Git. Review the contact sheet and short previews before using `channels assets <masters-manifest.json>`. That command checks H.264, 1920×1080, the configured frame rate, `yuv420p`, stereo 48 kHz AAC and exact asset coverage, then atomically updates the small runtime manifest. `channels status` reports whether that inventory is ready.
 

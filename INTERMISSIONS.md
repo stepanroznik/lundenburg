@@ -68,8 +68,8 @@ local runtime directory:
 - `videos/*.srt` / `*.vtt`: optional original-language subtitles; no burned-in captions.
 - `catalogue.json`: machine-readable media inventory with meteorological season tags.
 - `manifests/*.json`: precise speech timing, lip-sync cues and animation input.
-- `brand/lkp-premium.svg`: standalone vector logo with embedded Fredoka font and the original rainbow L geometry.
-- `brand/channel-icon.svg`: original icon.
+- `brand/lkp-premium.svg`: outlined 6F signature with a yellow ribbon tip and transparent Premium lettering. No font installation is required.
+- `brand/channel-icon.svg`: the selected 01 rainbow L at rest. The corner animation lives in `src/branding/flow/corner.js`. The five-second ident in `src/branding/flow/ident.js` starts with a single slide. The spoken ident reveals the name at the three voice cues (0, 1.14 and 1.745 seconds), and the ribbon taps the s at 2.447 seconds. Its jingle is composed in `src/intermissions/ident-music.ts` from modelled kalimba, marimba, celesta and bass, with every accent on a visible landing. Keep noise effects out of the ident. Skit and trailer endings keep the whole name visible during the animation.
 - `stills/`: three story frames and the ending of every short.
 - `SCRIPTS.md`: final dialogue and factual references.
 
