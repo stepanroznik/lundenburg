@@ -3,7 +3,7 @@ import { Character } from '../../characters/Character.js';
 import type { MouthCue } from '../../weather/model.js';
 import { Logo } from '../video/Logo.js';
 import type { TrailerSpec } from './plan.js';
-import { trailerFps, trailerTimeLabel } from './display.js';
+import { trailerBadge, trailerFps, trailerTimeLabel } from './display.js';
 
 export interface TrailerProps extends Record<string, unknown> {
   trailer: TrailerSpec;
@@ -29,6 +29,9 @@ export function Trailer({ trailer, leadFrames, logoFrom, announcementFrame, cues
         <div style={{ position: 'absolute', top: 94, left: 92, maxWidth: 1050, padding: '22px 44px 30px',
           borderRadius: '28px 48px 48px 28px', background: '#004f4f', borderLeft: '12px solid #fdbf11', color: '#fffcf4',
           fontSize: trailer.title.length > 42 ? 61 : 83, fontWeight: 620, lineHeight: 1.04, overflowWrap: 'anywhere' }}>
+          {trailer.announcement && <div style={{ fontSize: 46, color: '#fdbf11', marginBottom: 6 }}>
+            {trailerBadge(trailer.language, trailer.announcement.kind)}
+          </div>}
           {trailer.title}
         </div>
         <svg viewBox="0 0 1920 1080" width="100%" height="100%">
