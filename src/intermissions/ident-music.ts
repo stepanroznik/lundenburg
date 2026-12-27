@@ -2,24 +2,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { identSync } from './ident-timing.js';
 
-// Original five-second jingle for the channel ident, in C major. Physically
-// modelled strings and tuned bars, so no samples, network or licences.
+// Original five-second jingle for the channel ident, in C major. Modelled
+// felt piano and tuned bars, so no samples, network or licences.
 // Every accent sits on a visible event; nothing in it is a noise effect.
 const rate = 48_000;
-type Instrument = 'harp' | 'bass' | 'marimba' | 'celesta' | 'pad';
+export type Lead = 'felt' | 'kalimba';
+type Instrument = Lead | 'bass' | 'marimba' | 'celesta' | 'pad';
 export interface Note { instrument: Instrument; at: number; midi: number; level: number; pan: number; length?: number }
 
 /** Landing times drawn by src/branding/flow/ident.js. */
 export const identHits = { letters: [1.38, 1.457, 1.534, 1.611], star: 1.627, unrollFrom: 1.835, tap: identSync.bonk } as const;
 
-export function identScore(): Note[] {
+export function identScore(lead: Lead = 'felt'): Note[] {
   const notes: Note[] = [];
   const add = (instrument: Instrument, at: number, midi: number, level: number, pan = 0, length?: number) =>
     notes.push({ instrument, at, midi, level, pan, ...(length ? { length } : {}) });
-  // The pen writes "Lundenburg": a light pizzicato line that walks to the right.
+  // The pen writes "Lundenburg": a light line that walks to the right.
   add('bass', .02, 48, .5);
   [67, 72, 76, 74, 79, 76, 81, 83].forEach((midi, i) => {
-    add('harp', .1 + i * .14, midi, .3 + .02 * (i % 2 ? 0 : 1), -.5 + i * .13);
+    add(lead, .1 + i * .14, midi, .3 + .02 * (i % 2 ? 0 : 1), -.5 + i * .13);
     if (i % 2 === 0) add('marimba', .1 + i * .14, midi - 12, .2, -.4 + i * .1);
   });
   add('bass', .66, 45, .34);
@@ -29,11 +30,11 @@ export function identScore(): Note[] {
   // The star settles on the i: one small bell and its octave.
   add('celesta', identHits.star, 88, .2, -.3);
   add('celesta', identHits.star + .083, 91, .13, -.25);
-  // The ribbon unrolls right to left: a harp glissando up to the final chord.
+  // The ribbon unrolls right to left: a soft run up to the final chord.
   const run = [55, 59, 62, 65, 67, 71, 74, 77, 79, 83, 86];
   run.forEach((midi, i) => {
     const p = i / run.length;
-    add('harp', identHits.unrollFrom + (identHits.tap - identHits.unrollFrom) * p ** .9, midi, .16 + .14 * p, .55 - .65 * p);
+    add(lead, identHits.unrollFrom + (identHits.tap - identHits.unrollFrom) * p ** .9, midi, .16 + .14 * p, .55 - .65 * p);
   });
   add('bass', identHits.unrollFrom, 43, .36);
   [55, 62, 65, 71].forEach((midi, i) => add('pad', 1.76, midi, .045, -.4 + i * .27, .72));
@@ -42,7 +43,7 @@ export function identScore(): Note[] {
   add('bass', tap, 36, .62);
   add('bass', tap, 48, .34);
   [60, 64, 67, 72, 76].forEach((midi, i) => {
-    add('harp', tap + i * .012, midi, .34, -.4 + i * .2);
+    add(lead, tap + i * .012, midi, .34, -.4 + i * .2);
     add('marimba', tap, midi, .26, -.3 + i * .15);
   });
   [48, 55, 60, 64, 67].forEach((midi, i) => add('pad', tap - .02, midi, .05, -.5 + i * .25, 1.7));
@@ -55,27 +56,22 @@ export function identScore(): Note[] {
 
 export const hertz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
-/** A plucked string: a filtered burst circulating in a tuned, damped delay. */
-function string(midi: number, seconds: number, bright: number, random: () => number): Float32Array {
-  const f = hertz(midi), out = new Float32Array(Math.ceil(seconds * rate));
-  const period = rate / f - .5, whole = Math.floor(period), fraction = period - whole;
-  const loop = new Float32Array(whole + 1);
-  let low = 0;
-  for (let i = 0; i < loop.length; i++) { low += bright * (random() - low); loop[i] = low; }
-  // Plucking away from the bridge removes the harsh harmonics.
-  const plucked = loop.map((x, i) => x - .85 * loop[(i + Math.round(loop.length * .28)) % loop.length]!);
-  const mean = plucked.reduce((a, b) => a + b, 0) / plucked.length;
-  const peak = plucked.reduce((a, b) => Math.max(a, Math.abs(b - mean)), 1e-6);
-  loop.set(plucked.map(x => (x - mean) / peak));
-  const loss = .001 ** (1 / (f * Math.min(seconds, 2.6)));
-  let previous = 0;
-  for (let i = 0, k = 0; i < out.length; i++) {
-    const next = (k + 1) % loop.length;
-    const x = loop[k]! * fraction + loop[next]! * (1 - fraction);
-    out[i] = x;
-    loop[k] = loss * .5 * (x + previous); previous = x; k = next;
+/** Felt piano: two barely detuned strings, a cushioned hammer, dark overtones. */
+function felt(midi: number, seconds: number): Float32Array {
+  const f = hertz(midi), out = new Float32Array(Math.ceil(seconds * rate)), sustain = 1.1 * 2 ** ((60 - midi) / 26);
+  for (const detune of [-.0004, .0004]) for (let n = 1; n <= 7; n++) {
+    const partial = f * n * (1 + detune) * Math.sqrt(1 + .00025 * n * n);
+    if (partial > 5_000) continue;
+    const step = 2 * Math.PI * partial / rate, level = 1 / n ** 1.75, decay = sustain / n ** .8;
+    for (let i = 0; i < out.length; i++) out[i]! += level * Math.sin(step * i) * Math.exp(-i / rate / decay);
   }
-  return out;
+  return soften(out, .012);
+}
+
+/** Rounds the onset, so no note starts with a click. */
+function soften(sound: Float32Array, attack: number): Float32Array {
+  for (let i = 0; i < Math.min(sound.length, attack * rate); i++) sound[i]! *= .5 - .5 * Math.cos(Math.PI * i / (attack * rate));
+  return sound;
 }
 
 /** Struck bars: each partial has its own decay, as in a real instrument. */
@@ -103,20 +99,21 @@ function pad(midi: number, seconds: number): Float32Array {
   return out;
 }
 
-function perform(note: Note, random: () => number): Float32Array {
+function perform(note: Note): Float32Array {
   const decay = 2 ** ((72 - note.midi) / 24);
   switch (note.instrument) {
-    case 'harp': return string(note.midi, 2.3, .5, random);
-    case 'bass': return string(note.midi, 1.7, .16, random);
-    case 'marimba': return bar(note.midi, 1.5, [[1, 1, .34 * decay], [3.93, .22, .09 * decay], [9.4, .06, .03]], .0018);
-    case 'celesta': return bar(note.midi, 2.2, [[1, 1, .75 * decay], [2.003, .18, .4 * decay], [4.02, .14, .16], [6.6, .03, .05]], .0025);
+    case 'felt': return felt(note.midi, 2.4);
+    case 'kalimba': return soften(bar(note.midi, 1.8, [[1, 1, .5 * decay], [2.01, .14, .22 * decay], [5.4, .07, .05]], .001), .007);
+    case 'bass': return soften(bar(note.midi, 1.7, [[1, 1, .55], [2, .32, .35], [3, .1, .18]], .001), .014);
+    case 'marimba': return bar(note.midi, 1.5, [[1, 1, .34 * decay], [3.93, .1, .07 * decay]], .005);
+    case 'celesta': return bar(note.midi, 2.2, [[1, 1, .75 * decay], [2.003, .18, .4 * decay], [4.02, .06, .12]], .006);
     case 'pad': return pad(note.midi, note.length ?? 1);
   }
 }
 
 /** Equal attack loudness, so the score's levels compare across instruments. */
-export function play(note: Note, random: () => number): Float32Array {
-  const sound = perform(note, random), window = Math.min(sound.length, .2 * rate), skip = note.instrument === 'pad' ? .2 * rate : 0;
+export function play(note: Note): Float32Array {
+  const sound = perform(note), window = Math.min(sound.length, .2 * rate), skip = note.instrument === 'pad' ? .2 * rate : 0;
   let power = 0;
   for (let i = skip; i < skip + window; i++) power += sound[i]! ** 2;
   const gain = .25 / Math.sqrt(power / window + 1e-9);
@@ -142,12 +139,10 @@ function room(input: Float32Array, combs: readonly number[]): Float32Array {
   return out;
 }
 
-export function renderIdentMusic(seconds: number = identSync.duration): { left: Float32Array; right: Float32Array } {
+export function renderIdentMusic(seconds: number = identSync.duration, lead?: Lead): { left: Float32Array; right: Float32Array } {
   const length = Math.ceil(seconds * rate), left = new Float32Array(length), right = new Float32Array(length), send = new Float32Array(length);
-  let seed = 20_261_228;
-  const random = () => { seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0; return seed / 2_147_483_648 - 1; };
-  for (const note of identScore()) {
-    const sound = play(note, random), from = Math.round(note.at * rate), angle = (note.pan + 1) * Math.PI / 4;
+  for (const note of identScore(lead)) {
+    const sound = play(note), from = Math.round(note.at * rate), angle = (note.pan + 1) * Math.PI / 4;
     const l = Math.cos(angle) * note.level, r = Math.sin(angle) * note.level, wet = note.level * (note.instrument === 'bass' ? .06 : .3);
     for (let i = 0; i < sound.length && from + i < length; i++) {
       const fade = Math.min(1, (sound.length - i) / 2400), x = sound[i]! * fade;
@@ -166,8 +161,8 @@ export function renderIdentMusic(seconds: number = identSync.duration): { left: 
   return { left: left.map(x => x * gain), right: right.map(x => x * gain) };
 }
 
-export function writeIdentMusic(output: string, seconds?: number): string {
-  const { left, right } = renderIdentMusic(seconds), data = Buffer.alloc(44 + left.length * 4);
+export function writeIdentMusic(output: string, seconds?: number, lead?: Lead): string {
+  const { left, right } = renderIdentMusic(seconds, lead), data = Buffer.alloc(44 + left.length * 4);
   data.write('RIFF'); data.writeUInt32LE(data.length - 8, 4); data.write('WAVEfmt ', 8);
   data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(2, 22);
   data.writeUInt32LE(rate, 24); data.writeUInt32LE(rate * 4, 28); data.writeUInt16LE(4, 32); data.writeUInt16LE(16, 34);
