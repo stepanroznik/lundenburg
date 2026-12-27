@@ -62,6 +62,7 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
   const language = { de: 'deu', cs: 'ces', sk: 'slk', en: 'eng' }[spec.language];
   if (!installed.includes(language) && !installed.includes('eng')) throw new Error('Tesseract needs the relevant language or English OCR data');
   const sources = catalogue.filter(media => media.showId === spec.showId && media.enabled && !isCatalogueMovie(media) &&
+    (spec.announcement?.season === undefined || sourceEpisodeNumbers(media).season === spec.announcement.season) &&
     trailerLanguage(media.audioLanguage ?? media.defaultLanguage) === spec.language && fs.existsSync(media.mediaPath)).sort((a, b) => {
     const left = sourceEpisodeNumbers(a), right = sourceEpisodeNumbers(b);
     return (left.season ?? 999) - (right.season ?? 999) || (left.episode ?? a.episode ?? 9999) - (right.episode ?? b.episode ?? 9999) ||

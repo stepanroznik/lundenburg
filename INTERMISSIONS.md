@@ -153,6 +153,15 @@ For an explicitly authorized background finish on the Pi, run `node --import tsx
 
 ## Schedule-matched show trailers
 
+A show that appears in the schedule for the first time, or with a new season,
+gets an announcement trailer for two weeks ("Neu bei uns: …" or "Neue Folgen
+von …"), placed ahead of the ordinary ones and reviewed the same way. New
+season footage comes from that season. The history is in `trailers/seen.json`
+next to the review folder. `refresh --publish` or `--render-limit` writes it,
+and the first such run records the whole library as already known, so only
+later arrivals are announced. Until an announcement is approved, an approved
+ordinary trailer for the show keeps airing.
+
 `npm run trailers -- plan` reads the next seven days of SQLite and proposes one
 placement per scheduled regular LKP show and spoken language where an existing
 whole, hidden intermission can accommodate it. Placements are at least 30

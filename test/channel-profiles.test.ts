@@ -197,11 +197,14 @@ test('LN per-batch classification limit leaves remaining candidates eligible for
     const result:NachtClassification={eligible:true,standalone:true,category:'history',timeOfNight:'late',intensity:'moderate',topics:[],evergreen:true,
       series:null,episode:null,recommendedAge:12,confidence:1,reason:'Documentary',descriptionDe:'Ein historischer Dokumentarfilm.'};
     let calls=0;const context={app:f.app,store,subscriptions:[sub],check:()=>{},deadline:Date.now()+60000};
-    const provider={decide:async()=>{calls++;return result;}};
+    const provider={decide:async(_input:string,decidedBy?:(id:{provider:'claude';model:string})=>void)=>{calls++;decidedBy?.({provider:'claude',model:'claude-haiku-5-5'});return result;}};
     assert.equal(await classifyNachtPending(context,provider),1);
     const pending=store.candidates(['discovered']).filter(row=>!row.metadata.nachtClassification);
     assert.equal(pending.length,2);assert.ok(pending.every(row=>row.retryAt===0));
     assert.equal(await classifyNachtPending(context,provider),1);assert.equal(calls,2);
+    assert.equal(store.candidates().filter(row=>row.metadata.nachtProvider?.provider==='claude').length,2);
+    assert.equal((f.db.db.prepare("SELECT count(*) count FROM acquisition_history WHERE event='nacht-classified' AND reason='provider=claude model=claude-haiku-5-5'").get() as {count:number}).count,2);
+    assert.equal((f.db.db.prepare("SELECT count(*) count FROM nacht_classification_providers WHERE provider='claude'").get() as {count:number}).count,2);
   }finally{f.close();}
 });
 

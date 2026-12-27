@@ -32,6 +32,7 @@ export function renderReport(r) {
     const status=!n.dailyLimit||!n.perBatchLimit?'disabled by policy':n.used>=n.dailyLimit?`daily limit reached; resets ${time(n.resetsAt)}`:'allowance available';
     out.push(`Nacht classification: ${n.used}/${n.dailyLimit} requests today; ${n.perBatchLimit} per batch; ${n.pending} awaiting classification; ${status}.`);
   }
+  if(r.aiProviders)out.push(`Curation providers: ${r.aiProviders.map(p=>`${p.provider==='claude'?'Claude Haiku':'ChatGPT'} ${p.available?'ready':`unavailable: ${safeText(p.detail)}`}`).join(' · ')}`);
   if (editorial.length) out.push('\nEditorial decisions:', table(['Show', 'A+', 'A', 'B', 'C', 'D', 'X', 'Pending'],
     editorial.map(s => [s.title, ...['A+', 'A', 'B', 'C', 'D', 'X', 'pending'].map(rank => s.rankCounts[rank])])));
   out.push('\nHave = usable indexed episodes; New = downloaded episodes in Have. Ready/Later = eligible now/after retry delay.');
