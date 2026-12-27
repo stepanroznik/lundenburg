@@ -3,3 +3,12 @@ provider: chatgpt
 model: auto-small
 # Owner-only credentials, refresh locks and cache; ignored by Git.
 credentialsDirectory: runtime/ai
+# Second LN curation provider: headless Claude Code on the existing Claude
+# subscription (never an API key). Requests alternate at random with ChatGPT
+# and fall back when one side is exhausted or unavailable. See AI.md.
+claude:
+  enabled: true
+  model: claude-haiku-5-5
+  binary: claude
+  configDirectory: runtime/ai/claude
+  timeoutSeconds: 180

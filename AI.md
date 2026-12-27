@@ -48,6 +48,29 @@ Existing ingestion's non-German EPG translation also uses this provider, with it
 
 `educational-v4` in `src/acquisition/classification.ts` sends only bounded title/description, duration/date, programme identity and cheap compilation signals. One decision supplies rank, German title/EPG description, topics, format, seasons, age suitability and metadata-only duplicate assessment. Structured educational episodes take priority over standalone songs; substantial teaching through music can still earn A/A+. Compilations, recaps and recycled material receive C with no exception. Independent admission and scheduling gates exclude detected compilations, bundles and probable repackaging even if a saved decision rated them A+. The recurring cleanup removes validated acquired copies after retiring their safe future schedule references, while protecting active/preloaded assets. Actual duplicate detection remains independent. Successful decisions retain their original prompt version and are reused by video ID across prompt revisions, without another call. Ms Rachel admits only A+/A; Miss Josi retains A+/A/B. Original existing imports remain available. C/D/X persist without download. Stream refusals, malformed output and interrupted successful responses are conservatively cached C, with no second analysis. Explicit failed SSE responses, including allowance errors, stay queued without an editorial rejection. Failures before a successful response remain retryable; service/rate retries are bounded and allowance pauses persist across restart.
 
+## Claude Haiku as the second LN curation provider
+
+Lundenburg Nacht curation alternates at random between ChatGPT and Claude Haiku (`claude-haiku-5-5`). If the chosen one is out of usage, rate limited, unreachable or signed out, the request goes to the other. Invalid configuration or output does not fall back. Everything else (educational classification, translation) still uses ChatGPT only.
+
+Claude runs as headless Claude Code (`claude -p`) with all tools and customisations off, the prompt on stdin and the same JSON schema and final validation as ChatGPT. It uses the owner's Claude subscription and shares its usage limits with interactive use; the shared daily request cap in `config/channels.yaml` still applies. LKP passes no API key to the CLI and refuses any sign-in other than a Claude subscription. If paid extra usage is enabled on the Claude account, turn it off to stay within the subscription.
+
+### Set up on the Pi
+
+As the `lundenburg` user, install with Anthropic's [native installer](https://code.claude.com/docs/en/setup), then sign in from the repository after building it:
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+cd /home/lundenburg/lundenburg && npm run build
+npm run ai -- claude-login     # open the printed link, then paste the code back
+npm run ai -- providers        # both should say available
+```
+
+Always sign in with `claude-login`, not plain `claude`: LKP keeps the tokens in the protected `runtime/ai/claude` directory, which the acquisition service may write to (its home directory is read-only). Then deploy the acquisition release as usual. `config/ai.yaml` sets `claude.enabled`, the binary and the timeout.
+
+The acquisition service limits CPU to 25% and throttles memory above 384 MB, so watch the first batches. If Claude times out, raise `claude.timeoutSeconds` or the service's `MemoryHigh`.
+
+The provider that decided is stored beside the cached classification (`nacht_classification_providers`), on the candidate and in the acquisition history (`nacht-classified`). `npm run acquisition` shows whether each provider is available.
+
 ## Reuse and verification
 
 `AiService.respond()` provides streamed text Responses, and `AiService.structured<T>()` uses strict JSON output plus local Ajv validation. Supply a versioned prompt/input/model; persistent SQLite caching avoids repeating identical work. Logs contain fixed event names, model slugs, cache status and error categories, never tokens, prompts, descriptions, provider messages or raw streams. HTTP success is recorded before stream consumption, preventing a crash from causing another successful analysis. Invalid cached output raises `AiError('output')` rather than invoking a model again.

@@ -41,6 +41,7 @@ export function prepareRelease(baseline, destination, repository) {
   fs.writeFileSync(path.join(destination, 'config/content-acquisition.yaml'), stringify(policy));
   const ai = parse(fs.readFileSync(path.join(repository, 'config/ai.yaml'), 'utf8'));
   ai.credentialsDirectory = path.resolve(repository, ai.credentialsDirectory);
+  if (ai.claude?.configDirectory) ai.claude.configDirectory = path.resolve(repository, ai.claude.configDirectory);
   fs.writeFileSync(path.join(destination, 'config/ai.yaml'), stringify(ai));
   fs.copyFileSync(path.join(repository, 'scripts/download-hide-vpn.py'), path.join(destination, 'download-hide-vpn.py'));
   fs.cpSync(path.join(repository, 'tools'), path.join(destination, 'tools'), { recursive: true, filter: file => !file.includes('__pycache__') });

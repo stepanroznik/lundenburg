@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { hasProgrammeText, suitableFrames, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
-import { matchesTrailerPlacement, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
+import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
+import { matchesTrailerPlacement, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
 import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
 import type { ScheduleEntry } from '../src/types.js';
@@ -89,4 +90,39 @@ test('shot selection excludes editorial ranges, slates and text, and narration m
     cues: [{ start: .1, end: 4.8, value: 'open' }] }).speed, 1);
   assert.throws(() => fitTrailerSpeech(spec, { key: 'late', audio: 'late.wav', duration: 12,
     cues: [{ start: .1, end: 11.9, value: 'open' }] }), /too long/);
+});
+
+test('later arrivals are announced for two weeks, while the initial library is not', () => {
+  const now = slotStart - 1000;
+  const first = findAnnouncements(undefined, [target], [programme], now);
+  assert.equal(first.announcements.size, 0);
+  assert.equal(findAnnouncements(first.seen, [target], [programme], now).announcements.size, 0);
+
+  const sequel = item('tom-and-jerry', 2, 120_000);
+  sequel.season = (programme.season ?? 1) + 1;
+  const airing: ScheduleEntry = { ...target, mediaId: sequel.id };
+  const season = findAnnouncements(first.seen, [airing], [programme, sequel], now);
+  assert.deepEqual(season.announcements.get(target.id), { kind: 'new-season', season: sequel.season });
+
+  const fresh = findAnnouncements({ version: 1, shows: {}, seasons: {} }, [target], [programme], now);
+  assert.deepEqual(fresh.announcements.get(target.id), { kind: 'new-show' });
+  assert.deepEqual(findAnnouncements(fresh.seen, [target], [programme], now + 1000).announcements.get(target.id), { kind: 'new-show' });
+  assert.equal(findAnnouncements(fresh.seen, [target], [programme], now + announcementWindowMs).announcements.size, 0);
+});
+
+test('an announcement has its own line and master, and an approved ordinary trailer stays until it is approved', () => {
+  const ordinary = trailerSpec(target, slot, zone)!;
+  const announced = new Map([[target.id, { kind: 'new-season' as const, season: 2 }]]);
+  const earlier: ScheduleEntry = { ...slot, id: 'slot-0', startsAtMs: slotStart - minimumTrailerSpacingMs,
+    endsAtMs: slotStart - minimumTrailerSpacingMs + slot.durationMs };
+  const plan = planTrailers([earlier, slot, target], [programme], zone, earlier.startsAtMs, new Set([ordinary.id]), announced);
+  assert.equal(plan.placements.length, 2);
+  const news = plan.placements.find(placement => placement.trailer.announcement)!;
+  assert.match(news.trailer.line, /^Nové díly: .+! Dnes v 08:25\.$/);
+  assert.notEqual(news.trailer.id, ordinary.id);
+  assert.notEqual(trailerSpec(target, slot, zone, { kind: 'new-season', season: 3 })?.id,
+    trailerSpec(target, slot, zone, { kind: 'new-season', season: 2 })?.id);
+  assert.ok(plan.placements.some(placement => placement.trailer.id === ordinary.id));
+  const newsSlot = news.slotId === slot.id ? slot : earlier;
+  assert.equal(matchesTrailerPlacement(newsSlot, target, news, zone), true);
 });

@@ -86,7 +86,7 @@ export function registerContent(program:Command):void {
     try {
       const row = service.store.candidates().find(r => r.id === id); if (!row) throw new Error('Unknown acquisition candidate');
       if (row.state === 'imported' || service.config.subscriptions.find(s => s.id === row.metadata.showId)?.profile !== 'ln') throw new Error('Only unacquired LN candidates can be retried');
-      delete row.metadata.nachtClassification; delete row.metadata.broadcastPolicy;
+      delete row.metadata.nachtClassification; delete row.metadata.nachtProvider; delete row.metadata.broadcastPolicy;
       db.db.prepare('DELETE FROM acquisition_state WHERE key=?').run(`nacht-metadata:${row.metadata.sourceId}`);
       db.db.prepare('UPDATE acquisition_candidates SET metadata_json=?,attempts=0 WHERE id=?').run(JSON.stringify(row.metadata), id);
       service.store.transition(id, 'discovered', 'Explicit LN retry requested', 0); console.log('LN candidate requeued with metadata refresh.');
