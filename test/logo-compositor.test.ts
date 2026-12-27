@@ -59,7 +59,7 @@ test('train returns to the static logo and holds it through EOF',
     }
   });
 
-test('source plates use the actual programme and leave clean masters uncovered', () => {
+test('repair only known programme marks, leaving clean masters and intermissions alone', () => {
   const c = config('/tmp/lkp-cover-test');
   const media = item('unser-sandmaennchen', 1);
   const entry = buildScheduleEntries([media], 'seed', 0, 10000)[0]!;
@@ -67,22 +67,33 @@ test('source plates use the actual programme and leave clean masters uncovered',
     const current = { ...item(show, 1), id, technical: { acquisition: { source, broadcaster } } };
     const args = buildFfmpegArgs(hidden ? { ...entry, listingVisibility: 'hidden' } : entry, current,
       4000, 6000, false, c, { path: '/test.png', width: 120, height: 70 });
-    return args[args.indexOf('-filter_complex') + 1]!;
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    assert.doesNotMatch(graph, /drawbox|\[1:v:0\]scale/);
+    return graph;
   };
-  assert.match(filter('sesamstrasse', 'KiKA'), /drawbox=x=70:y=24:w=144:h=116/);
-  assert.match(filter('rakosnicek', 'ČT', 'mock', 'ct'), /drawbox=x=136:y=44:w=280:h=88/);
-  assert.match(filter('tolle-tiere', 'ORF'), /drawbox=x=50:y=34:w=136/);
-  assert.match(filter('servus-kasperl', 'ORF'), /drawbox=x=50:y=34:w=188/);
-  assert.match(filter('unsere-heimat', 'ORF', '474b74ec5f1aaac9ebafaf3e'), /drawbox=x=44:y=34:w=248/);
-  assert.match(filter('unsere-heimat', 'ARD'), /drawbox=x=124:y=48:w=192/);
-  assert.match(filter('unsere-heimat', '3Sat'), /drawbox=x=78:y=60:w=162/);
-  assert.doesNotMatch(filter('servus-kasperl', 'ORF', '225f1e9815916184b8d7bae7'), /drawbox/);
-  assert.doesNotMatch(filter('unser-sandmaennchen', 'KiKA'), /drawbox/);
-  assert.doesNotMatch(filter('sesamstrasse', undefined, 'mock', 'youtube'), /drawbox/);
-  assert.doesNotMatch(filter('sesamstrasse', 'KiKA', 'mock', 'mediathek', true), /drawbox|overlay/);
+  assert.match(filter('sesamstrasse', 'KiKA'), /delogo=x=120:y=32:w=14:h=102,delogo=x=88:y=68:w=108:h=50/);
+  assert.match(filter('bob-a-bobek', 'ČT', 'mock', 'ct'), /setsar=24,delogo=x=146:y=54:w=86:h=62,setsar=1,delogo=x=236:y=64/);
+  assert.match(filter('byl-jednou-jeden-zivot', 'ČT', 'mock', 'ct'), /delogo=x=146:y=66:w=86:h=62/);
+  assert.match(filter('rakosnicek', 'ČT', 'mock', 'ct'), /delogo=x=236:y=64:w=170:h=44/);
+  const short = filter('bob-a-bobek', 'ČT', '1e716e850673ad7fb20aa750', 'ct');
+  assert.match(short, /delogo=x=238:y=56:w=36:h=54/);
+  assert.doesNotMatch(short, /w=170/);
+  assert.match(filter('rakosnicek', 'ČT', '285f39b9620bf24040df9170', 'ct'), /delogo=x=236:y=66:w=36:h=62/);
+  assert.match(filter('tolle-tiere', 'ORF'), /delogo=x=64:y=50:w=106/);
+  assert.match(filter('servus-kasperl', 'ORF'), /delogo=x=168:y=58:w=52/);
+  assert.match(filter('unsere-heimat', 'ORF', '474b74ec5f1aaac9ebafaf3e'), /delogo=x=54:y=46:w=238/);
+  assert.match(filter('unsere-heimat', 'ARD'), /delogo=x=138:y=66:w=162/);
+  assert.match(filter('unsere-heimat', '3Sat'), /delogo=x=94:y=74:w=70/);
+  assert.doesNotMatch(filter('servus-kasperl', 'ORF', '225f1e9815916184b8d7bae7'), /delogo/);
+  assert.doesNotMatch(filter('unser-sandmaennchen', 'KiKA'), /delogo/);
+  assert.doesNotMatch(filter('sesamstrasse', undefined, 'mock', 'youtube'), /delogo/);
+  assert.doesNotMatch(filter('sesamstrasse', 'KiKA', 'mock', 'mediathek', true), /delogo|overlay/);
+  c.video.width = 960;
+  c.video.height = 540;
+  assert.match(filter('sesamstrasse', 'KiKA'), /delogo=x=60:y=16:w=8:h=52,delogo=x=44:y=34:w=54:h=26/);
 });
 
-test('source pixels cannot leak through the moving train, its transparent holes or the final hold',
+test('the moving train hides the watermark but retains the picture through the open tracks and final hold',
   { skip: !ffmpegAvailable, timeout: 30000 }, () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-cover-'));
     try {
@@ -110,18 +121,27 @@ test('source pixels cannot leak through the moving train, its transparent holes 
       const entry = buildScheduleEntries([media], 'seed', 0, 10000)[0]!;
       const args = buildFfmpegArgs(entry, media, 0, 3000, true, c, logo);
       const filter = args[args.indexOf('-filter_complex') + 1]!;
-      // Compare all Y, U and V samples over the measured ČT watermark for
-      // radically different programme pictures, including both ends of the clip.
-      const pixels = (colour: string) => {
+      // Change the two simulated source marks independently of the picture.
+      // An opaque rectangle would pass the first comparison but fail the second.
+      const pixels = (picture: string, mark: string) => {
+        const input = `color=c=${picture}:s=1920x1080:r=30:d=3,` +
+          `drawbox=x=152:y=72:w=74:h=50:color=${mark}:t=fill,drawbox=x=240:y=80:w=160:h=36:color=${mark}:t=fill`;
         const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex_threads', '1',
-          '-f', 'lavfi', '-i', `color=c=${colour}:s=1920x1080:r=30:d=3`,
-          '-framerate', '30', '-i', logo.sequence!, '-filter_complex', filter + ';[v]crop=252:70:150:54[check]',
+          '-f', 'lavfi', '-i', input,
+          '-framerate', '30', '-i', logo.sequence!, '-filter_complex', filter + ';[v]crop=252:60:150:66[check]',
           '-map', '[check]', '-threads', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1'],
         { maxBuffer: 4000000, timeout: 10000 });
         assert.equal(result.status, 0, result.stderr.toString());
-        assert.equal(result.stdout.length, 252 * 70 * 1.5 * 90);
+        assert.equal(result.stdout.length, 252 * 60 * 1.5 * 90);
         return result.stdout;
       };
-      assert.ok(pixels('red').equals(pixels('blue')));
+      const red = pixels('red', 'white');
+      assert.ok(red.equals(pixels('red', 'black')));
+      const blue = pixels('blue', 'white');
+      // Inside the P counter, above the train, on every frame.
+      for (let i = 0; i < 90; i++) {
+        const at = i * 252 * 60 * 1.5 + (82 - 66) * 252 + (290 - 150);
+        assert.ok(red[at]! > blue[at]! + 25, `picture hidden at frame ${i}`);
+      }
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });

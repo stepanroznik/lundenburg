@@ -42,15 +42,13 @@ use the new design consistently.
 
 ## 3. Cover source-channel logos with the LKP logo
 
-2026-12-25 — Fixed plates implemented for sampled ČT, NDR, ORF, SWR and 3sat material, with per-episode exceptions. Check remaining copies and live receiver output after deployment.
+2026-12-27 — The off-air version uses source-specific picture repair behind the transparent Classic logo. Reviewed 26 sample corners and checked the two ČT mark styles at two points in all 64 current episodes. Check other copies, moving detail and receiver output before closing.
 
 Added 2026-11-28. Programmes acquired from other broadcasters still show their
 channel logo in the top-left corner. Only the LKP logo should be visible.
 
-- Add LKP logo variants (sizes/backplates) that fully cover each source
-  broadcaster's logo position and size.
-- Choose the variant per source (show or acquisition source), so each
-  programme gets a cover that matches its original logo.
+- Keep Junction Classic transparent with its normal train animation.
+- Match the repair region to the source mark and skip known clean copies.
 - Check that the cover stays in place for the whole programme, including
   credits, and doesn't affect sources that have no logo.
 

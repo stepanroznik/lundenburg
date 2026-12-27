@@ -11,7 +11,7 @@ import { writeEpgAtomic } from './epg.js';
 import { refreshChildrenAge } from './children-settings.js';
 import { playableRecovery, recoveryState } from './runtime-recovery.js';
 import { ensureSchedule, readBumpers } from './schedule.js';
-import { coverBounds, sourcePlate } from './logo-cover.js';
+import { logoTreatment, sourceMark } from './logo-cover.js';
 import { prepareLogo, type PreparedLogo } from './logo.js';
 import { channelEntryAllowed, loadStationConfig, profileConfig, profileWindow } from './channels.js';
 import { adAvailableAt } from './advertising/availability.js';
@@ -86,24 +86,15 @@ export function buildFfmpegArgs(
   const subtitleInput = intermission ? 1 : 2;
   const subtitleSeekMs = spliceRanges?.length ? retimePoint(seekMs, spliceCuts!) : seekMs;
   prepared.forEach(track => args.push('-ss', seconds(subtitleSeekMs), '-i', track.path!));
-  const plate = !intermission && sourcePlate(entry, media);
-  const cover = plate ? coverBounds(plate, config.video) : undefined;
-  // The cover is part of the base image. Neither animation nor transparency
-  // can reveal the source bug, even on a seek, splice, or the last credit.
-  const background = cover
-    ? `,drawbox=x=${cover.left}:y=${cover.top}:w=${cover.width}:h=${cover.height}:color=${profile === 'ln' ? '0x101F2C' : '0xFFFCF4'}:t=fill`
-    : '';
-  const size = cover ? Math.min((cover.width - 4) / logo.width, (cover.height - 4) / logo.height) : 1;
-  const width = cover ? Math.max(2, 2 * Math.floor(size * logo.width / 2)) : logo.width;
-  const height = cover ? Math.max(2, 2 * Math.floor(size * logo.height / 2)) : logo.height;
-  const left = cover ? cover.left + Math.floor((cover.width - width) / 2) : config.logo.left;
-  const top = cover ? cover.top + Math.floor((cover.height - height) / 2) : config.logo.top;
-  const bugFilter = `[1:v:0]${cover ? `scale=${width}:${height},` : ''}format=yuva420p[bug]`;
+  const mark = !intermission && sourceMark(entry, media);
+  const treatment = mark ? logoTreatment(mark, config.video, logo) : undefined;
+  const left = treatment?.left ?? config.logo.left;
+  const top = treatment?.top ?? config.logo.top;
   const videoFilter = [
     `[0:v:0]scale=${config.video.width}:${config.video.height}:force_original_aspect_ratio=decrease,` +
       `pad=${config.video.width}:${config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,` +
-      `fps=${config.video.fps},setsar=1,format=yuv420p${background}[base]`,
-    bugFilter,
+      `fps=${config.video.fps},setsar=1,format=yuv420p${treatment ? ',' + treatment.filters : ''}[base]`,
+    '[1:v:0]format=yuva420p[bug]',
     `[base][bug]overlay=x=${left}:` +
       `y=${top}:` +
       'eval=init:eof_action=repeat:repeatlast=1:format=yuv420[v]',
