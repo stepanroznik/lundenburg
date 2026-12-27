@@ -100,7 +100,7 @@ export function AdvertisingBumper({ film }: BumperProps) {
         emotion={id === 'haluschka' && frame > end+8 && frame < end+26 ? 'surprised' : 'happy'}/>
       {/* The actor remains visible beside the same animated logo used by the channel ident. */}
       {frame >= film.logoFrom && <svg x="785" y="477" width="1070" height="560" viewBox="0 0 1920 1080">
-        <path d="M210 242C147 113 499 110 728 157S1298 68 1558 200S1832 550 1650 752S1094 862 826 897S202 822 159 635S273 371 210 242Z" fill="#fffdf1"/>
+        <path d="M96 330C120 150 470 150 760 176S1390 120 1650 210S1884 520 1838 740S1500 906 1130 884S420 926 190 838S70 520 96 330Z" fill="#fffdf1"/>
         <Logo frame={frame-film.logoFrom} entrance background={false}/>
       </svg>}
       <path d="M279 976l373-8 14 71-379 13Z" fill="#ffe6a1" stroke="#debc72" strokeWidth="2"/>
