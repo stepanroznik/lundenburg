@@ -1,3 +1,4 @@
+import { bumperFor } from './advertising/rotation.js';
 import { rotationClipAt } from './intermissions/rotation.js';
 import fs from 'node:fs';
 import { DateTime } from 'luxon';
@@ -69,6 +70,8 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   if(!partsRevisions.has(state))partsRevisions.set(state,new Map());
   const revisions=partsRevisions.get(state)!;
   const exists=(file:string)=>{if(!state.paths.has(file))state.paths.set(file,fs.existsSync(file));return state.paths.get(file)!;};
+  const nextBumper = (date: string, offset = 0) => bumperFor(
+    (fillers?.bumpers ?? []).filter(b => exists(b.mediaPath)), date, (state.dailyBumpers.get(date) ?? 0) + offset);
   const clocks=new Map<string,ReturnType<typeof timeline>>();
   const checkedParts=new Set<string>();
   const clock=(m:MediaItem)=>{if(!clocks.has(m.id))clocks.set(m.id,timeline(m));return clocks.get(m.id)!;};
@@ -99,6 +102,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     let segmentEnd=e.startsAtMs;
     for(const segment of e.playoutPlan?.segments ?? []){
       const segmentStart=segmentEnd;segmentEnd+=segment.durationMs;
+      if(segment.type==='ad-ident')state.dailyBumpers.set(date,(state.dailyBumpers.get(date)??0)+1);
       if(segment.type==='ad'){
         adUses.set(segment.adId,(adUses.get(segment.adId)??0)+1);
         const key=localDate(segmentStart)+':'+segment.adId;dailyAdUses.set(key,(dailyAdUses.get(key)??0)+1);state.lastAdEnd=segmentEnd;
@@ -159,7 +163,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   };
   const advertisement=(until:number,slot:string,date:string,hard=false,requireClosure=false,variety=false,probe=false):boolean=>{
     if(!config.advertising?.enabled || !config.station?.profiles.lkp.advertising) return false;
-    const bumper=fillers?.bumpers.filter(b=>exists(b.mediaPath)).sort((a,b)=>a.mediaPath.localeCompare(b.mediaPath))[0];
+    const bumper=nextBumper(localDate(cursor));
     if(!bumper) return false;
     // Enabled entries are the curated station ad library. Older ingests have no
     // age label; do not discard that library for missing optional metadata.
@@ -322,7 +326,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       // Keep enough room for a real closing ad pod instead of stranding a few
       // seconds that would require a second intermission at a hard handover.
       const identLimit=Math.max(0,...clips.filter(clip=>clip.kind==='ident' && clip.durationMs<=10_000 && exists(clip.mediaPath)).map(clip=>clip.durationMs));
-      const bumper=fillers?.bumpers.find(b=>exists(b.mediaPath));
+      const bumper=nextBumper(localDate(cursor));
       const adMinimum=bumper && config.advertising?.enabled && config.station!.profiles.lkp.advertising
         ? Math.min(Infinity,...(fillers?.ads ?? []).filter(ad=>ad.enabled && (!ad.ageSuitability || /^(?:all(?:-ages)?|children|family|toddler|preschool|0\+?)$/i.test(ad.ageSuitability)) && adAvailableAt(ad,until-ad.durationMs) && exists(ad.mediaPath)).map(ad=>ad.durationMs+bumper.durationMs)) : Infinity;
       if(Number.isFinite(adMinimum) && remaining>identLimit && !clips.some(clip=>clip.durationMs===remaining && rotationClipAt(clip,until-remaining) && exists(clip.mediaPath)) && remaining<adMinimum && sources.length) {
@@ -333,7 +337,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     const first=sources[0]!.media;
     const id=stableId(seed,'assembly',cursor,...sources.map(s=>`${s.media.id}:${s.fromMs}`));
     const segments: PlayoutSegment[]=[];
-    let elapsed=0, lastPodEnd=state.lastAdEnd, spare=remaining;
+    let plannedBumpers=0, elapsed=0, lastPodEnd=state.lastAdEnd, spare=remaining;
     const plannedAdUses=new Map<string,number>();
     for (const source of sources) {
       const sourceClock=clock(source.media);
@@ -353,7 +357,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
         // inventory, programme window and the existing per-day limits.
         if(i===bounds.length-2 || !c.adBreakEveryMinutes || !config.advertising?.enabled || !config.station!.profiles.lkp.advertising || cursor+elapsed-lastPodEnd<c.adBreakEveryMinutes*60_000) continue;
         const maxAdMs=config.advertising.targetSeconds.max*1000;
-        const bumper=fillers?.bumpers.filter(b=>exists(b.mediaPath)).sort((a,b)=>a.mediaPath.localeCompare(b.mediaPath))[0];
+        const bumper=nextBumper(localDate(cursor), plannedBumpers);
         if(!bumper) continue;
         const at=cursor+elapsed+bumper.durationMs, day=localDate(at);
         const closesHardTail=(pod:number)=>{
@@ -370,6 +374,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
           bumper.durationMs+a.durationMs<=spare && bumper.durationMs+a.durationMs<=Math.min(180_000,maxAdMs) && closesHardTail(bumper.durationMs+a.durationMs))
           .sort((a,b)=>(adUses.get(a.id)??0)-(adUses.get(b.id)??0) || a.durationMs-b.durationMs || a.id.localeCompare(b.id))[0];
         if(!ad) continue;
+        plannedBumpers++;
         const pod=bumper.durationMs+ad.durationMs;
         segments.push({type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character},
           {type:'ad',mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]});
@@ -390,7 +395,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     const removed=result.pop();if(!removed)return false;
     cursor=removed.startsAtMs;sequence=removed.sequence;
     state.events.delete(removed.id);const retained=[...state.events.values()];state.events.clear();
-    fillerLastUse.clear();useCounts.clear();lastUses.clear();showAirtime.clear();state.totalAirtime.clear();languageAirtime.clear();dailyUses.clear();adUses.clear();dailyAdUses.clear();state.originals.clear();state.lastAdEnd=0;state.adRunMs=0;
+    fillerLastUse.clear();useCounts.clear();lastUses.clear();showAirtime.clear();state.totalAirtime.clear();languageAirtime.clear();dailyUses.clear();adUses.clear();dailyAdUses.clear();state.dailyBumpers.clear();state.originals.clear();state.lastAdEnd=0;state.adRunMs=0;
     retained.forEach(account);
     previousShow=result.at(-1)?.showId ?? previous.at(-1)?.showId;
     return true;

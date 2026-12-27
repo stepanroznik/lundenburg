@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateEpgXml } from '../src/epg.js';
-import { trainMotion } from '../src/branding/Junction.js';
-import { junctionFrame } from '../src/logo.js';
+import { premiumSvg } from '../src/branding/flow/master.js';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { buildScheduleEntries } from '../src/schedule.js';
 import { parseDateTime } from '../src/util.js';
@@ -14,23 +14,15 @@ test('Europe/Prague date parsing respects both DST transitions', () => {
   assert.equal(parseDateTime('2026-10-26', zone) - parseDateTime('2026-10-25', zone), 25 * 3_600_000);
 });
 
-test('Junction runs backwards through P and settles exactly on the committed Classic mark', () => {
-  const rest = fs.readFileSync('assets/logo/lkp-logo.svg', 'utf8');
-  assert.equal(junctionFrame(0), rest);
-  assert.equal(junctionFrame(1), rest);
-  const corner = junctionFrame(0, true);
-  assert.notEqual(corner, rest);
-  assert.equal(junctionFrame(1, true), corner);
-  assert.match(junctionFrame(.45, true), /M208 199Q255 178 255 144V35[^"]+" stroke="url\(#corner-1\)" stroke-dasharray/);
-  assert.match(junctionFrame(.45), /M199 180Q228 163 228 127V25[^"]+" stroke="url\(#junction-1\)" stroke-dasharray/);
-  const frames = Array.from({ length: 101 }, (_, i) => trainMotion(i / 100));
-  assert.ok(frames.every(({ bounce }) => Math.abs(bounce) <= 2.1));
-  assert.ok(frames.some(({ bounce }) => Math.abs(bounce) > 1));
-  assert.equal(frames.at(-1)!.bounce, 0);
-  assert.equal(frames.at(-1)!.wheelAngle, 4 * 360);
-  assert.ok(frames.every((f, i) => !i || f.wheelAngle > frames[i - 1]!.wheelAngle));
-  assert.match(junctionFrame(.25), /translate\(281 198\) rotate\(225\)/);
-  assert.match(junctionFrame(.25), /translate\(334 198\) rotate\(225\)/);
+test('the 01 initial and 6F lockup are self-contained outlined vectors with transparent crossings', () => {
+  const icon = fs.readFileSync('assets/logo/lkp-logo.svg', 'utf8');
+  assert.match(icon, /clipPath id="north"/);
+  assert.match(icon, /clipPath id="south"/);
+  assert.match(premiumSvg, /clipPath id="weave"/);
+  assert.match(premiumSvg, /mask id="rg"/);
+  assert.match(premiumSvg, /#fdbf11/i);
+  assert.doesNotMatch(icon + premiumSvg, /<text|<script|<image/);
+  assert.ok(fs.readFileSync('src/logo.ts', 'utf8').includes(createHash('sha256').update(icon).digest('hex')));
 });
 
 test('EPG represents canonical full event times and descriptions', () => {

@@ -93,6 +93,20 @@ export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 
     // No resampling takes place. Restore square pixels before compositing.
     return bias ? `setsar=${bias},${repair},setsar=1` : repair;
   });
+  // Long marks can leave vertical streaks. Soften only that crop, with a
+  // feathered single-frame matte. Keep pillarbox boundaries untouched.
+  const wide = regions.find(([, , w]) => w >= 160);
+  if (wide && video.width >= 640 && video.height >= 360) {
+    const [x, y, w, h] = wide;
+    const px = up(16 * sx), py = up(16 * sy);
+    const left = down(x * sx) - px, top = down(y * sy) - py;
+    const width = up(w * sx) + 2 * px, height = up(h * sy) + 2 * py;
+    const sigma = Math.max(2, Math.round(6 * sy));
+    filters.push(`split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},gblur=sigma=${sigma + 2}:steps=3[soft];` +
+      `color=white:s=${width-2*px+4}x${height-2*py+4},trim=end_frame=1,format=gray,` +
+      `pad=${width}:${height}:${px-2}:${py-2}:color=black,` +
+      `gblur=sigma=${sigma}:steps=3[feather];[soft][feather]alphamerge[repair];[scene][repair]overlay=${left}:${top}`);
+  }
   return {
     filters: filters.join(','),
     left: Math.max(0, down(cx * sx - logo.width / 2)),

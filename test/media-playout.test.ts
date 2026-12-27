@@ -57,17 +57,17 @@ test('unsuffixed subtitle sidecars inherit the declared show language', () => {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('cold start uses static logo while a real transition plays one train sequence', () => {
+test('cold start uses static logo while a real transition plays one unwrap sequence', () => {
   const c = config('/tmp/lkp-test');
   const media = item('a', 1);
   const entry = buildScheduleEntries([media], 'seed', 0, 10_000)[0]!;
-  const cold = buildFfmpegArgs(entry, media, 5_000, 5_000, false, c, { path: '/tmp/logo.png', sequence: '/tmp/train/%03d.png', width: 220, height: 234 }).join(' ');
-  const transition = buildFfmpegArgs(entry, media, 0, 10_000, true, c, { path: '/tmp/logo.png', sequence: '/tmp/train/%03d.png', width: 220, height: 234 }).join(' ');
+  const cold = buildFfmpegArgs(entry, media, 5_000, 5_000, false, c, { path: '/tmp/logo.png', sequence: '/tmp/unwrap/%03d.png', width: 220, height: 234 }).join(' ');
+  const transition = buildFfmpegArgs(entry, media, 0, 10_000, true, c, { path: '/tmp/logo.png', sequence: '/tmp/unwrap/%03d.png', width: 220, height: 234 }).join(' ');
   assert.ok(!cold.includes('rotate='));
   assert.ok(!cold.includes('-loop'));
   assert.match(cold, /eof_action=repeat:repeatlast=1/);
   assert.ok(cold.includes('/tmp/logo.png'));
-  assert.ok(transition.includes('/tmp/train/%03d.png'));
+  assert.ok(transition.includes('/tmp/unwrap/%03d.png'));
   assert.ok(!transition.includes('rotate='));
   assert.match(transition, /-filter_complex_threads 1/);
   assert.match(transition, /-threads 2/);

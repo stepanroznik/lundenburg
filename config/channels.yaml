@@ -26,7 +26,7 @@ profiles:
     name: Lundenburg Kids Premium
     abbreviation: LKP
     logo: assets/logo/lkp-logo.svg
-    logoWidth: 120
+    logoWidth: 92
     animateProgrammeLogo: true
     advertising: true
     languages:

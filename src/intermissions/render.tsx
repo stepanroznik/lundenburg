@@ -2,12 +2,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { premiumSvg } from '../branding/flow/master.js';
 import { bundle } from '@remotion/bundler';
 import { openBrowser, renderMedia, renderStill, selectComposition } from '@remotion/renderer';
 import { mixAudio, publicRoot } from './audio.js';
 import { filmRevision, isCurrentRender } from './revision.js';
-import { Logo } from './video/Logo.js';
 import { manifestRoot } from './prepare.js';
 import type { Film } from './model.js';
 import { loadConfig } from '../config.js';
@@ -26,9 +25,7 @@ export function prepareBrand() {
   fs.mkdirSync(path.join(publicRoot,'fonts'),{recursive:true});
   fs.copyFileSync('assets/weather/fonts/Fredoka.ttf',path.join(publicRoot,'fonts/Fredoka.ttf'));
   const directory = path.join(outputRoot,'brand'); fs.mkdirSync(directory,{recursive:true});
-  const font = fs.readFileSync('assets/weather/fonts/Fredoka.ttf').toString('base64');
-  const logo = renderToStaticMarkup(<Logo/>).replace('<rect',`<style>@font-face{font-family:Fredoka;src:url(data:font/ttf;base64,${font}) format('truetype');font-weight:300 700}</style><rect`);
-  fs.writeFileSync(path.join(directory,'lkp-premium.svg'),logo);
+  fs.writeFileSync(path.join(directory,'lkp-premium.svg'),premiumSvg);
   fs.copyFileSync('assets/logo/lkp-logo.svg',path.join(directory,'channel-icon.svg'));
 }
 

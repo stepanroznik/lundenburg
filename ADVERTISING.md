@@ -94,7 +94,12 @@ Transfer this file privately to the Pi's matching path; do not commit it.
 The four five-second bumpers use the weather/intermission character rig, cached
 alignment-driven lip sync, a held prop for each presenter, original Foley, the
 pale weather-stage palette and the animated channel-ident logo. Characters stay
-visible throughout. Review action frames before rendering masters. Speech is
+visible throughout. Each break advances the WERBUNG presenter through Knurpsi,
+Sisi, Schalinka and Haluschka. The starting presenter changes each Prague day.
+For existing schedules, `src/advertising/rotation.ts` selects an equal-length
+bumper at playback. Stored times, programmes and spots stay intact.
+
+Review action frames before rendering masters. Speech is
 cache-only by default; TTS is only needed if a one-word voice is missing:
 
 ```bash
