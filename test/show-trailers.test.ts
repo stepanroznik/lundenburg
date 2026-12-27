@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { hasProgrammeText, suitableFrames, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
-import { matchesTrailerPlacement, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
+import { matchesTrailerPlacement, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec, trailerTime } from '../src/intermissions/trailers/plan.js';
 import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
 import type { ScheduleEntry } from '../src/types.js';
@@ -125,4 +125,9 @@ test('an announcement has its own line and master, and an approved ordinary trai
   assert.ok(plan.placements.some(placement => placement.trailer.id === ordinary.id));
   const newsSlot = news.slotId === slot.id ? slot : earlier;
   assert.equal(matchesTrailerPlacement(newsSlot, target, news, zone), true);
+});
+
+test('the announced time is the nearest minute', () => {
+  assert.equal(trailerTime(Date.parse('2026-12-31T14:29:59+01:00'), zone), '14:30');
+  assert.equal(trailerTime(Date.parse('2026-12-31T14:30:29+01:00'), zone), '14:30');
 });

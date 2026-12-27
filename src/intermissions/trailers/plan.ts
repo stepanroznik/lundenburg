@@ -49,7 +49,8 @@ export function trailerLanguage(language?: string): TrailerLanguage | undefined 
 }
 
 export function trailerTime(ms: number, zone: string): string {
-  return DateTime.fromMillis(ms, { zone }).toFormat('HH:mm');
+  // Schedules drift by seconds: 14:29:59 is announced as 14:30.
+  return DateTime.fromMillis(Math.round(ms / 60_000) * 60_000, { zone }).toFormat('HH:mm');
 }
 
 const announcementLines: Record<Announcement['kind'], Record<TrailerLanguage, (title: string) => string>> = {
