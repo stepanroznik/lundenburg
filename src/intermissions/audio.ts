@@ -29,7 +29,7 @@ export function effectsFor(f: Film): Effect[] {
       for(let i=0;i<3;i++)tone(beats.treats+.25+i*.2,620+i*140,.32,.035,0,0);
       tone(beats.starTurns,370,.25,.025,0,-.4);break;
     }
-    case 'ident': f.cues.forEach((c,i)=>tone(c.from/30+.1,[523.25,659.25,783.99][i]!, .5,.035,0,0)); foley('wind',0,.75,.03,150); if(f.cues[2])tone(cue(2)+.34,1046.5,.8,.026,0,0); break;
+    case 'ident': f.cues.forEach((c,i)=>tone(c.from/30+.1,[523.25,659.25,783.99][i]!, .5,.035,0,0)); break;
     case 'soap': splash(.3, f.logoFrom/30-.5, .025); break;
     case 'dam': foley('wood',.5,.12,.06,180); foley('wood',cue(f.cues.length-3)+.8,.14,.07,160); break;
     case 'biscuits': tone(cue(2)+.4,590,.12,.035); tone(cue(5)+.8,780,.15,.035); break;
@@ -42,8 +42,6 @@ export function effectsFor(f: Film): Effect[] {
     case 'snowballs': foley('wind',1.5,.24,.025,130); foley('snow',2.6,.3,.14); foley('snow',4,.7,.13); break;
     case 'snowman': foley('snow',1.1,.35,.06); foley('snow',2.8,.3,.09); foley('snow',3.6,.24,.045); foley('snow',5,.25,.07); foley('snow',6.15,.14,.035); foley('snow',9.1,.3,.05); break;
   }
-  // The rainbow opens with a soft sweep and lands on the ident's last two notes.
-  if (f.skit.kind !== 'ident') { const at=f.logoFrom/30; foley('wind',at,.4,.025,150); tone(at+.2,783.99,.45,.022,0,0); tone(at+.34,1046.5,.6,.022,0,0); }
   return effects;
 }
 

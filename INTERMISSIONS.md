@@ -68,7 +68,7 @@ local runtime directory:
 - `videos/*.srt` / `*.vtt`: optional original-language subtitles; no burned-in captions.
 - `catalogue.json`: machine-readable media inventory with meteorological season tags.
 - `manifests/*.json`: precise speech timing, lip-sync cues and animation input.
-- `brand/lkp-premium.svg`: standalone vector logo: the rainbow ribbon L and the outlined Fredoka wordmark.
+- `brand/lkp-premium.svg`: standalone vector logo with embedded Fredoka font and the original rainbow L geometry.
 - `brand/channel-icon.svg`: original icon.
 - `stills/`: three story frames and the ending of every short.
 - `SCRIPTS.md`: final dialogue and factual references.
@@ -104,24 +104,6 @@ npm test
 ```
 
 Tests cover the exact soap dialogue, immutable character languages, no network use by silent films, Prague seasonal boundaries, complete casting, and real prepared speech timing. Existing weather and playout regression tests also remain applicable. The set is visually checked at multiple frames per film and the finished MP4 streams are probed after rendering.
-
-## Logo and channel animation
-
-The LKP mark is one five-colour ribbon that writes a script L. Its centreline,
-stripes and crossings live in `src/characters/ribbon.ts`; the wordmark is
-outlined Fredoka in `src/characters/wordmark.ts`. Every use shares them:
-
-- **On air, EPG and web player:** `assets/logo/lkp-logo.svg`, the ribbon on a
-  teal badge with transparent corners. It is generated; run
-  `npm run branding:logo` after changing the ribbon (a test checks this).
-- **Channel ident:** the ribbon flies in and writes the L, KIDS springs up letter
-  by letter and PREMIUM spreads underneath, each on its spoken cue.
-- **End of every film:** a rainbow opens over the frozen last frame and leaves the
-  finished logo, within the existing one-second logo hold (`EndCard`).
-- **Handovers, WERBUNG idents and trailers** use the same `Logo` component.
-
-Changing any of these changes the render revision, so films need a new master
-before they can be published again.
 
 ## Christmas: Jeschischek
 
