@@ -212,6 +212,8 @@ original once its replacement is verified and installed.
 
 The shared artwork lives in `src/branding/Junction.tsx`. After editing it, run `node --import tsx scripts/junction.ts` to update the checked-in SVG. Run `node --import tsx scripts/preview-junction.ts` for a standalone silent review at `runtime/design-review/classic/index.html`. The ident in this review uses sample cue times. Published films require a separate production review and publication.
 
+At widths up to 160 px the programme overlay uses the small-size artwork in `src/branding/JunctionCorner.tsx`. It keeps Classic’s train and timing with thicker strokes, a larger P opening and a fine white outline. The 120 px version is 73 px high. The preview script also writes `runtime/design-review/classic/corner.svg`. The standard SVG and full-screen ident keep the original proportions.
+
 Startup caches a finite PNG sequence in `runtime/graphics` for the configured width, opacity, frame rate and duration (2.2 seconds by default). Custom artwork stays static. The encoder reads the sequence only at programme changes and holds its final frame. The position and size in `config/lkp.yaml` are the defaults for clean pictures.
 
 For sampled ČT, NDR, ORF, SWR and 3sat programmes, `src/logo-cover.ts` selects the original mark by catalogue ID, acquisition metadata and show. FFmpeg’s `delogo` interpolates the affected pixels from nearby picture edges after scaling and padding. The normal transparent station logo then sits over the repaired area at its configured size and opacity. This runs on the outgoing picture only and can soften fine detail. Clean overrides, unknown sources and full-screen breaks skip the repair.

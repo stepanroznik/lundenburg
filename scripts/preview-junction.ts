@@ -9,6 +9,8 @@ const dir = 'runtime/design-review/classic';
 fs.mkdirSync(dir, { recursive: true });
 const font = fs.readFileSync('assets/weather/fonts/Fredoka.ttf').toString('base64');
 const motion = Array.from({ length: 67 }, (_, i) => junctionFrame(i / 66));
+const corner = motion.map((_, i) => junctionFrame(i / 66, true));
+fs.writeFileSync(dir + '/corner.svg', corner[0]!);
 const ident = Array.from({ length: 111 }, (_, frame) =>
   renderToStaticMarkup(createElement(Logo, { frame, starts: [0, 35, 54] })));
 fs.writeFileSync(dir + '/index.html', `<!doctype html><html lang="en"><meta charset="utf-8">
@@ -24,7 +26,7 @@ main[data-mode="2"] svg{width:6.944%;opacity:.88}input{flex:1;accent-color:#004f
 <main></main><footer><button id="run">Replay</button><input type="range" min="0" aria-label="Frame"><output></output></footer>
 <p>Silent design preview · 30 fps · The ident uses sample voice timings. On screen shows the relative size of a 120 px logo at 1080p.</p>
 <script>
-const motion=${JSON.stringify(motion)}, ident=${JSON.stringify(ident)};
+const motion=${JSON.stringify(motion)}, corner=${JSON.stringify(corner)}, ident=${JSON.stringify(ident)};
 const stage=document.querySelector('main'), buttons=[...document.querySelectorAll('nav button')], slider=document.querySelector('input'), run=document.querySelector('#run');
 let frames, tick, start, playing=false;
 function draw(i){
@@ -41,7 +43,7 @@ function play(){
  playing=true;run.textContent='Pause';tick=requestAnimationFrame(step);
 }
 function select(i){
- frames=i===1?ident:motion;stage.dataset.mode=i;slider.max=frames.length-1;
+ frames=i===1?ident:i===2?corner:motion;stage.dataset.mode=i;slider.max=frames.length-1;
  buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===i));draw(frames.length-1);pause();
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)play();
 }
