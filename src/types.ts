@@ -173,6 +173,7 @@ export interface AppConfig {
   logo: {
     path: string; width: number; left: number; top: number; opacity: number;
     transitionDurationMs: number; transitionRotations: number; transitionZoom: number;
+    covers?: LogoCover[];
   };
   epg: { output: string; language: string; refreshSeconds: number };
   teletext?: { enabled: boolean };
@@ -184,6 +185,13 @@ export interface AppConfig {
     bind: string; port: number; hlsDirectory: string; segmentSeconds: number;
     playlistSegments: number; audioBitrate: string;
   };
+}
+
+// An opaque backplate over a logo burnt into acquired programmes.
+export interface LogoCover {
+  shows?: string[];
+  broadcasters?: string[];
+  area: { x: number; y: number; width: number; height: number };
 }
 
 export type ProfileId = 'lkp' | 'ln';

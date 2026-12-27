@@ -49,6 +49,9 @@ logo:
   transitionDurationMs: 1100
   transitionRotations: 3
   transitionZoom: 1.08
+  # Opaque backplates over logos burnt into acquired programmes. The LKP logo
+  # sits on the plate in its usual place. See README, "Covering source logos".
+  covers: []
 
 # Live German programme strip; no schedule rows or programme files are changed.
 comingUp:

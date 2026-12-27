@@ -210,6 +210,29 @@ original once its replacement is verified and installed.
 
 The supplied SVG is committed at [assets/logo/lkp-logo.svg](assets/logo/lkp-logo.svg). At broadcast startup it is rasterized once into `runtime/graphics`; the cached transparent PNG is then composited live, so source programmes remain untouched and future graphics can use the same live compositor. Width, position, opacity, transition duration, rotations, and zoom are in `config/lkp.yaml`.
 
+### Covering source logos
+
+Some acquired programmes carry their broadcaster's logo in the top-left corner.
+`logo.covers` in `config/lkp.yaml` draws an opaque backplate over it, from the
+first frame to the end of the credits, with the LKP (or LN) logo on top in its
+usual place. Programmes without a matching rule are unchanged.
+
+```yaml
+logo:
+  covers:
+    - shows: [rakosnicek]          # show IDs
+      area: { x: 90, y: 50, width: 220, height: 90 }
+    - broadcasters: [ČT]           # the acquisition's recorded broadcaster
+      area: { x: 80, y: 40, width: 200, height: 100 }
+```
+
+The first matching rule wins; a rule with both keys needs both. `area` is the
+source logo's box in pixels of the 1920x1080 broadcast frame. The values above
+are placeholders, so measure real ones. On the machine that holds the media,
+`node --import tsx scripts/sample-source-logos.ts --out DIR` writes a sheet of
+top-left corners for each show and broadcaster, with grid lines every 40 px and
+yellow ones every 200 px. It only reads the catalogue and media.
+
 ## Lundenburg Nacht
 
 The imported Pi configuration enables both profiles. LN shares the station's
