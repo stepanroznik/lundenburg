@@ -26,7 +26,7 @@ The runtime guard falls back to profile-approved continuity if an entry is missi
 
 ## Acquisition and storage
 
-`config/nacht-acquisition.yaml` extends the existing acquisition worker. It defines UnusualVideos, Kurzgesagt, Nightshift, Rational Animations, Kraut, the latest-only Břeclav bulletin, regional Mediathek searches, and manual-only sitcom/movie categories. Discovery resolves and persists each canonical YouTube channel ID. UnusualVideos numbering and Břeclav title matching are deterministic; other LN candidates use the configured existing classifier with structured validation, a bounded request budget and cached decisions. Low-confidence items stay pending review.
+`config/nacht-acquisition.yaml` extends the existing acquisition worker. It defines UnusualVideos, Kurzgesagt, Nightshift, Rational Animations, Kraut, the latest-only Břeclav bulletin, regional Mediathek searches, and manual-only sitcom/movie categories. Discovery resolves and persists each canonical YouTube channel ID. UnusualVideos numbering and Břeclav title matching are deterministic; other LN candidates use ChatGPT or Claude Haiku, picked at random with fallback ([AI.md](AI.md#claude-haiku-as-the-second-ln-curation-provider)), with structured validation, a bounded request budget and cached decisions. Low-confidence items stay pending review.
 
 The classifier allowance is 12 requests per batch and 120 per UTC day, configured
 in `config/channels.yaml`. The daily reset is midnight UTC (01:00 Prague time in

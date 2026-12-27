@@ -44,7 +44,7 @@ export class AcquisitionStore {
         const id = stableId(c.source, c.sourceId), now = Date.now();
         const previous = (this.catalogue.db.prepare('SELECT metadata_json,state,retry_at FROM acquisition_candidates WHERE id=?').get(id) as {metadata_json:string;state:string;retry_at:number}|undefined);
         if (previous) { const old = JSON.parse(previous.metadata_json); preserveEpisodeIdentity(old, c); preserveClassification(old, c);
-          if (!c.nachtClassification) { c.nachtClassification = old.nachtClassification; c.broadcastPolicy ??= old.broadcastPolicy; }
+          if (!c.nachtClassification) { c.nachtClassification = old.nachtClassification; c.nachtProvider = old.nachtProvider; c.broadcastPolicy ??= old.broadcastPolicy; }
           c.channelId ??= old.channelId;
         }
         this.catalogue.db.prepare(`INSERT INTO acquisition_candidates(id,source,source_id,url_identity,show_id,metadata_json,first_seen,last_seen)

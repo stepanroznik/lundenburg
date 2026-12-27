@@ -18,6 +18,20 @@ for (let i = 0; i < args.length; i++) {
 }
 if (limit < 1 || limit > 100) { console.error('--limit must be between 1 and 100.'); process.exit(1); }
 
+// `--watch` refreshes every 10 seconds; starting the Claude CLI that often is wasteful on a Pi.
+let providerCache;
+async function aiProviders(release, app) {
+  if (providerCache && Date.now() - providerCache.at < 60000) return providerCache.value;
+  const file = path.join(release, 'dist/src/ai/status.js');
+  if (!app.station?.classifier || !fs.existsSync(file)) return null;
+  let db;
+  try {
+    const { providerStatus } = await import(pathToFileURL(file));
+    db = new Database(app.storage.database, { readonly: true, fileMustExist: true });
+    providerCache = { at: Date.now(), value: await providerStatus(app.projectRoot, db) };
+    return providerCache.value;
+  } catch { return null; } finally { db?.close(); }
+}
 async function collect() {
   // Resolve on each refresh so a deployed acquisition fix is reflected immediately.
   const release = fs.realpathSync(process.env.LKP_ACQUISITION_RELEASE ?? '/home/lundenburg/lkp-content/current');
@@ -34,7 +48,7 @@ async function collect() {
     // Bypass constructors which create tables or migrate the production database.
     const catalogue = Object.assign(Object.create(LkpDatabase.prototype), { db });
     const store = Object.assign(Object.create(AcquisitionStore.prototype), { catalogue });
-    return db.transaction(() => {
+    return { release, app, report: db.transaction(() => {
       const at = Date.now(), files = store.files(), candidates = store.candidates();
       const states = new Map(db.prepare('SELECT key,value FROM acquisition_state').all().map(r => [r.key, r.value]));
       const media = catalogue.listMedia(false), byId = new Map(media.map(m => [m.id, m]));
@@ -129,12 +143,13 @@ async function collect() {
         nachtClassification,
         shows, newBytes, maxNewBytes: config.maxNewBytes, reserveBytes: config.reserveBytes, freeBytes, rate: config.downloadBytesPerSecond,
         readyTotal: ready.length, earliestRetry: delayed.length ? Math.min(...delayed.map(c => c.retryAt)) : null, next, reasons, recent };
-    })();
+    })() };
   } finally { db.close(); }
 }
 async function display() {
   try {
-    const report = await collect();
+    const { report: collected, release, app } = await collect();
+    const report = { ...collected, aiProviders: await aiProviders(release, app) };
     if (args.includes('--watch') && process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H');
     console.log(args.includes('--json') ? JSON.stringify(report, null, 2) : renderReport(report));
   } catch {
