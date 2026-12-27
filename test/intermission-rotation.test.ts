@@ -59,7 +59,7 @@ test('persistent insertion is idempotent and cold-start lookup finds the exact s
     assert.equal(db.currentAt(skit.endsAtMs)?.id,after[2]!.id);
   }finally{db.close();fs.rmSync(root,{recursive:true,force:true});}
 });
-test('intermissions play their own logo without an extra spinning corner overlay',()=>{
+test('intermissions play their own logo without an extra corner overlay',()=>{
   const c=config('/tmp/lkp-test');
   const e=buildScheduleEntries([item('a',1)],'s',1000,5000)[0]!;
   e.showId='lkp-intermissions';

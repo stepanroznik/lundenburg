@@ -32,7 +32,7 @@ The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s.
 - persistent SQLite catalogue, schedule, and actual playout log;
 - deterministic weighted scheduling, episode order, no gaps/overlaps, no adjacent repeat when another show exists, and append-only extension;
 - exact current-event lookup and cold-start seek;
-- live 1080p30 logo overlay, with a Junction Classic train animation only at real programme transitions;
+- live 1080p30 logo overlay, with the 01 rainbow L corner animation only at real programme transitions;
 - stable service/TS/ONID and elementary-stream PID configuration;
 - rolling TSDuck EIT input containing full event times and descriptions;
 - sidecar and embedded subtitle discovery (`cs`, `de`, `en`), with pass-through of genuine DVB bitmap inputs;
@@ -208,15 +208,15 @@ original once its replacement is verified and installed.
 
 ## Logo
 
-[Junction Classic](assets/logo/lkp-logo.svg) is shared by the player, printed guide and live overlay. The train stays in place while colour travels backwards through the L, K and P. The last frame matches the first. Cold starts, mid-programme resumes and LN use a still. Full-screen intermissions and breaks suppress the live overlay.
+The [LKP mark](assets/logo/lkp-logo.svg) is shared by the player, printed guide and live overlay. The selected variant is 01, the rainbow L with transparent crossings. Its 92×102 px corner occasionally unwraps over 9.3 seconds at about a quarter of eligible starts. Cold starts and mid-programme resumes are static, and LN uses a still. Full-screen intermissions and breaks suppress the live overlay.
 
-The shared artwork lives in `src/branding/Junction.tsx`. After editing it, run `node --import tsx scripts/junction.ts` to update the checked-in SVG. Run `node --import tsx scripts/preview-junction.ts` for a standalone silent review at `runtime/design-review/classic/index.html`. The ident in this review uses sample cue times. Published films require a separate production review and publication.
+The corner and ident share the pen in `src/branding/flow/pen.js`. In the five-second ident, Lundenburg slides into place in one motion. The ribbon arrives with Premium already printed on it and taps the s in Kids at 2.447 seconds. The final pose uses the outlined 6F artwork from `src/branding/flow/master.ts`. Short endings show that complete signature immediately.
 
-At widths up to 160 px the programme overlay uses the small-size artwork in `src/branding/JunctionCorner.tsx`. It keeps Classic’s train and timing with thicker strokes, a larger P opening and a fine white outline. The 120 px version is 73 px high. The preview script also writes `runtime/design-review/classic/corner.svg`. The standard SVG and full-screen ident keep the original proportions.
+Prewarm the overlay off air with `node --import tsx scripts/prepare-logo.ts`. Use `LKP_LOGO_BROWSER` to select a local Chromium executable. On a cache miss, playout immediately uses the static SVG. The live encoder never starts Chromium. The script checks both transparent sequences and the exact return to rest.
 
-Startup caches a finite PNG sequence in `runtime/graphics` for the configured width, opacity, frame rate and duration (2.2 seconds by default). Custom artwork stays static. The encoder reads the sequence only at programme changes and holds its final frame. The position and size in `config/lkp.yaml` are the defaults for clean pictures.
+Off-air preparation caches a finite PNG sequence in `runtime/graphics` for the configured width, opacity and frame rate. Custom artwork stays static. The encoder reads the sequence only at programme changes and holds its final frame. The position and size in `config/lkp.yaml` are the defaults for clean pictures.
 
-For sampled ČT, NDR, ORF, SWR and 3sat programmes, `src/logo-cover.ts` selects the original mark by catalogue ID, acquisition metadata and show. FFmpeg’s `delogo` interpolates the affected pixels from nearby picture edges after scaling and padding. The normal transparent station logo then sits over the repaired area at its configured size and opacity. This runs on the outgoing picture only and can soften fine detail. Clean overrides, unknown sources and full-screen breaks skip the repair.
+For sampled ČT, NDR, ORF, SWR and 3sat programmes, `src/logo-cover.ts` selects the original mark by catalogue ID, acquisition metadata and show. FFmpeg’s `delogo` interpolates the affected pixels from nearby picture edges after scaling and padding. A soft light is applied only behind the repaired marks. The normal transparent station logo then sits over the repaired area at its configured size and opacity. This runs on the outgoing picture only and can soften fine detail. Clean overrides, unknown sources and full-screen breaks skip the repair.
 
 Measure new marks in the padded 1920×1080 frame during the programme and credits. Check for different editions within a series. Use separate regions for separated elements, allow clear edge samples and verify pillarbox boundaries. Add a selection test and inspect the output at rest and during motion.
 

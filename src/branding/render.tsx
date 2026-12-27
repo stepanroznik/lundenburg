@@ -70,7 +70,7 @@ try {
       const temporary = output.replace(/\.mp4$/, '.partial.mp4');
       await renderMedia({ ...common, outputLocation: temporary, codec: 'h264', audioCodec: 'aac',
         audioBitrate, videoBitrate: mode === 'preview' ? '1800k' : app.video.bitrate,
-        pixelFormat: 'yuv420p', x264Preset: 'fast', concurrency: 1, scale: mode === 'preview' ? .5 : 1,
+        pixelFormat: 'yuv420p', x264Preset: 'fast', concurrency: Number(process.env.BRAND_CONCURRENCY) || 1, scale: mode === 'preview' ? .5 : 1,
         onProgress: ({ progress }) => { if (progress === 1) console.log(`${id}: rendered`); } });
       const normalized = temporary.replace('.partial.mp4', '.normalized.mp4');
       execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', temporary, '-map', '0:v:0', '-map', '0:a:0',
