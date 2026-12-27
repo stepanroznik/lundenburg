@@ -48,6 +48,7 @@
     "subtitles:prepare": "tsx src/subtitles-cli.ts prepare",
     "acquisition": "node scripts/acquisition-status.mjs",
     "acquisition:watch": "node scripts/acquisition-status.mjs --watch",
+    "branding:logo": "tsx scripts/build-lkp-logo.tsx",
     "branding:stills": "node --import tsx src/branding/render.tsx stills",
     "branding:preview": "node --import tsx src/branding/render.tsx preview",
     "branding:masters": "node --import tsx src/branding/render.tsx masters"
