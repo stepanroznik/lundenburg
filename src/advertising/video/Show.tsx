@@ -101,7 +101,7 @@ export function AdvertisingBumper({ film }: BumperProps) {
       {/* The actor remains visible beside the same animated logo used by the channel ident. */}
       {frame >= film.logoFrom && <svg x="785" y="477" width="1070" height="560" viewBox="0 0 1920 1080">
         <path d="M210 242C147 113 499 110 728 157S1298 68 1558 200S1832 550 1650 752S1094 862 826 897S202 822 159 635S273 371 210 242Z" fill="#fffdf1"/>
-        <Logo frame={frame-film.logoFrom} starts={[0,10,20]} background={false}/>
+        <Logo frame={frame-film.logoFrom} entrance background={false}/>
       </svg>}
       <path d="M279 976l373-8 14 71-379 13Z" fill="#ffe6a1" stroke="#debc72" strokeWidth="2"/>
       <circle cx="300" cy="991" r="7" fill="#fb1143"/>

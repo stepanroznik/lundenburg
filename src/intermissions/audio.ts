@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Film } from './model.js';
+import { identSync, identVoiceStarts } from './ident-timing.js';
 import { christmasMapBeats, parcelStarts } from './christmas-timing.js';
 
 export const publicRoot = path.resolve('runtime/weather/public');
@@ -29,7 +30,15 @@ export function effectsFor(f: Film): Effect[] {
       for(let i=0;i<3;i++)tone(beats.treats+.25+i*.2,620+i*140,.32,.035,0,0);
       tone(beats.starTurns,370,.25,.025,0,-.4);break;
     }
-    case 'ident': f.cues.forEach((c,i)=>tone(c.from/30+.1,[523.25,659.25,783.99][i]!, .5,.035,0,0)); break;
+    case 'ident':
+      // Original sting on the exact voice starts, plus quiet procedural foley for the approved 6F beats.
+      identVoiceStarts.forEach((t,i)=>tone(t+.1,[523.25,659.25,783.99][i]!,.5,.03,0,0));
+      foley('wood',identSync.lundenburg,.07,.02,260);
+      foley('wood',identSync.kids,.08,.022,320);
+      foley('snow',identSync.ribbon-.12,.3,.05);
+      foley('rubber',identSync.bonk,.22,.075,125);
+      tone(identSync.holdFrom,1046.5,Math.min(1.2,identSync.duration-identSync.holdFrom),.012,0,0);
+      break;
     case 'soap': splash(.3, f.logoFrom/30-.5, .025); break;
     case 'dam': foley('wood',.5,.12,.06,180); foley('wood',cue(f.cues.length-3)+.8,.14,.07,160); break;
     case 'biscuits': tone(cue(2)+.4,590,.12,.035); tone(cue(5)+.8,780,.15,.035); break;
@@ -104,7 +113,8 @@ export function mixAudio(film: Film, effects?: Effect[]): string {
     const file = path.join(publicRoot,cue.asset.audio);
     if (!fs.existsSync(file)) throw new Error(`Missing speech asset: ${file}`);
     args.push('-i',file);
-    filters.push(`[${index}:a]adelay=${Math.round(cue.from/film.fps*1000)}:all=1[a${index}]`);
+    const start = film.skit.kind === 'ident' && identVoiceStarts[index-1] !== undefined ? identVoiceStarts[index-1]! : cue.from/film.fps;
+    filters.push(`[${index}:a]adelay=${Math.round(start*1000)}:all=1[a${index}]`);
     index++;
   }
   filters.push(`[0:a]${Array.from({length:index-1},(_,i)=>`[a${i+1}]`).join('')}amix=inputs=${index}:normalize=0:duration=first,alimiter=limit=0.79:level=false:latency=true[out]`);

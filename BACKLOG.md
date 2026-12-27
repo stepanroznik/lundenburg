@@ -30,6 +30,8 @@ of the year they air.
 
 ## 2. Redesign the LKP logo and interstitial animations
 
+2026-12-27 — The selected 01 rainbow L with transparent crossings and the yellow-ended 6F ribbon are implemented in source, and masters are rendered. Check the published picture, readability and motion on a physical receiver before closing.
+
 Added 2026-11-28. The channel logo (`assets/logo/lkp-logo.svg`) and the
 interstitial/ident animations (`src/branding/`, `src/intermissions/`) should
 look more professional.
@@ -40,13 +42,13 @@ use the new design consistently.
 
 ## 3. Cover source-channel logos with the LKP logo
 
+2026-12-27 — The off-air version uses source-specific picture repair behind the transparent LKP logo. Reviewed 26 sample corners and checked the two ČT mark styles at two points in all 64 current episodes. Check other copies, moving detail and receiver output before closing.
+
 Added 2026-11-28. Programmes acquired from other broadcasters still show their
 channel logo in the top-left corner. Only the LKP logo should be visible.
 
-- Add LKP logo variants (sizes/backplates) that fully cover each source
-  broadcaster's logo position and size.
-- Choose the variant per source (show or acquisition source), so each
-  programme gets a cover that matches its original logo.
+- Keep the selected 01 rainbow L transparent with its normal corner animation.
+- Match the repair region to the source mark and skip known clean copies.
 - Check that the cover stays in place for the whole programme, including
   credits, and doesn't affect sources that have no logo.
 

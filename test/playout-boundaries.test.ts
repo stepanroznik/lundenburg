@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { LkpDatabase } from '../src/database.js';
+import { prepareLogo } from '../src/logo.js';
 import { runBroadcast } from '../src/playout.js';
 import { readPlayoutStatus, timingLabel, writePlayoutStatus } from '../src/playout-status.js';
 import { recoveryIntermission } from '../src/continuity.js';
@@ -63,6 +64,8 @@ test('a twelve-second shortfall starts the next piece immediately and recovers w
     try {
       const media = { ...item('a', 1, 15000), mediaPath: firstPath };
       db.replaceMedia([media]);
+      // Keep the first uncached SVG sequence build outside the timing fixture.
+      prepareLogo(c);
       const start = Date.now() + 400;
       const first = {
         id: 'short-programme', sequence: 0, mediaId: media.id, showId: media.showId,

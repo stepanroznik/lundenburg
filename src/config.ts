@@ -84,8 +84,7 @@ export function loadConfig(explicitPath?: string): AppConfig {
     logo: {
       path: resolveFromProject(projectRoot, stringValue(logo, 'path')), width: numberValue(logo, 'width'),
       left: numberValue(logo, 'left'), top: numberValue(logo, 'top'), opacity: numberValue(logo, 'opacity'),
-      transitionDurationMs: numberValue(logo, 'transitionDurationMs'), transitionRotations: numberValue(logo, 'transitionRotations'),
-      transitionZoom: numberValue(logo, 'transitionZoom'),
+      transitionDurationMs: numberValue(logo, 'transitionDurationMs'),
     },
     epg: {
       output: resolveFromProject(projectRoot, process.env.LKP_EPG_OUTPUT ?? stringValue(epg, 'output')), language: stringValue(epg, 'language'),
@@ -163,7 +162,7 @@ export function loadConfig(explicitPath?: string): AppConfig {
     if (!Number.isInteger(result.video[key]) || result.video[key] < 1) throw new Error(`video.${key} must be a positive integer`);
   }
   if (!Number.isInteger(result.logo.width) || result.logo.width < 1) throw new Error('logo.width must be a positive integer');
-  if (result.logo.transitionDurationMs <= 0 || result.logo.transitionZoom < 1) throw new Error('Logo transition requires positive duration and zoom >= 1');
+  if (result.logo.transitionDurationMs <= 0) throw new Error('Logo transition requires positive duration');
   if (result.logo.opacity < 0 || result.logo.opacity > 1) throw new Error('logo.opacity must be between 0 and 1');
   return result;
 }

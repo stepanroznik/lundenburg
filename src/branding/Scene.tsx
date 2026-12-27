@@ -80,7 +80,7 @@ function Morning({ t }: { t: number }) {
       {brandColors.slice(0, 5).map((v, i) => <path key={v} d={`M-${130 + i * 33} 0 A${130 + i * 33} ${130 + i * 33} 0 0 1 ${130 + i * 33} 0`}
         fill="none" stroke={v} strokeWidth="24" strokeLinecap="round" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - unfold}/>) }
     </g>
-    <g opacity={ramp(t, 6.1, 7.1)}><Logo frame={Math.max(0, (t - 6.05) * 30)} starts={[0, 16, 29]} background={false}/></g>
+    <g opacity={ramp(t, 6.1, 7.1)}><Logo frame={Math.max(0, (t - 6.05) * 30)} entrance background={false}/></g>
     <text x="960" y="931" textAnchor="middle" fontFamily="Fredoka" fontSize="39" fill="#004f4f" opacity={ramp(t, 7.7, 8.8)}>Guten Morgen, Lundenburg!</text>
   </>;
 }
@@ -114,7 +114,7 @@ function Bumper({ t, block, outro }: { t: number; block: ProgrammeBlock; outro: 
 export function BrandScene({ film, frame, fps = 30, block = 'heimat' }: { film: BrandFilm; frame: number; fps?: number; block?: ProgrammeBlock }) {
   const t = Math.max(0, frame / fps);
   return <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
-    {film === 'day-continuity' ? <Logo frame={999}/> : film === 'evening' ? <Evening t={t}/> : film === 'morning' ? <Morning t={t}/> : film === 'intro' || film === 'outro' ? <Bumper t={t} block={block} outro={film === 'outro'}/> : film === 'continuity' ? <>
+    {film === 'day-continuity' ? <Logo frame={(t % 10) * 30} entrance/> : film === 'evening' ? <Evening t={t}/> : film === 'morning' ? <Morning t={t}/> : film === 'intro' || film === 'outro' ? <Bumper t={t} block={block} outro={film === 'outro'}/> : film === 'continuity' ? <>
       <NightField t={30 / (2 * Math.PI) * Math.sin(t * 2 * Math.PI / 30)}/><Lockup t={10}/>
       <text x="960" y="850" textAnchor="middle" fontFamily={nacht.fonts.serif} fontSize="35" fill={c.gold}>Zeit zum Weitersehen.</text>
     </> : <>

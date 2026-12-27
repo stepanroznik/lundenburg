@@ -172,7 +172,7 @@ export interface AppConfig {
   };
   logo: {
     path: string; width: number; left: number; top: number; opacity: number;
-    transitionDurationMs: number; transitionRotations: number; transitionZoom: number;
+    transitionDurationMs: number;
   };
   epg: { output: string; language: string; refreshSeconds: number };
   teletext?: { enabled: boolean };

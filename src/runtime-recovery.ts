@@ -1,3 +1,5 @@
+import { DateTime } from 'luxon';
+import { bumperFor } from './advertising/rotation.js';
 import { rotationClipAt } from './intermissions/rotation.js';
 import fs from 'node:fs';
 import type {AdAsset,AppConfig,MediaItem,ScheduleEntry,PlayoutSegment} from './types.js';
@@ -29,7 +31,7 @@ export function playableRecovery(template:ScheduleEntry,from:number,until:number
  let segments:PlayoutSegment[]=[];let duration=0,showId='',title='',mediaId='';
  if(media){duration=editedDuration(media);showId=media.showId;title=media.episodeTitle;mediaId=media.id;segments=programmeSegments(media);}
  if(!media&&profile==='lkp'&&config.advertising?.enabled){
-  const bumper=bumpers.find(b=>fs.existsSync(b.mediaPath));
+  const bumper=bumperFor(bumpers.filter(b=>fs.existsSync(b.mediaPath)),DateTime.fromMillis(from,{zone:config.channel.timezone}).toISODate()!,template.sequence);
   const ad=ads.filter(a=>a.enabled&&(!a.ageSuitability||/^(all(?:-ages)?|family|children|toddler|preschool|0\+?)$/i.test(a.ageSuitability))&&bumper&&a.durationMs+bumper.durationMs<=budget&&adAvailableAt(a,from+bumper.durationMs)&&fs.existsSync(a.mediaPath)).sort((a,b)=>(state.uses.get(a.id)??0)-(state.uses.get(b.id)??0)||a.id.localeCompare(b.id))[0];
   if(ad&&bumper){duration=ad.durationMs+bumper.durationMs;showId='lkp-advertising';title=ad.title;mediaId=ad.id;segments=[{type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character},{type:'ad',mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]}];}
  }

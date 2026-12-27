@@ -1,47 +1,102 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import type { AppConfig } from './types.js';
 
-export interface PreparedLogo { path: string; width: number; height: number }
-
-// Cache only the transparent graphic, never programme pixels. Opacity and size
-// are applied once before transmission; animation and compositing remain live.
-export function prepareLogo(config: AppConfig): PreparedLogo {
-  const key = createHash('sha256').update(fs.readFileSync(config.logo.path))
-    .update(JSON.stringify([1, config.logo.width, config.logo.opacity])).digest('hex');
-  const directory = path.join(config.storage.runtimeDirectory, 'graphics');
-  fs.mkdirSync(directory, { recursive: true });
-  const output = path.join(directory, `${key}.png`);
-  if (!fs.existsSync(output)) {
-    const temporary = path.join(directory, `${key}-${randomUUID()}.png`);
-    try {
-      const result = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin',
-        '-threads', '1', '-i', config.logo.path, '-filter_threads', '1',
-        '-vf', `scale=${config.logo.width}:-1,format=rgba,colorchannelmixer=aa=${config.logo.opacity}`,
-        '-frames:v', '1', '-threads', '1', '-update', '1', temporary], { encoding: 'utf8', timeout: 30_000 });
-      if (result.status !== 0) throw new Error(`Logo preparation failed: ${result.error?.message ?? result.stderr}`);
-      fs.renameSync(temporary, output);
-    } finally {
-      fs.rmSync(temporary, { force: true });
-    }
-  }
-  const png = fs.readFileSync(output);
-  if (png.length < 24 || png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
-    throw new Error(`Invalid cached logo: ${output}`);
-  }
-  return { path: output, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+interface Artwork { path: string; sequence?: string }
+export interface PreparedLogo extends Artwork {
+  width: number;
+  height: number;
+  repaired?: Artwork & { dx: number; dy: number };
 }
 
-export interface LogoFrame { angleRadians: number; scale: number; progress: number }
+// Custom station art (including Nacht) always uses its own static file.
+const rainbow = 'e8d2be5b57cf859960a0386231d6ed4c8bc9b6cd23449b2244eac7a277f858b2';
+const even = (x: number) => 2 * Math.ceil(x / 2);
+const name = (i: number) => String(i).padStart(3, '0') + '.png';
 
-export function logoFrame(elapsedMs: number, durationMs: number, rotations: number, maximumScale: number): LogoFrame {
-  const progress = Math.max(0, Math.min(1, elapsedMs / durationMs));
-  const eased = 1 - Math.pow(1 - progress, 3);
-  return {
-    progress,
-    angleRadians: eased * Math.PI * 2 * rotations,
-    scale: 1 + (maximumScale - 1) * Math.sin(Math.PI * eased),
-  };
+function cacheMotion(temp: string, program: string, last: number, width: number, opacity: number) {
+  const chrome = [process.env.LKP_LOGO_BROWSER, path.join(os.homedir(), '.cache/ms-playwright/chromium-1187/chrome-linux/chrome'),
+    '/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(f => f && fs.existsSync(f));
+  if (!chrome) throw new Error('Chromium unavailable');
+  const html = path.join(temp, 'render.html');
+  const profile = path.join(temp, 'profile');
+  // The only script is the bundled pen. No media, URLs or custom SVG are evaluated.
+  fs.writeFileSync(html, `<!doctype html><body><script>${program}\ncornerFrames(${width},${opacity},${last})</script>`);
+  const dom = execFileSync(chrome, ['--headless', '--disable-gpu', '--disable-background-networking',
+    '--disable-extensions', '--no-first-run', '--no-sandbox', '--user-data-dir=' + profile,
+    '--dump-dom', pathToFileURL(html).href], { encoding: 'utf8', maxBuffer: 128 << 20, timeout: 60_000,
+    env: { ...process.env, HOME: temp, XDG_CONFIG_HOME: profile }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const result = JSON.parse(dom.split('<body>')[1]!.split('</body>')[0]!) as (number | [string, string])[];
+  if (result.length !== last + 1) throw new Error('Incomplete corner animation');
+  fs.rmSync(profile, { recursive: true, force: true });
+  fs.unlinkSync(html);
+  for (const [variant, folder] of ['clean', 'repaired'].entries()) {
+    const dir = path.join(temp, folder);
+    fs.mkdirSync(dir);
+    result.forEach((frame, i) => {
+      const file = path.join(dir, name(i));
+      if (typeof frame === 'number') fs.linkSync(path.join(dir, name(frame)), file);
+      else fs.writeFileSync(file, Buffer.from(frame[variant]!, 'base64'));
+    });
+    const w = variant ? width + 2 * even(width * 1.65) : width;
+    const h = Math.round(width * 1124 / 1010) + (variant ? 2 * even(width * .43) : 0);
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', path.join(dir, name(0)),
+      '-vf', `crop=${w}:${h}:0:0`, '-threads', '1', path.join(dir, 'still.png')]);
+  }
+}
+
+// Prewarm once off air. FFmpeg reads only the finite sequence or a compact
+// still, then holds the last frame. A missing renderer cannot take playout down.
+export function prepareLogo(config: AppConfig, cachedOnly = false): PreparedLogo {
+  const { width, opacity, transitionDurationMs } = config.logo;
+  const source = fs.readFileSync(config.logo.path);
+  const animated = createHash('sha256').update(source).digest('hex') === rainbow;
+  const last = animated ? Math.ceil(config.video.fps * transitionDurationMs / 1000) : 0;
+  if (!Number.isSafeInteger(last) || last < 0 || last > 600) throw new Error('Invalid logo animation frame count');
+  const program = animated ? ['pen', 'corner'].map(file =>
+    fs.readFileSync(new URL(`./branding/flow/${file}.js`, import.meta.url), 'utf8').replace('export function createPen', 'function createPen')
+      .replace(/^\/\/# sourceMappingURL=.*$/gm, '')).join('\n') : '';
+  const key = createHash('sha256').update(source).update(program).update(JSON.stringify([6, width, opacity, last])).digest('hex');
+  const root = path.join(config.storage.runtimeDirectory, 'graphics');
+  const directory = path.join(root, key);
+  fs.mkdirSync(root, { recursive: true });
+  if (!animated) return staticLogo(config, root, key);
+  // Never wait on Chromium inside the live encoder watchdog. A station
+  // without a prewarmed cache can still put the correct L on screen.
+  if (cachedOnly && !fs.existsSync(directory)) {
+    console.warn('Motion cache missing. Using the static L until the next prewarmed start.');
+    return staticLogo(config, root, key);
+  }
+  if (!fs.existsSync(directory)) {
+    const temp = fs.mkdtempSync(path.join(root, 'logo-'));
+    try {
+      try { cacheMotion(temp, program, last, width, opacity); }
+      catch (error) {
+        console.warn('Using the still L because motion preparation failed:', String(error).slice(0, 180));
+        return staticLogo(config, root, key);
+      }
+      try { fs.renameSync(temp, directory); } catch (error) {
+        if (!fs.existsSync(directory)) throw error;
+      }
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+  }
+  const art = (variant: string) => ({ path: path.join(directory, variant, 'still.png'), sequence: path.join(directory, variant, '%03d.png') });
+  return { ...art('clean'), width, height: Math.round(width * 1124 / 1010),
+    repaired: { ...art('repaired'), dx: even(width * 1.65), dy: even(width * .43) } };
+}
+
+function staticLogo(config: AppConfig, root: string, key: string): PreparedLogo {
+  const { width, opacity } = config.logo;
+  const file = path.join(root, key + '.png');
+  if (!fs.existsSync(file)) {
+    const tmp = file + '.' + process.pid + '.png';
+    execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', config.logo.path, '-filter_threads', '1',
+      '-vf', `scale=${width}:-1,format=rgba,colorchannelmixer=aa=${opacity}`, '-threads', '1', tmp], { timeout: 30_000 });
+    fs.renameSync(tmp, file);
+  }
+  return { path: file, width, height: fs.readFileSync(file).readUInt32BE(20) };
 }
