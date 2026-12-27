@@ -6,7 +6,6 @@ import type { AppConfig, OutputMode } from './types.js';
 import { defaultComingUpConfig, validateComingUpConfig } from './coming-up.js';
 import { loadChildrenConfig } from './children-policy.js';
 import { loadStationConfig } from './channels.js';
-import { validateLogoCovers } from './logo-cover.js';
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -87,7 +86,6 @@ export function loadConfig(explicitPath?: string): AppConfig {
       left: numberValue(logo, 'left'), top: numberValue(logo, 'top'), opacity: numberValue(logo, 'opacity'),
       transitionDurationMs: numberValue(logo, 'transitionDurationMs'), transitionRotations: numberValue(logo, 'transitionRotations'),
       transitionZoom: numberValue(logo, 'transitionZoom'),
-      covers: validateLogoCovers(logo.covers),
     },
     epg: {
       output: resolveFromProject(projectRoot, process.env.LKP_EPG_OUTPUT ?? stringValue(epg, 'output')), language: stringValue(epg, 'language'),

@@ -12,7 +12,6 @@ import { refreshChildrenAge } from './children-settings.js';
 import { playableRecovery, recoveryState } from './runtime-recovery.js';
 import { ensureSchedule, readBumpers } from './schedule.js';
 import { prepareLogo, type PreparedLogo } from './logo.js';
-import { logoCoverFor, plateRect, preparePlate } from './logo-cover.js';
 import { channelEntryAllowed, loadStationConfig, profileConfig, profileWindow } from './channels.js';
 import { adAvailableAt } from './advertising/availability.js';
 import { stationAssets } from './channel-schedule.js';
@@ -144,16 +143,6 @@ export function buildFfmpegArgs(
     const splice = spliceSoughtFilters(spliceRanges, videoInputs, audioInputs);
     filter = [...splice, filter.replace('[0:v:0]', '[spliceVideo]'), '[spliceAudio]apad=packet_size=512[spliceAudioPadded]'].join(';');
     audioMap = '[spliceAudioPadded]';
-  }
-  const cover = intermission ? undefined : logoCoverFor(config.logo.covers, entry, media);
-  if (cover) {
-    // A static layer below the bug: it is complete from the first frame, stays
-    // put during the bug animation, and repeats until the programme ends.
-    const rect = plateRect(cover, config, logo);
-    args.push('-threads', '1', '-framerate', String(config.video.fps), '-i', preparePlate(rect, config));
-    filter = filter.replace('[base][bug]overlay=',
-      `[base][${nextInput++}:v:0]overlay=x=${rect.x}:y=${rect.y}:eval=init:eof_action=repeat:repeatlast=1:format=yuv420[covered];` +
-      '[covered][bug]overlay=');
   }
   if (comingUp && !intermission) {
     const strip = comingUpFilter(comingUp, config, nextInput, 'programme');
