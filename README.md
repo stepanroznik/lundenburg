@@ -214,7 +214,9 @@ The shared artwork lives in `src/branding/Junction.tsx`. After editing it, run `
 
 Startup caches a finite PNG sequence in `runtime/graphics` for the configured width, opacity, frame rate and duration (2.2 seconds by default). Custom artwork stays static. The encoder reads the sequence only at programme changes and holds its final frame. The position and size in `config/lkp.yaml` are the defaults for clean pictures.
 
-For known broadcaster marks, `src/logo-cover.ts` selects an opaque plate by catalogue ID, acquisition metadata and show. It measures the rectangle after scaling and padding to 1920×1080. The plate stays fixed under the logo through every content and credits segment. Unknown sources get no plate. For a new source, inspect the upper-left corner during the show and credits, check for clean copies and add a rule and test. Explicit null overrides exempt individual clean masters. LN retains its own mark on a navy plate.
+For sampled ČT, NDR, ORF, SWR and 3sat programmes, `src/logo-cover.ts` selects the original mark by catalogue ID, acquisition metadata and show. FFmpeg’s `delogo` interpolates the affected pixels from nearby picture edges after scaling and padding. The normal transparent station logo then sits over the repaired area at its configured size and opacity. This runs on the outgoing picture only and can soften fine detail. Clean overrides, unknown sources and full-screen breaks skip the repair.
+
+Measure new marks in the padded 1920×1080 frame during the programme and credits. Check for different editions within a series. Use separate regions for separated elements, allow clear edge samples and verify pillarbox boundaries. Add a selection test and inspect the output at rest and during motion.
 
 ## Lundenburg Nacht
 

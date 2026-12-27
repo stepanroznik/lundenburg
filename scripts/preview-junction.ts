@@ -19,10 +19,10 @@ header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header
 h1{font-size:26px;font-weight:550}button{font:inherit;background:white;color:inherit;border:0;border-radius:22px;padding:9px 18px;cursor:pointer}
 button[aria-pressed=true],#run{color:white;background:#004f4f}main{background:#fffcf4;aspect-ratio:16/9;display:grid;place-items:center;overflow:hidden;border-radius:16px;margin:12px 0 20px}
 svg{display:block;width:100%;height:auto}main[data-mode="0"] svg{width:63%}main[data-mode="2"]{background:linear-gradient(130deg,#1d645a,#42729e 45%,#942245);place-items:start;padding:5%}
-main[data-mode="2"] svg{background:#fffcf4;width:188px;height:88px;padding:2px;max-width:100%}input{flex:1;accent-color:#004f4f;min-width:80px}output{font-variant-numeric:tabular-nums}p{font-size:15px}</style>
-<header><h1>Junction Classic</h1><nav><button>Train</button><button>Ident</button><button>ORF ON cover</button></nav></header>
+main[data-mode="2"] svg{width:6.944%;opacity:.88}input{flex:1;accent-color:#004f4f;min-width:80px}output{font-variant-numeric:tabular-nums}p{font-size:15px}</style>
+<header><h1>Junction Classic</h1><nav><button>Train</button><button>Ident</button><button>On screen</button></nav></header>
 <main></main><footer><button id="run">Replay</button><input type="range" min="0" aria-label="Frame"><output></output></footer>
-<p>Silent design preview · 30 fps · The ident uses sample voice timings. The cover shows a fixed 188 × 88 px area.</p>
+<p>Silent design preview · 30 fps · The ident uses sample voice timings. On screen shows the relative size of a 120 px logo at 1080p.</p>
 <script>
 const motion=${JSON.stringify(motion)}, ident=${JSON.stringify(ident)};
 const stage=document.querySelector('main'), buttons=[...document.querySelectorAll('nav button')], slider=document.querySelector('input'), run=document.querySelector('#run');
