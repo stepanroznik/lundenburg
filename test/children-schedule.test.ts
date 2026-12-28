@@ -1,3 +1,5 @@
+import { episodeMotion, programmeMotion } from '../src/playout.js';
+import { presentedBreaks } from '../src/advertising/rotation.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,7 +23,7 @@ const ms=(s:string)=>DateTime.fromISO(s,{zone:'Europe/Prague'}).toMillis();
 function fixture(age=3) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'lkp-ages-')),app=config(root);
   app.children=loadChildrenConfig(path.resolve('.'))!;app.children.targetAgeYears=age;
-  Object.assign(app.children,{minimumFlexibleEpisodeSeconds:0,minimumEpisodeRepeatHours:0,maximumEpisodePlaysPerDay:0,maximumAdPlaysPerDay:0,adBreakEveryMinutes:0,balanceShows:false});
+  Object.assign(app.children,{minimumFlexibleEpisodeSeconds:0,minimumEpisodeRepeatHours:0,maximumEpisodePlaysPerDay:0,maximumAdPlaysPerDay:0,adBreakEveryMinutes:0,balanceShows:false,identBetweenEpisodes:false});
   app.station=loadStationConfig(path.resolve('.'))!;app.station.enabled=true;app.station.avoidHandoverLogoPadding=false;
   const video=path.join(root,'continuity.mp4');fs.writeFileSync(video,'fixture');
   app.station.assetManifest=path.join(root,'assets.json');
@@ -475,13 +477,30 @@ test('hard filler lookahead closes three whole ad pods followed by one film',()=
     f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:30,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
     const media=f.media.filter(m=>m.showId==='bluey');
     const ad={id:'only-ad',title:'Curated ad',sourceUrl:'https://example.test/ad',language:'de',durationMs:25_000,mediaPath:media[0]!.mediaPath,enabled:true,tags:[],sourceMetadata:{}};
-    const fillers={ads:[ad],clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath:media[0]!.mediaPath,durationMs:5000}]};
+    const fillers={ads:[ad],clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:(['haluschka','sisi','schalinka','knurpsi'] as const).map(character=>{
+      const mediaPath=path.join(f.root,character+'.mp4');fs.writeFileSync(mediaPath,'');return {character,mediaPath,durationMs:5000};
+    })};
     const start=ms('2026-10-26T07:30'),end=start+7*60_000+101_000;
     const rows=buildChildrenSchedule(media,'three-pod-close',start,end,0,[],f.app,fillers);
     assert.deepEqual(validateTimeline(rows),[]);assert.equal(rows.at(-1)!.endsAtMs,end);
     assert.equal(rows.filter(e=>e.showId==='lkp-advertising').length,3);
     assert.equal(rows.filter(e=>e.showId==='lkp-intermissions').length,1);
     assert.equal(rows[0]!.showId,'bluey');
+    const pods = rows.filter(e=>e.showId==='lkp-advertising');
+    assert.equal(new Set(pods.map(e=>e.mediaPath)).size,3);
+    const legacy = pods.map(e=>{
+      const row = structuredClone(e), first = row.playoutPlan!.segments[0]!;
+      if (first.type !== 'ad-ident') throw Error('Missing bumper');
+      first.character='haluschka';first.mediaPath=row.mediaPath=fillers.bumpers[0]!.mediaPath;
+      return row;
+    });
+    const restore = (entry:ScheduleEntry) => presentedBreaks(entry, f.app.channel.timezone,
+      () => [...fillers.bumpers].reverse(), (_from,to) => legacy.filter(row=>row.startsAtMs<to));
+    assert.deepEqual(legacy.map(restore),pods);
+    assert.deepEqual(restore(structuredClone(legacy[2]!)),pods[2],'cold restart can resolve the third break independently');
+    assert.equal(new Set(legacy.map(e=>e.mediaPath)).size,1,'committed rows remain untouched');
+    assert.deepEqual(presentedBreaks(legacy[0]!, f.app.channel.timezone,
+      () => [{character:'sisi',mediaPath:'wrong-length.mp4',durationMs:4000}], () => []),legacy[0]);
   }finally{f.close();}
 });
 
@@ -559,5 +578,30 @@ test('Christmas films use flexible programme boundaries, keep clock anchors and 
     assert.equal(locatePlayoutPosition(current.playoutPlan!,17_000)?.offsetMs,17_000);
     const outside=buildScheduleEntries(f.media,'christmas',ms('2026-12-26T06:00'),ms('2026-12-27T06:00'),0,[],schedulePlanning(f.db,f.app));
     assert.ok(outside.every(e=>!holidayIds.some(id=>e.mediaId===`intermission-${id}`)));
+  }finally{f.close();}
+});
+
+test('touching episodes alternate the full ident with the corner logo animation',()=>{
+  const f=fixture();try {
+    f.app.children!.identBetweenEpisodes=true;
+    const rows=buildChildrenSchedule(f.media,'joins',ms('2026-10-26T09:30'),ms('2026-10-26T12:30'),0,[],f.app);
+    assert.deepEqual(validateTimeline(rows),[]);
+    let idents=0,motions=0;
+    for(const e of rows){
+      const parts=e.playoutPlan!.segments;
+      assert.equal(parts.reduce((sum,x)=>sum+x.durationMs,0),e.durationMs);
+      const joins=parts.flatMap((x,i)=>i && x.type==='content' ? [parts[i-1]!.type==='intermission'?'ident':episodeMotion(parts,i)==='always'?'logo':'nothing'] : []);
+      assert.ok(joins.every((x,i)=>x!=='nothing' && x!==joins[i-1]),joins.join());
+      idents+=joins.filter(x=>x==='ident').length;motions+=joins.filter(x=>x==='logo').length;
+    }
+    assert.ok(idents>1 && motions>1);
+    // Two programmes never touch without one of the two, and an ident needs no second flourish.
+    rows.forEach((e,i)=>{
+      const before=rows[i-1];if(!before?.playoutPlan?.assembly?.sources.length || !e.playoutPlan!.assembly!.sources.length)return;
+      assert.equal(programmeMotion(before,e),'always');
+    });
+    const ident={...rows[0]!,showId:'lkp-intermissions',mediaId:'intermission-01-channel-ident'};
+    assert.equal(programmeMotion(ident,rows[1]!),false);
+    assert.ok(rows.every((e,i)=>e.showId!=='lkp-intermissions'||rows[i-1]?.showId!=='lkp-intermissions'));
   }finally{f.close();}
 });

@@ -32,7 +32,7 @@ The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s.
 - persistent SQLite catalogue, schedule, and actual playout log;
 - deterministic weighted scheduling, episode order, no gaps/overlaps, no adjacent repeat when another show exists, and append-only extension;
 - exact current-event lookup and cold-start seek;
-- live 1080p30 logo overlay, with a three-rotation/ease-out zoom animation only at real programme transitions;
+- live 1080p30 logo overlay, with the 01 rainbow L corner animation only at real programme transitions;
 - stable service/TS/ONID and elementary-stream PID configuration;
 - rolling TSDuck EIT input containing full event times and descriptions;
 - sidecar and embedded subtitle discovery (`cs`, `de`, `en`), with pass-through of genuine DVB bitmap inputs;
@@ -208,7 +208,17 @@ original once its replacement is verified and installed.
 
 ## Logo
 
-The supplied SVG is committed at [assets/logo/lkp-logo.svg](assets/logo/lkp-logo.svg). At broadcast startup it is rasterized once into `runtime/graphics`; the cached transparent PNG is then composited live, so source programmes remain untouched and future graphics can use the same live compositor. Width, position, opacity, transition duration, rotations, and zoom are in `config/lkp.yaml`.
+The [LKP mark](assets/logo/lkp-logo.svg) is shared by the player, printed guide and live overlay. The selected variant is 01, the rainbow L with transparent crossings. Its 92×102 px corner occasionally unwraps over 9.3 seconds at about a quarter of eligible starts, and wherever two episodes touch without an ident between them. Cold starts and mid-programme resumes are static, and LN uses a still. Full-screen intermissions and breaks suppress the live overlay.
+
+The corner and ident share the pen in `src/branding/flow/pen.js`. In the five-second ident, Lundenburg slides into place in one motion. The ribbon arrives with Premium already printed on it and taps the s in Kids at 2.447 seconds. The final pose uses the outlined 6F artwork from `src/branding/flow/master.ts`. Short endings show that complete signature immediately, over the blurred last scene of the film.
+
+Prewarm the overlay off air with `node --import tsx scripts/prepare-logo.ts`. Use `LKP_LOGO_BROWSER` to select a local Chromium executable. On a cache miss, playout immediately uses the static SVG. The live encoder never starts Chromium. The script checks both transparent sequences and the exact return to rest.
+
+Off-air preparation caches a finite PNG sequence in `runtime/graphics` for the configured width, opacity and frame rate. Custom artwork stays static. The encoder reads the sequence only at programme changes and holds its final frame. The position and size in `config/lkp.yaml` are the defaults for clean pictures.
+
+For sampled ČT, NDR, ORF, SWR and 3sat programmes, `src/logo-cover.ts` selects the original mark by catalogue ID, acquisition metadata and show. FFmpeg’s `delogo` interpolates the affected pixels from nearby picture edges after scaling and padding. The repaired area then melts into the picture through one round patch around the logo and the source mark: a light blur fades out over 46 px and a strong one sits towards the middle. A long mark makes the patch taller as well as wider. Where a file carries black bars, the bar is painted black again and the logo's light ends at the picture edge. A mark that sat on the bar moves the LKP logo fully into the picture. A faint light in the shape of the logo is applied only behind the repaired marks. The normal transparent station logo then sits over the repaired area at its configured size and opacity. This runs on the outgoing picture only and can soften fine detail. Clean overrides, unknown sources and full-screen breaks skip the repair.
+
+Measure new marks in the padded 1920×1080 frame during the programme and credits. Check for different editions within a series. Use separate regions for separated elements, allow clear edge samples and verify pillarbox boundaries. Add a selection test and inspect the output at rest and during motion.
 
 ## Lundenburg Nacht
 

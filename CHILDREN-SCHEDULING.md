@@ -112,6 +112,11 @@ are checked at each spot’s actual start. No two LKP intermissions may touch,
 including across clock slots, rebuild boundaries and weather publication. A
 SQLite trigger also rejects stale acquisition workers that try to reintroduce them.
 
+With `identBetweenEpisodes`, episodes in a block and programmes that touch are
+always set apart: every other join gets the full channel ident, the others the
+corner logo's unwrap animation. The scheduler plans the idents and playout adds
+the animation at every join without one.
+
 Nacht handovers and already committed weather boundaries remain immutable. Only
 a finite published station ident may be bounded there. Programmes and ads are never truncated to hit the clock. If no eligible
 programme or usable fillers exist, generation fails and preserves the existing

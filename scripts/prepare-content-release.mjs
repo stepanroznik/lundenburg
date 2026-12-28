@@ -27,6 +27,10 @@ export function prepareRelease(baseline, destination, repository) {
   const appPath = path.join(destination, 'config/lkp.yaml');
   const app = parse(fs.readFileSync(appPath, 'utf8'));
   const sourceApp = parse(fs.readFileSync(path.join(repository, 'config/lkp.yaml'), 'utf8'));
+  if (sourceApp.logo && app.logo) {
+    app.logo.width = sourceApp.logo.width;
+    app.logo.transitionDurationMs = sourceApp.logo.transitionDurationMs;
+  }
   if (sourceApp.comingUp) app.comingUp = sourceApp.comingUp;
   if (app.media && Array.isArray(sourceApp.media?.subtitleLanguages)) app.media.subtitleLanguages = sourceApp.media.subtitleLanguages;
   if (sourceApp.schedule.spokenLanguageTargets) app.schedule.spokenLanguageTargets = sourceApp.schedule.spokenLanguageTargets;

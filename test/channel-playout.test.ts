@@ -57,7 +57,9 @@ test('dusk handover keeps one output, aligned wall-clock events and continuous T
         'station-continuity', ident, 'ln', 'gap'),
     ]);
     const output = path.join(root, 'channel.ts');
-    await runBroadcast(db, app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output, maxSeconds: 8.5, pastOffsetMs });
+    // Allow the full 10-second fixture plus the 500 ms start delay. Stopping
+    // inside the damaged slot races its failure check against preview shutdown.
+    await runBroadcast(db, app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output, maxSeconds: 11.5, pastOffsetMs });
     const attempts = db.listPlayback(start, switchAt + 7000);
     assert.deepEqual(attempts.slice(0, 3).map(e => e.scheduleEntryId), ['kids', 'dusk', 'night']);
     for (const id of ['kids', 'dusk', 'night']) assert.equal(attempts.filter(e => e.scheduleEntryId === id).length, 1,

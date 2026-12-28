@@ -42,13 +42,11 @@ video:
 
 logo:
   path: ./assets/logo/lkp-logo.svg
-  width: 120
+  width: 92
   left: 96
   top: 54
   opacity: 0.88
-  transitionDurationMs: 1100
-  transitionRotations: 3
-  transitionZoom: 1.08
+  transitionDurationMs: 9300
 
 # Live German programme strip; no schedule rows or programme files are changed.
 comingUp:
