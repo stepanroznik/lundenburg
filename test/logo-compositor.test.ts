@@ -113,7 +113,7 @@ test('the blur matte covers each source rectangle and fades out softly instead o
     const { filters } = treatment;
     const matte = filters.slice(filters.indexOf('color=black:s='), filters.indexOf('[wide]'));
     const [, width, height] = matte.match(/s=(\d+)x(\d+)/)!.map(Number);
-    const [, left, top] = filters.match(/overlay=(\d+):(\d+)$/)!.map(Number);
+    const [, left, top] = filters.match(/overlay=(\d+):(\d+):format=yuv420$/)!.map(Number);
     const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex', matte, '-frames:v', '1',
       '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 4000000, timeout: 30000 });
     assert.equal(result.status, 0, result.stderr.toString());
