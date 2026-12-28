@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
-import { introducedShows } from '../src/intermissions/trailers/intros.js';
+import { introducedShows, trailerVoice } from '../src/intermissions/trailers/intros.js';
 import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
 import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
@@ -28,7 +28,7 @@ test('a same-day trailer uses a real whole intermission and the scheduled civil 
   assert.equal(chosen.trailer.time, '08:25');
   assert.equal(chosen.trailer.language, 'cs');
   assert.equal(chosen.trailer.presenter, 'schalinka');
-  assert.match(chosen.trailer.line, /Dnes v 08:25/);
+  assert.match(chosen.trailer.line, /Dnes v 8:25/);
   assert.equal(chosen.trailer.frames, 300);
   assert.equal(matchesTrailerPlacement(slot, target, chosen, zone), true);
   assert.notEqual(trailerSpec({ ...target, startsAtMs: targetStart + 60_000 }, slot, zone)?.id, chosen.trailer.id);
@@ -119,7 +119,7 @@ test('an announcement has its own line and master, and an approved ordinary trai
   const plan = planTrailers([earlier, slot, target], [programme], zone, earlier.startsAtMs, new Set([ordinary.id]), announced);
   assert.equal(plan.placements.length, 2);
   const news = plan.placements.find(placement => placement.trailer.announcement)!;
-  assert.match(news.trailer.line, /^Nové díly: .+! Dnes v 08:25\.$/);
+  assert.match(news.trailer.line, /^Nové díly: .+! Dnes v 8:25\.$/);
   assert.notEqual(news.trailer.id, ordinary.id);
   assert.notEqual(trailerSpec(target, slot, zone, { kind: 'new-season', season: 3 })?.id,
     trailerSpec(target, slot, zone, { kind: 'new-season', season: 2 })?.id);
@@ -130,8 +130,9 @@ test('an announcement has its own line and master, and an approved ordinary trai
 
 test('every introduced show says what it is, and the whole line fits the shortest slot', () => {
   const shortest = { ...slot, durationMs: minimumSlotMs, endsAtMs: slotStart + minimumSlotMs };
-  for (const { showId, language } of introducedShows()) {
+  for (const { showId, presenter, language } of introducedShows()) {
     const spec = trailerSpec({ ...target, showId, showTitle: 'Die Sendung mit dem Elefanten', audioLanguage: language }, shortest, zone)!;
+    assert.equal(spec.presenter, presenter);
     assert.ok(spec.line.length <= 122, `${showId}: ${spec.line}`);
     assert.match(spec.line.slice(spec.timeAt), /^(Heute|Dnes)/);
     assert.ok(spec.timeAt > spec.title.length + 20, showId);
@@ -139,9 +140,8 @@ test('every introduced show says what it is, and the whole line fits the shortes
   assert.equal(trailerSlot({ ...slot, durationMs: 5_000, endsAtMs: slotStart + 5_000 }), false);
   const rachel = trailerSpec({ ...target, showId: 'ms-rachel', showTitle: 'Ms Rachel / Songs for Littles', audioLanguage: 'en' }, slot, zone)!;
   assert.equal(rachel.title, 'Ms Rachel');
-  assert.equal(rachel.line, 'Ms Rachel! Singen, klatschen und erste englische Wörter lernen. Heute um 8 Uhr 25.');
-  assert.equal(rachel.language, 'de');
-  assert.ok(['knurpsi', 'sisi'].includes(rachel.presenter));
+  assert.equal(rachel.line, 'Ms Rachel! Spievame, tlieskame a učíme sa prvé anglické slová. Dnes o 8:25.');
+  assert.equal(rachel.presenter, 'haluschka');
 });
 
 test('footage loses side bars and the broadcaster logo in one 16:9 crop', () => {
@@ -160,4 +160,16 @@ test('footage loses side bars and the broadcaster logo in one 16:9 crop', () => 
   marked.fill(255, 5 * 160 + 12, 5 * 160 + 30);
   assert.equal(sideBars(marked), 0);
   assert.equal(sideBars(marked, 124), 21 / 160);
+});
+
+test('presenters share the shows evenly and keep their own language', () => {
+  const counts = new Map<string, number>();
+  for (const { presenter } of introducedShows()) counts.set(presenter, (counts.get(presenter) ?? 0) + 1);
+  assert.equal(counts.size, 4);
+  assert.ok(Math.max(...counts.values()) - Math.min(...counts.values()) <= 2);
+  assert.deepEqual(trailerVoice('bluey', 'en'), { presenter: 'schalinka', language: 'cs' });
+  assert.deepEqual(trailerVoice('der-kleine-maulwurf', 'zxx'), { presenter: 'haluschka', language: 'sk' });
+  assert.equal(trailerVoice('bluey', 'de')?.language, 'de');
+  assert.equal(trailerVoice('anything', 'fr'), undefined);
+  assert.equal(trailerVoice('anything'), undefined);
 });

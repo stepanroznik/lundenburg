@@ -2,11 +2,12 @@ import { DateTime } from 'luxon';
 import { isCatalogueMovie } from '../../catalogue.js';
 import type { CharacterId } from '../../characters/types.js';
 import type { MediaItem, ScheduleEntry } from '../../types.js';
-import { normalizeLanguage, stableId } from '../../util.js';
+import { stableId } from '../../util.js';
 import { intermissionShowId } from '../rotation.js';
 import type { Announcement } from './announcements.js';
 import { trailerFps } from './display.js';
-import { trailerIntro, trailerTitle } from './intros.js';
+import { trailerIntro, trailerTitle, trailerVoice, type TrailerLanguage } from './intros.js';
+export type { TrailerLanguage } from './intros.js';
 
 export const trailerRevision = 2;
 export { trailerFps } from './display.js';
@@ -17,8 +18,6 @@ export const minimumNoticeMs = 5 * 60_000;
 const maximumNoticeMs = 3 * 3_600_000;
 export const minimumTrailerSpacingMs = 30 * 60_000;
 const idealNoticeMs = 30 * 60_000;
-const presenters = { de: 'knurpsi', cs: 'schalinka', sk: 'haluschka' } as const satisfies Record<string, CharacterId>;
-export type TrailerLanguage = keyof typeof presenters;
 export interface TrailerSpec {
   id: string;
   showId: string;
@@ -46,14 +45,6 @@ export interface TrailerPlan {
   unplaced: Array<{ showId: string; title: string; language?: TrailerLanguage; reason: string }>;
 }
 
-/** The language the presenter speaks. No presenter speaks English, so English shows are introduced in German. */
-export function trailerLanguage(language?: string): TrailerLanguage | undefined {
-  if (language === 'zxx' || language === 'neutral') return 'de';
-  const code = normalizeLanguage(language);
-  if (code === 'en') return 'de';
-  return code && Object.hasOwn(presenters, code) ? code as TrailerLanguage : undefined;
-}
-
 export function trailerTime(ms: number, zone: string): string {
   return DateTime.fromMillis(ms, { zone }).toFormat('HH:mm');
 }
@@ -71,8 +62,9 @@ const announcementLines: Record<Announcement['kind'], Record<TrailerLanguage, (t
 
 export function trailerSpec(target: ScheduleEntry, slot: ScheduleEntry, zone: string,
   announcement?: Announcement): TrailerSpec | undefined {
-  const language = trailerLanguage(target.audioLanguage);
-  if (!language) return undefined;
+  const voice = trailerVoice(target.showId, target.audioLanguage);
+  if (!voice) return undefined;
+  const { presenter, language } = voice;
   const title = trailerTitle(target.showId, target.showTitle, language);
   if (!title || title.length > 95) return undefined;
   const time = trailerTime(target.startsAtMs, zone);
@@ -80,10 +72,9 @@ export function trailerSpec(target: ScheduleEntry, slot: ScheduleEntry, zone: st
   const hour = Number(time.slice(0, 2)), minute = time.slice(3);
   const when = {
     de: `Heute um ${hour} Uhr${minute === '00' ? '' : ` ${minute}`}`,
-    cs: `Dnes v ${time}`,
-    sk: `Dnes o ${time}`,
+    cs: `Dnes ${[2, 3, 4, 12, 13, 14, 20, 21, 22, 23].includes(hour) ? 've' : 'v'} ${hour}:${minute}`,
+    sk: `Dnes o ${hour}:${minute}`,
   }[language];
-  const presenter = language === 'de' && Number.parseInt(stableId(target.showId).slice(0, 2), 16) % 2 ? 'sisi' : presenters[language];
   const opening = announcement ? announcementLines[announcement.kind][language](title) : `${title}!`;
   const lead = [opening, trailerIntro(target.showId, language)].filter(Boolean).join(' ');
   const line = `${lead} ${when}.`;
@@ -141,7 +132,7 @@ export function planTrailers(entries: readonly ScheduleEntry[], catalogue: reado
   for (const entry of entries) {
     const source = sources.get(entry.playoutPlan?.assembly?.sources[0]?.mediaId ?? entry.mediaId);
     if (entry.startsAtMs < earliestMs || !trailerTarget(entry) || source?.showId !== entry.showId) continue;
-    const key = `${entry.showId}:${trailerLanguage(entry.audioLanguage) ?? ''}`;
+    const key = `${entry.showId}:${trailerVoice(entry.showId, entry.audioLanguage)?.language ?? ''}`;
     const group = programmes.get(key) ?? [];
     group.push(entry);
     programmes.set(key, group);
@@ -179,7 +170,7 @@ export function planTrailers(entries: readonly ScheduleEntry[], catalogue: reado
   groups.sort((a, b) => isNews(b.options) - isNews(a.options) || a.options.length - b.options.length ||
     a.entry.startsAtMs - b.entry.startsAtMs || a.entry.showId.localeCompare(b.entry.showId));
   for (const { entry, options, fallback } of groups) {
-    const language = trailerLanguage(entry.audioLanguage);
+    const language = trailerVoice(entry.showId, entry.audioLanguage)?.language;
     const ordinary = fallback.find(free);
     if (ordinary) placements.push(ordinary);
     const chosen = options.find(free);

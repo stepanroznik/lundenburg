@@ -4,7 +4,9 @@ import { Deferred, execute } from '../../acquisition/io.js';
 import { isCatalogueMovie, sourceEpisodeNumbers } from '../../catalogue.js';
 import { sourceMarkBottom } from '../../logo-cover.js';
 import type { MediaItem } from '../../types.js';
-import { trailerLanguage, type TrailerSpec } from './plan.js';
+import { normalizeLanguage } from '../../util.js';
+import { trailerVoice } from './intros.js';
+import type { TrailerSpec } from './plan.js';
 
 const sampleRate = 2;
 const samplePixels = 160 * 90;
@@ -95,11 +97,9 @@ export interface Footage {
 export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonly MediaItem[], durationMs: number, publicDirectory: string,
   guard: (file?: string) => void): Promise<Footage> {
   const installed = (await execute('tesseract', ['--list-langs'], guard, 5_000)).split(/\r?\n/);
-  const language = { de: 'deu', cs: 'ces', sk: 'slk' }[spec.language];
-  if (!installed.includes(language) && !installed.includes('eng')) throw new Error('Tesseract needs the relevant language or English OCR data');
   const sources = catalogue.filter(media => media.showId === spec.showId && media.enabled && !isCatalogueMovie(media) &&
     (spec.announcement?.season === undefined || sourceEpisodeNumbers(media).season === spec.announcement.season) &&
-    trailerLanguage(media.audioLanguage ?? media.defaultLanguage) === spec.language && fs.existsSync(media.mediaPath)).sort((a, b) => {
+    trailerVoice(media.showId, media.audioLanguage ?? media.defaultLanguage)?.language === spec.language && fs.existsSync(media.mediaPath)).sort((a, b) => {
     const left = sourceEpisodeNumbers(a), right = sourceEpisodeNumbers(b);
     return (left.season ?? 999) - (right.season ?? 999) || (left.episode ?? a.episode ?? 9999) - (right.episode ?? b.episode ?? 9999) ||
       a.id.localeCompare(b.id);
@@ -109,6 +109,9 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
   let deferred: Deferred | undefined;
   try {
     for (const media of sources.slice(0, 5)) {
+      // On-screen text follows the show's own language, not the presenter's.
+      const language = { de: 'deu', cs: 'ces', sk: 'slk' }[normalizeLanguage(media.audioLanguage ?? media.defaultLanguage) ?? ''] ?? 'eng';
+      if (!installed.includes(language) && !installed.includes('eng')) throw new Error('Tesseract needs the relevant language or English OCR data');
       const protect = () => guard(media.mediaPath);
       try {
         for (const start of trailerClipStarts(media, durationMs)) {

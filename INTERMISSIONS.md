@@ -178,10 +178,11 @@ seconds are not used. Footage is cropped once to 16:9, which removes side bars
 and the broadcaster's logo. Trailers end on the plain cream logo card.
 
 The renderer uses the shared character rig, lip sync, Fredoka and end logo.
-Knurpsi and Sisi share German coverage, Schalinka speaks Czech, and Haluschka
-speaks Slovak. No presenter speaks
-English, so Knurpsi and Sisi introduce English shows in German. Neutral
-programmes use German station continuity. Candidate footage comes from early
+Each show has its own presenter, chosen by personality in `intros.ts`, with the
+four about equally busy. Everyone keeps their language: Knurpsi and Sisi German,
+Schalinka Czech and Haluschka Slovak. German, Czech and Slovak shows get a
+presenter of that language. English and wordless shows can go to anyone, as
+nobody speaks English. Candidate footage comes from early
 episodes and is limited to the first third. The selector excludes known
 intro, recap and credits regions, tests motion and black/white frames, and
 rejects text found by Tesseract. These checks guide selection. Review each
