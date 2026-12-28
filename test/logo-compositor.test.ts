@@ -125,8 +125,11 @@ test('the blur matte covers each source rectangle and fades out softly instead o
 test('the blur never mixes the black bar into a picture of any width',
   { skip: !ffmpegAvailable, timeout: 60000 }, () => {
     // 988x720 starts at x=219 in the 1080p raster, not at the 4:3 position.
-    for (const [width, height, edge] of [[988, 720, 218], [720, 576, 284], [768, 576, 240]] as const) {
-      const media = item('bob-a-bobek', 1);
+    // The 16:9 files carry their bars, so their edge is the show's measured one.
+    for (const [show, width, height, edge] of [['bob-a-bobek', 988, 720, 218], ['rakosnicek', 720, 576, 284],
+      ['other', 768, 576, 240], ['bob-a-bobek', 1920, 1080, 218], ['rakosnicek', 1920, 1080, 260],
+      ['other', 1920, 1080, 240]] as const) {
+      const media = item(show, 1);
       media.technical = { streams: [{ codec_type: 'video', width, height }] };
       const { filters } = logoTreatment('ct', { width: 1920, height: 1080 }, { width: 92, height: 102 }, media);
       const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex_threads', '1', '-f', 'lavfi', '-i',
@@ -135,7 +138,7 @@ test('the blur never mixes the black bar into a picture of any width',
         '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 4000000, timeout: 30000 });
       assert.equal(result.status, 0, result.stderr.toString());
       for (let y = 40; y < 140; y++) {
-        assert.ok(result.stdout[y * 1920 + edge - 1]! < 3 && result.stdout[y * 1920 + edge]! > 252, `${width}x${height} row ${y}`);
+        assert.ok(result.stdout[y * 1920 + edge - 1]! < 3 && result.stdout[y * 1920 + edge]! > 252, `${show} ${width}x${height} row ${y}`);
       }
     }
   });
