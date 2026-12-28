@@ -112,7 +112,7 @@ test('the blur matte covers each source rectangle and fades out softly instead o
     const entry = buildScheduleEntries([item('tolle-tiere', 1)], 'seed', 0, 10000)[0]!;
     const treatment = logoTreatment(sourceMark(entry)!, { width: 1920, height: 1080 }, { width: 92, height: 102 });
     const { filters } = treatment;
-    const matte = filters.slice(filters.indexOf('color=black:s='), filters.indexOf('[wide]'));
+    const matte = filters.slice(filters.indexOf('color=black:s='), filters.indexOf('[cover]'));
     const [, width, height] = matte.match(/s=(\d+)x(\d+)/)!.map(Number);
     const [, left, top] = filters.match(/overlay=(\d+):(\d+):format=yuv420$/)!.map(Number);
     const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex', matte, '-frames:v', '1',
