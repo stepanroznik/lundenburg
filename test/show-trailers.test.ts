@@ -86,8 +86,11 @@ test('shot selection excludes editorial ranges, slates and text, and narration m
   const motion = Buffer.concat([95, 98, 102, 106, 109].map(luma => Buffer.alloc(160 * 90, luma)));
   assert.equal(suitableFrames(motion), true);
   const header = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
-  assert.equal(hasProgrammeText(`${header}\n5\t1\t1\t1\t1\t1\t32\t34\t22\t46\t93.5\tKONEC`), true);
-  assert.equal(hasProgrammeText(`${header}\n5\t1\t1\t1\t1\t1\t32\t34\t22\t46\t13.5\t??`), false);
+  const still = (...words: Array<[string, number]>) => [header, ...words.map(([word, confidence]) =>
+    `5\t1\t1\t1\t1\t1\t32\t34\t22\t46\t${confidence}\t${word}`)].join('\n');
+  assert.equal(hasProgrammeText([still(), still(['KONEC', 93.5]), still(['Konec.', 88])]), true);
+  assert.equal(hasProgrammeText([still(['Die', 90], ['Sendung', 91], ['beginnt', 85])]), true);
+  assert.equal(hasProgrammeText([still(['BIN', 85], ['au', 80]), still(['au', 82]), still(['SEEN', 62]), still(['??', 95])]), false);
   const spec = trailerSpec(target, slot, zone)!;
   assert.equal(fitTrailerSpeech(spec, { key: 'valid', audio: 'valid.wav', duration: 5,
     cues: [{ start: .1, end: 4.8, value: 'open' }] }).speed, 1);

@@ -24,11 +24,25 @@ export function trailerClipStarts(media: MediaItem, durationMs: number): number[
       start >= (marker.endMs ?? (marker.kind === 'intro' || marker.kind === 'recap' ? marker.startMs + 90_000 : media.durationMs)) + 750));
 }
 
-export function hasProgrammeText(tsv: string): boolean {
-  const words = tsv.trim().split('\n').slice(1).map(line => line.split('\t'))
-    .filter(cells => cells[0] === '5' && /[\p{L}\p{N}]{2,}/u.test(cells[11] ?? ''));
-  return words.some(cells => Number(cells[10]) >= 60 && /[\p{L}\p{N}]{3,}/u.test(cells[11] ?? '')) ||
-    words.filter(cells => Number(cells[10]) >= 45).length >= 2;
+/**
+ * Decide from the OCR of consecutive stills whether a shot shows text. Drawn
+ * textures produce a different random word in each still, while real text stays
+ * readable. Several clear words in one still count as well.
+ */
+export function hasProgrammeText(stills: readonly string[]): boolean {
+  const seen = new Map<string, number>();
+  for (const tsv of stills) {
+    const words = tsv.trim().split('\n').slice(1).map(line => line.split('\t'))
+      .filter(cells => cells[0] === '5' && Number(cells[10]) >= 60)
+      .map(cells => (cells[11] ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')).filter(word => word.length >= 3);
+    if (words.length >= 3) return true;
+    for (const word of new Set(words)) {
+      const count = (seen.get(word) ?? 0) + 1;
+      if (count >= 2) return true;
+      seen.set(word, count);
+    }
+  }
+  return false;
 }
 
 export function suitableFrames(samples: Buffer): boolean {
@@ -129,12 +143,12 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
           const stills = fs.mkdtempSync(path.join(samples, 'ocr-'));
           try {
             await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},${framing},scale=960:-2`, '-threads', '1', path.join(stills, '%03d.png')], protect, 45_000);
-            let text = false;
-            for (const still of fs.readdirSync(stills)) {
+            const read: string[] = [];
+            for (const still of fs.readdirSync(stills).sort()) {
               const tsv = await execute('tesseract', [path.join(stills, still), 'stdout', '-l', installed.includes(language) ? language : 'eng', '--psm', '11', 'tsv'], protect, 15_000);
-              if (hasProgrammeText(tsv)) { text = true; break; }
+              read.push(tsv);
             }
-            if (text) continue;
+            if (hasProgrammeText(read)) continue;
           } finally { fs.rmSync(stills, { force: true, recursive: true }); }
           await execute('ffmpeg', [...sourceArgs, ...video, '-vf',
             `${framing},scale=1280:720,setsar=1,fps=30,format=yuv420p`,
