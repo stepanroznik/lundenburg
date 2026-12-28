@@ -46,7 +46,8 @@ export interface TrailerPlan {
 }
 
 export function trailerTime(ms: number, zone: string): string {
-  return DateTime.fromMillis(ms, { zone }).toFormat('HH:mm');
+  // Schedules drift by seconds. 7:59:58 is announced as 8:00, but 9:00:39 stays 9:00.
+  return DateTime.fromMillis(ms + 15_000, { zone }).toFormat('HH:mm');
 }
 
 const announcementLines: Record<Announcement['kind'], Record<TrailerLanguage, (title: string) => string>> = {

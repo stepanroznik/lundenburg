@@ -26,6 +26,8 @@ test('a same-day trailer uses a real whole intermission and the scheduled civil 
   assert.equal(plan.unplaced.length, 0);
   const chosen = plan.placements[0]!;
   assert.equal(chosen.trailer.time, '08:25');
+  assert.equal(trailerSpec({ ...target, startsAtMs: targetStart - 2_000 }, slot, zone)?.time, '08:25');
+  assert.equal(trailerSpec({ ...target, startsAtMs: targetStart + 39_000 }, slot, zone)?.time, '08:25');
   assert.equal(chosen.trailer.language, 'cs');
   assert.equal(chosen.trailer.presenter, 'schalinka');
   assert.match(chosen.trailer.line, /Dnes v 8:25/);
