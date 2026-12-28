@@ -208,7 +208,7 @@ original once its replacement is verified and installed.
 
 ## Logo
 
-The [LKP mark](assets/logo/lkp-logo.svg) is shared by the player, printed guide and live overlay. The selected variant is 01, the rainbow L with transparent crossings. Its 92×102 px corner occasionally unwraps over 9.3 seconds at about a quarter of eligible starts. Cold starts and mid-programme resumes are static, and LN uses a still. Full-screen intermissions and breaks suppress the live overlay.
+The [LKP mark](assets/logo/lkp-logo.svg) is shared by the player, printed guide and live overlay. The selected variant is 01, the rainbow L with transparent crossings. Its 92×102 px corner occasionally unwraps over 9.3 seconds at about a quarter of eligible starts, and wherever two episodes touch without an ident between them. Cold starts and mid-programme resumes are static, and LN uses a still. Full-screen intermissions and breaks suppress the live overlay.
 
 The corner and ident share the pen in `src/branding/flow/pen.js`. In the five-second ident, Lundenburg slides into place in one motion. The ribbon arrives with Premium already printed on it and taps the s in Kids at 2.447 seconds. The final pose uses the outlined 6F artwork from `src/branding/flow/master.ts`. Short endings show that complete signature immediately, over the blurred last scene of the film.
 

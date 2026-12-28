@@ -63,14 +63,29 @@ async function waitUntil(deadlineMs: number, stopped = () => false): Promise<voi
 
 function seconds(ms: number): string { return (Math.max(0, ms) / 1000).toFixed(3); }
 
+/** 'always' where two episodes or programmes touch; otherwise about one in four starts. */
+export type LogoMotion = boolean | 'always';
+
+const isContent = (segment?: { type: string }) => segment?.type === 'content' || segment?.type === 'credits';
+/** The corner logo marks a change of episode whenever no ident film separates the two. */
+export function episodeMotion(segments: NonNullable<ScheduleEntry['playoutPlan']>['segments'], index: number): LogoMotion {
+  const before = segments[index - 1], here = segments[index];
+  return isContent(before) && isContent(here) && 'mediaId' in before! && 'mediaId' in here! && before.mediaId !== here.mediaId ? 'always' : false;
+}
+export function programmeMotion(before: ScheduleEntry | undefined, next: ScheduleEntry): LogoMotion {
+  if (before?.showId === 'lkp-intermissions' && before.mediaId === 'intermission-01-channel-ident') return false;
+  return before && before.endsAtMs === next.startsAtMs && before.presentation?.profile === 'lkp' && next.presentation?.profile === 'lkp' &&
+    isContent(before.playoutPlan?.segments.at(-1)) && isContent(next.playoutPlan?.segments[0]) ? 'always' : true;
+}
+
 export function buildFfmpegArgs(
   entry: ScheduleEntry, media: MediaItem | undefined, seekMs: number, remainingMs: number,
-  animate: boolean, config: AppConfig, logo: PreparedLogo, outputOffsetMs = seekMs,
+  animate: LogoMotion, config: AppConfig, logo: PreparedLogo, outputOffsetMs = seekMs,
   comingUp?: ComingUpOverlay, spliceRanges?: readonly SpliceRange[], spliceCuts?: readonly SponsorCut[],
 ): string[] {
   const profile = entry.presentation?.profile ?? (config.station?.enabled ? profileWindow(entry.startsAtMs, config.station).profile : 'lkp');
   if (config.station?.enabled) {
-    animate &&= config.station.profiles[profile].animateProgrammeLogo;
+    if (!config.station.profiles[profile].animateProgrammeLogo) animate = false;
     config = profileConfig(config, profile);
   }
   const intermission = entry.showId === 'lkp-intermissions' || entry.listingVisibility === 'hidden' || (entry.presentation && entry.presentation.kind !== 'programme');
@@ -87,7 +102,7 @@ export function buildFfmpegArgs(
   if (animate && logo.repaired) {
     animate = remainingMs >= config.logo.transitionDurationMs && left + 7.23 * logo.width <= config.video.width
       && top + 1.63 * logo.width <= config.video.height
-      && createHash('sha256').update(entry.id).digest()[0]! < 64;
+      && (animate === 'always' || createHash('sha256').update(entry.id).digest()[0]! < 64);
   }
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin',
     '-filter_complex_threads', String(config.video.filterThreads),
@@ -213,7 +228,7 @@ interface EncoderTarget {
   sourceMediaId?: string | undefined;
   seekMs: number;
   outputOffsetMs: number;
-  animate: boolean;
+  animate: LogoMotion;
   limitMs?: number;
   intermission?: boolean;
   plannedStartsAtMs?: number;
@@ -380,7 +395,7 @@ function spliceSpan(segments: NonNullable<ScheduleEntry['playoutPlan']>['segment
   return { end, durationMs, ...(ranges.length > 1 ? { ranges } : {}) };
 }
 
-function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, animate: boolean): EncoderTarget {
+function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, animate: LogoMotion): EncoderTarget {
   const plan = entry.playoutPlan;
   if (!plan) return { entry, media, seekMs: 0, outputOffsetMs: 0, animate, intermission: entry.showId === 'lkp-intermissions', programme: entry, programmeOffsetMs: 0 };
   const segment = plan.segments[0]!;
@@ -393,7 +408,7 @@ function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, 
       ...(internal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
     media: internal ? undefined : segment.type === 'content' && segment.subtitles && media ? { ...media, mediaPath: segment.mediaPath, subtitles: segment.subtitles } : media,
     sourceMediaId: internal ? undefined : segment.mediaId,
-    seekMs: internal ? 0 : segment.fromMs, outputOffsetMs: 0, animate: animate && !internal,
+    seekMs: internal ? 0 : segment.fromMs, outputOffsetMs: 0, animate: internal ? false : animate,
     limitMs: span.durationMs, intermission: segment.type === 'intermission', ...(span.ranges ? { spliceRanges: span.ranges, ...((segment.type === 'content' || segment.type === 'credits') && segment.spliceCuts ? { spliceCuts: segment.spliceCuts } : {}) } : {}),
     programme: entry, programmeOffsetMs: 0,
   };
@@ -467,7 +482,7 @@ async function transcodeEntry(
 }
 
 async function transcodePlayout(
-  entry: ScheduleEntry, media: MediaItem | undefined, elapsedMs: number, animate: boolean,
+  entry: ScheduleEntry, media: MediaItem | undefined, elapsedMs: number, animate: LogoMotion,
   config: AppConfig, sinks: Writable[], stopAtMs: number, pastOffsetMs: number,
   onChild: (child: ChildProcess | undefined) => void, queue: EncoderQueue,
   nextProgramme: () => EncoderTarget | undefined, phase: ContinuityState,
@@ -514,7 +529,7 @@ async function transcodePlayout(
         ...(internal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
       media: internal ? undefined : segment.type === 'content' && segment.subtitles && media ? { ...media, mediaPath: segment.mediaPath, subtitles: segment.subtitles } : media, seekMs: (internal ? 0 : segment.fromMs) + segmentElapsedMs,
       sourceMediaId: internal ? undefined : segment.mediaId,
-      outputOffsetMs: 0, animate: animate && index === 0,
+      outputOffsetMs: 0, animate: index === 0 ? animate : segmentElapsedMs ? false : episodeMotion(plan.segments, index),
       limitMs: span.durationMs, ...(span.ranges ? { spliceRanges: span.ranges, ...((segment.type === 'content' || segment.type === 'credits') && segment.spliceCuts ? { spliceCuts: segment.spliceCuts } : {}) } : {}),
       intermission: segment.type === 'intermission',
       plannedStartsAtMs: entry.startsAtMs + cumulativeMs, plannedOffsetMs: segmentElapsedMs,
@@ -532,7 +547,7 @@ async function transcodePlayout(
           ...(followingInternal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
         media: followingInternal ? undefined : following.type === 'content' && following.subtitles && media ? { ...media, mediaPath: following.mediaPath, subtitles: following.subtitles } : media,
         sourceMediaId: followingInternal ? undefined : following.mediaId,
-        seekMs: followingInternal ? 0 : following.fromMs, outputOffsetMs: 0, animate: false,
+        seekMs: followingInternal ? 0 : following.fromMs, outputOffsetMs: 0, animate: episodeMotion(plan.segments, span.end),
         limitMs: followingSpan.durationMs, ...(followingSpan.ranges ? { spliceRanges: followingSpan.ranges, ...((following.type === 'content' || following.type === 'credits') && following.spliceCuts ? { spliceCuts: following.spliceCuts } : {}) } : {}),
         intermission: following.type === 'intermission',
         programme: entry, programmeOffsetMs: cumulativeMs + fullSpanMs,
@@ -725,7 +740,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   const stop = (): void => { stopping = true; encoderQueue.stop(); stopChild(currentFfmpeg); stopChild(tsp); stopChild(transmitter); stopChild(internetRelay); };
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   let first = true;
-  let cursor: ScheduleEntry | undefined;
+  let cursor: ScheduleEntry | undefined, aired: ScheduleEntry | undefined;
   const completedProfileEntries = new Set<string>();
   const phase: ContinuityState = { leadMs: 0 };
   const statusFile = path.join(config.storage.runtimeDirectory, options.dryRun ? 'playout-preview-status.json' : 'playout-status.json');
@@ -822,9 +837,9 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
           if (!nextEntry) return undefined;
           const next = onAir(nextEntry);
           const prepared = pastOffsetMs ? next : trailerFor(next, Date.now());
-          return firstEncoderTarget(prepared, mediaById.get(prepared.mediaId), true);
+          return firstEncoderTarget(prepared, mediaById.get(prepared.mediaId), programmeMotion(entry, prepared));
         };
-        const result = await transcodePlayout(entry, mediaById.get(entry.mediaId), seekMs, !first && seekMs < 1000, config, sinks, deadline, pastOffsetMs, (child) => { currentFfmpeg = child; }, encoderQueue, nextProgramme, phase);
+        const result = await transcodePlayout(entry, mediaById.get(entry.mediaId), seekMs, !first && seekMs < 1000 && programmeMotion(aired, entry), config, sinks, deadline, pastOffsetMs, (child) => { currentFfmpeg = child; }, encoderQueue, nextProgramme, phase);
         if (config.station?.enabled && !stopping && Date.now() < deadline - 80) {
           // EOF recovery stays on this profile until its committed boundary.
           // It never reopens a completed programme or carries night content into daytime.
@@ -846,6 +861,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
         const earlyByMs = realEntryEndMs - result.endedAtMs;
         if (result.code !== 0 && earlyByMs > 1000) throw new Error(`FFmpeg exited ${Math.round(earlyByMs)} ms before boundary (code ${result.code})`);
         db.finishPlayback(eventId, 'completed');
+        aired = entry;
         if (config.station?.enabled && committedProfileEntryId) completedProfileEntries.add(committedProfileEntryId);
       } catch (error) {
         db.finishPlayback(eventId, 'failed', error instanceof Error ? error.message : String(error));

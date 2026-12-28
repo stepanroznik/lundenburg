@@ -76,6 +76,7 @@ test('the repaired corner unwraps and returns to a translucent still without exp
       assert.ok(cold.includes(logo.repaired.path));
       assert.ok(buildFfmpegArgs(entry, media, 0, 800, true, c, logo).includes(logo.repaired.path));
       assert.ok(buildFfmpegArgs({ ...entry, id: 'one' }, media, 0, 3000, true, c, logo).includes(logo.repaired.path));
+      assert.ok(buildFfmpegArgs({ ...entry, id: 'one' }, media, 0, 3000, 'always', c, logo).includes(logo.repaired.sequence));
       assert.ok(buildFfmpegArgs(entry, item('other', 1), 0, 3000, true, c, logo).includes(logo.sequence));
       const filter = args[args.indexOf('-filter_complex') + 1]!;
       // Change the two simulated source marks independently of the picture.
