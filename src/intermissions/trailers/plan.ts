@@ -6,10 +6,12 @@ import { normalizeLanguage, stableId } from '../../util.js';
 import { intermissionShowId } from '../rotation.js';
 import type { Announcement } from './announcements.js';
 import { trailerFps } from './display.js';
+import { trailerIntro, trailerTitle } from './intros.js';
 
-export const trailerRevision = 1;
+export const trailerRevision = 2;
 export { trailerFps } from './display.js';
-export const minimumSlotMs = 4_500;
+/** Title, one sentence about the show and the time need about ten seconds. */
+export const minimumSlotMs = 9_000;
 export const maximumSlotMs = 12_000;
 export const minimumNoticeMs = 5 * 60_000;
 const maximumNoticeMs = 3 * 3_600_000;
@@ -26,6 +28,8 @@ export interface TrailerSpec {
   time: string;
   frames: number;
   line: string;
+  /** Where the spoken time begins in `line`. */
+  timeAt: number;
   announcement?: Announcement;
 }
 export interface TrailerPlacement {
@@ -66,8 +70,9 @@ const announcementLines: Record<Announcement['kind'], Record<TrailerLanguage, (t
 export function trailerSpec(target: ScheduleEntry, slot: ScheduleEntry, zone: string,
   announcement?: Announcement): TrailerSpec | undefined {
   const language = trailerLanguage(target.audioLanguage);
-  const title = target.showTitle.replace(/\s+/gu, ' ').trim();
-  if (!language || !title || title.length > 95) return undefined;
+  if (!language) return undefined;
+  const title = trailerTitle(target.showId, target.showTitle, language);
+  if (!title || title.length > 95) return undefined;
   const time = trailerTime(target.startsAtMs, zone);
   const frames = Math.ceil(slot.durationMs * trailerFps / 1_000);
   const hour = Number(time.slice(0, 2)), minute = time.slice(3);
@@ -79,10 +84,11 @@ export function trailerSpec(target: ScheduleEntry, slot: ScheduleEntry, zone: st
   }[language];
   const presenter = language === 'de' && Number.parseInt(stableId(target.showId).slice(0, 2), 16) % 2 ? 'sisi' : presenters[language];
   const opening = announcement ? announcementLines[announcement.kind][language](title) : `${title}!`;
-  const line = `${opening} ${when}.`;
+  const lead = [opening, trailerIntro(target.showId, language)].filter(Boolean).join(' ');
+  const line = `${lead} ${when}.`;
   const season = announcement?.season === undefined ? [] : [announcement.season];
   return { id: stableId(trailerRevision, target.showId, title, language, presenter, time, frames, line, ...season),
-    showId: target.showId, title, language, presenter, time, frames, line, ...(announcement ? { announcement } : {}) };
+    showId: target.showId, title, language, presenter, time, frames, line, timeAt: lead.length + 1, ...(announcement ? { announcement } : {}) };
 }
 
 export function trailerSlot(slot: ScheduleEntry): boolean {

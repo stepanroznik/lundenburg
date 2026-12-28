@@ -1,7 +1,7 @@
-import { AbsoluteFill, Freeze, OffthreadVideo, interpolate, staticFile, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame } from 'remotion';
 import { Character } from '../../characters/Character.js';
 import type { MouthCue } from '../../weather/model.js';
-import { SceneEnding } from '../video/Logo.js';
+import { Logo } from '../video/Logo.js';
 import type { TrailerSpec } from './plan.js';
 import { trailerBadge, trailerFps, trailerTimeLabel } from './display.js';
 
@@ -24,7 +24,6 @@ export function Trailer({ trailer, leadFrames, logoFrom, announcementFrame, cues
   return <AbsoluteFill style={{ background: '#fffcf4', fontFamily: 'Fredoka, sans-serif' }}>
     {finish < 1 && <>
       <OffthreadVideo src={staticFile('footage.mp4')} muted style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
-      <AbsoluteFill style={{ background: 'linear-gradient(90deg, #001f23aa, #06282b00 68%)' }}/>
       <AbsoluteFill style={{ opacity: appear, transform: `translateY(${(1 - appear) * 24}px)` }}>
         <div style={{ position: 'absolute', top: 94, left: 92, maxWidth: 1050, padding: '22px 44px 30px',
           borderRadius: '28px 48px 48px 28px', background: '#004f4f', borderLeft: '12px solid #fdbf11', color: '#fffcf4',
@@ -49,12 +48,6 @@ export function Trailer({ trailer, leadFrames, logoFrom, announcementFrame, cues
           transform: `translateY(${(1 - reveal) * 20}px)` }}>{trailerTimeLabel(trailer.language, trailer.time)}</div>
       </AbsoluteFill>
     </>}
-    {finish > 0 && <AbsoluteFill style={{ opacity: finish, overflow: 'hidden' }}>
-      <Freeze frame={logoFrom - 1}>
-        <OffthreadVideo src={staticFile('footage.mp4')} muted
-          style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(16px)', transform: 'scale(1.05)' }}/>
-      </Freeze>
-      <AbsoluteFill><SceneEnding frame={frame - logoFrom}/></AbsoluteFill>
-    </AbsoluteFill>}
+    {finish > 0 && <AbsoluteFill style={{ opacity: finish }}><Logo frame={frame - logoFrom} entrance/></AbsoluteFill>}
   </AbsoluteFill>;
 }

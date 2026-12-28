@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { hasProgrammeText, suitableFrames, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
+import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
-import { matchesTrailerPlacement, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
+import { introducedShows } from '../src/intermissions/trailers/intros.js';
+import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
 import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
 import type { ScheduleEntry } from '../src/types.js';
@@ -125,4 +126,36 @@ test('an announcement has its own line and master, and an approved ordinary trai
   assert.ok(plan.placements.some(placement => placement.trailer.id === ordinary.id));
   const newsSlot = news.slotId === slot.id ? slot : earlier;
   assert.equal(matchesTrailerPlacement(newsSlot, target, news, zone), true);
+});
+
+test('every introduced show says what it is, and the whole line fits the shortest slot', () => {
+  const shortest = { ...slot, durationMs: minimumSlotMs, endsAtMs: slotStart + minimumSlotMs };
+  for (const { showId, language } of introducedShows()) {
+    const spec = trailerSpec({ ...target, showId, showTitle: 'Die Sendung mit dem Elefanten', audioLanguage: language }, shortest, zone)!;
+    assert.ok(spec.line.length <= 122, `${showId}: ${spec.line}`);
+    assert.match(spec.line.slice(spec.timeAt), /^(Heute|Dnes|Today)/);
+    assert.ok(spec.timeAt > spec.title.length + 20, showId);
+  }
+  assert.equal(trailerSlot({ ...slot, durationMs: 5_000, endsAtMs: slotStart + 5_000 }), false);
+  const rachel = trailerSpec({ ...target, showId: 'ms-rachel', showTitle: 'Ms Rachel / Songs for Littles', audioLanguage: 'en' }, slot, zone)!;
+  assert.equal(rachel.title, 'Ms Rachel');
+  assert.equal(rachel.line, 'Ms Rachel! Sing, clap and learn new words together. Today at 8:25 AM.');
+});
+
+test('footage loses side bars and the broadcaster logo in one 16:9 crop', () => {
+  assert.deepEqual(cleanCrop(0, 0), { x: 0, y: 0, width: 1920, height: 1080 });
+  for (const [bars, mark] of [[0, 124], [.125, 124], [.14, 0], [.125, 154]] as const) {
+    const crop = cleanCrop(bars, mark);
+    assert.ok(crop.y >= mark && crop.y + crop.height <= 1080);
+    assert.ok(crop.x >= bars * 1920 - 1 && crop.x + crop.width <= 1920 - bars * 1920 + 1);
+    assert.ok(Math.abs(crop.width / crop.height - 16 / 9) < .01);
+  }
+  const picture = (bar: number) => Buffer.concat([0, 1, 2, 3].map(frame => Buffer.from(Array.from({ length: 160 * 90 },
+    (_, i) => i % 160 < bar || i % 160 >= 160 - bar ? (Math.floor(i / 160) < 45 ? 60 : 200) : 40 + (i * 7 + frame * 30) % 120))));
+  assert.equal(sideBars(picture(20)), 21 / 160);
+  assert.equal(sideBars(picture(0)), 0);
+  const marked = picture(20);
+  marked.fill(255, 5 * 160 + 12, 5 * 160 + 30);
+  assert.equal(sideBars(marked), 0);
+  assert.equal(sideBars(marked, 124), 21 / 160);
 });

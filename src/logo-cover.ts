@@ -80,6 +80,13 @@ export function sourceMark(entry: ScheduleEntry, media?: MediaItem): SourceMark 
   return undefined;
 }
 
+/** First clean row below the broadcaster's own mark, in the padded 1080-line picture. */
+export function sourceMarkBottom(media: MediaItem): number {
+  const mark = sourceMark({ mediaId: media.id, showId: media.showId } as ScheduleEntry, media);
+  const regions: Region[] = mark ? marks[mark].regions : [];
+  return regions.length ? Math.max(...regions.map(([, y, , h]) => y + h)) + 8 : 0;
+}
+
 // Sizes in 1920x1080 pixels. The patch is one round-cornered shape around the
 // logo and the source mark. It fades over `feather`, and when a long mark makes
 // it wide it grows taller as well, so it never reads as a stripe.

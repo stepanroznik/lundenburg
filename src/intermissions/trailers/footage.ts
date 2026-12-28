@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Deferred, execute } from '../../acquisition/io.js';
 import { isCatalogueMovie, sourceEpisodeNumbers } from '../../catalogue.js';
+import { sourceMarkBottom } from '../../logo-cover.js';
 import type { MediaItem } from '../../types.js';
 import { trailerLanguage, type TrailerSpec } from './plan.js';
 
 const sampleRate = 2;
 const samplePixels = 160 * 90;
+const padded = 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1';
 
 export function trailerClipStarts(media: MediaItem, durationMs: number): number[] {
   const first = Math.max(6_000, Math.round(media.durationMs * 0.12));
@@ -50,6 +52,40 @@ export function suitableFrames(samples: Buffer): boolean {
   return moving && motion.filter(change => change > 34).length <= 1;
 }
 
+/**
+ * Width of flat, motionless bars at both picture sides, as a fraction of the
+ * picture width. Rows with the broadcaster's logo are skipped, as it can sit on a bar.
+ */
+export function sideBars(samples: Buffer, markBottom = 0): number {
+  const width = 160, height = 90, frames = Math.floor(samples.byteLength / samplePixels);
+  const flat = (x: number, edge: number) => {
+    for (let y = Math.ceil(markBottom * height / 1080); y < height; y++) {
+      const reference = samples[y * width + edge]!;
+      for (let frame = 0; frame < frames; frame++) {
+        if (Math.abs(samples[frame * samplePixels + y * width + x]! - reference) > 8) return false;
+      }
+    }
+    return true;
+  };
+  let left = 0, right = 0;
+  while (left < width / 2 && flat(left, 0)) left++;
+  while (right < width / 2 && flat(width - 1 - right, width - 1)) right++;
+  // Real bars are symmetric. A plain wall or sky at one side is not a bar.
+  if (Math.min(left, right) < 6 || Math.abs(left - right) > 3 || Math.max(left, right) > width * .3) return 0;
+  return (Math.max(left, right) + 1) / width;
+}
+
+/**
+ * The largest 16:9 crop of the padded 1920x1080 picture without side bars and
+ * without the broadcaster's logo, which always sits in a top corner.
+ */
+export function cleanCrop(bars: number, markBottom: number): { x: number; y: number; width: number; height: number } {
+  const even = (value: number) => 2 * Math.floor(value / 2);
+  const height = even(Math.min((1920 - 2 * bars * 1920) * 9 / 16, 1080 - markBottom));
+  const width = even(height * 16 / 9);
+  return { x: even((1920 - width) / 2), y: Math.min(1080 - height, 2 * Math.ceil(Math.max(markBottom, (1080 - height) / 2) / 2)), width, height };
+}
+
 export interface Footage {
   mediaId: string;
   sourceStartMs: number;
@@ -81,11 +117,15 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
           const video = ['-ss', (start / 1000).toFixed(3), '-i', media.mediaPath, '-t', (durationMs / 1000).toFixed(3),
             '-map', '0:V:0', '-an', '-sn', '-dn'];
           const raw = path.join(samples, 'scenes.gray');
-          await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},scale=160:90,format=gray`, '-threads', '1', '-f', 'rawvideo', raw], protect, 45_000);
-          if (!suitableFrames(fs.readFileSync(raw))) continue;
+          await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},${padded},scale=160:90,format=gray`, '-threads', '1', '-f', 'rawvideo', raw], protect, 45_000);
+          const sampled = fs.readFileSync(raw);
+          if (!suitableFrames(sampled)) continue;
+          const markBottom = sourceMarkBottom(media);
+          const crop = cleanCrop(sideBars(sampled, markBottom), markBottom);
+          const framing = `${padded},crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`;
           const stills = fs.mkdtempSync(path.join(samples, 'ocr-'));
           try {
-            await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},scale=960:-2`, '-threads', '1', path.join(stills, '%03d.png')], protect, 45_000);
+            await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},${framing},scale=960:-2`, '-threads', '1', path.join(stills, '%03d.png')], protect, 45_000);
             let text = false;
             for (const still of fs.readdirSync(stills)) {
               const tsv = await execute('tesseract', [path.join(stills, still), 'stdout', '-l', installed.includes(language) ? language : 'eng', '--psm', '11', 'tsv'], protect, 15_000);
@@ -94,7 +134,7 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
             if (text) continue;
           } finally { fs.rmSync(stills, { force: true, recursive: true }); }
           await execute('ffmpeg', [...sourceArgs, ...video, '-vf',
-            'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p',
+            `${framing},scale=1280:720,setsar=1,fps=30,format=yuv420p`,
             '-c:v', 'libx264', '-threads', '2', '-preset', 'fast', '-crf', '17', '-movflags', '+faststart',
             path.join(publicDirectory, 'footage.mp4')], protect, 60_000);
           const after = fs.statSync(media.mediaPath);

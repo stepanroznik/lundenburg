@@ -32,7 +32,7 @@ export function fitTrailerSpeech(trailer: TrailerSpec, speech: SpeechAsset) {
   if (speed > 1.10) throw new Error('The complete spoken line is too long for this intermission; select a longer slot');
   const cues = speech.cues.filter(cue => cue.end > trimFrom && cue.start < trimTo)
     .map(cue => ({ ...cue, start: (Math.max(trimFrom, cue.start) - trimFrom) / speed, end: (Math.min(trimTo, cue.end) - trimFrom) / speed }));
-  const announcementFrame = leadFrames + Math.round((trimTo - trimFrom) / speed * trailerFps * 0.47);
+  const announcementFrame = leadFrames + Math.round((trimTo - trimFrom) / speed * trailerFps * trailer.timeAt / trailer.line.length);
   const props: TrailerProps = { trailer, leadFrames, logoFrom, announcementFrame, cues };
   return { props, trimFrom, trimTo, speed };
 }
