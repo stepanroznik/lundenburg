@@ -5,9 +5,9 @@ export const identSync = {
   ribbon: 1.745,
   bonk: 2.447,
   holdFrom: 2.83,
-  // 113 frames: the full ident slot in stored schedules. Playout ends a film
-  // with its slot, so a longer hold would cut the jingle off.
-  duration: 113 / 30,
+  // Playout ends a film with its slot. After changing this, publish the film and
+  // rebuild the schedule, or stored slots keep the old length.
+  duration: 5,
 } as const;
 export const identVoiceStarts = [identSync.lundenburg, identSync.kids, identSync.ribbon] as const;
 export const identFrame = (seconds: number, fps = 30) => Math.round(seconds * fps);
