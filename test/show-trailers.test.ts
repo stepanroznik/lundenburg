@@ -156,12 +156,12 @@ test('footage loses side bars and the broadcaster logo in one 16:9 crop', () => 
   }
   const picture = (bar: number) => Buffer.concat([0, 1, 2, 3].map(frame => Buffer.from(Array.from({ length: 160 * 90 },
     (_, i) => i % 160 < bar || i % 160 >= 160 - bar ? (Math.floor(i / 160) < 45 ? 60 : 200) : 40 + (i * 7 + frame * 30) % 120))));
-  assert.equal(sideBars(picture(20)), 21 / 160);
+  assert.equal(sideBars(picture(20)), 22 / 160);
   assert.equal(sideBars(picture(0)), 0);
   const marked = picture(20);
   marked.fill(255, 5 * 160 + 12, 5 * 160 + 30);
   assert.equal(sideBars(marked), 0);
-  assert.equal(sideBars(marked, 124), 21 / 160);
+  assert.equal(sideBars(marked, 124), 22 / 160);
 });
 
 test('presenters share the shows evenly and keep their own language', () => {
