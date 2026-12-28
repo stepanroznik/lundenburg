@@ -17,7 +17,7 @@ export const minimumNoticeMs = 5 * 60_000;
 const maximumNoticeMs = 3 * 3_600_000;
 export const minimumTrailerSpacingMs = 30 * 60_000;
 const idealNoticeMs = 30 * 60_000;
-const presenters = { de: 'knurpsi', cs: 'schalinka', sk: 'haluschka', en: 'sisi' } as const satisfies Record<string, CharacterId>;
+const presenters = { de: 'knurpsi', cs: 'schalinka', sk: 'haluschka' } as const satisfies Record<string, CharacterId>;
 export type TrailerLanguage = keyof typeof presenters;
 export interface TrailerSpec {
   id: string;
@@ -46,9 +46,11 @@ export interface TrailerPlan {
   unplaced: Array<{ showId: string; title: string; language?: TrailerLanguage; reason: string }>;
 }
 
+/** The language the presenter speaks. No presenter speaks English, so English shows are introduced in German. */
 export function trailerLanguage(language?: string): TrailerLanguage | undefined {
   if (language === 'zxx' || language === 'neutral') return 'de';
   const code = normalizeLanguage(language);
+  if (code === 'en') return 'de';
   return code && Object.hasOwn(presenters, code) ? code as TrailerLanguage : undefined;
 }
 
@@ -59,11 +61,11 @@ export function trailerTime(ms: number, zone: string): string {
 const announcementLines: Record<Announcement['kind'], Record<TrailerLanguage, (title: string) => string>> = {
   'new-show': {
     de: title => `Neu bei uns: ${title}!`, cs: title => `Nový pořad: ${title}!`,
-    sk: title => `Nová relácia: ${title}!`, en: title => `New show: ${title}!`,
+    sk: title => `Nová relácia: ${title}!`,
   },
   'new-season': {
     de: title => `Neue Folgen von ${title}!`, cs: title => `Nové díly: ${title}!`,
-    sk: title => `Nové časti: ${title}!`, en: title => `New episodes of ${title}!`,
+    sk: title => `Nové časti: ${title}!`,
   },
 };
 
@@ -80,7 +82,6 @@ export function trailerSpec(target: ScheduleEntry, slot: ScheduleEntry, zone: st
     de: `Heute um ${hour} Uhr${minute === '00' ? '' : ` ${minute}`}`,
     cs: `Dnes v ${time}`,
     sk: `Dnes o ${time}`,
-    en: `Today at ${hour % 12 || 12}${minute === '00' ? '' : `:${minute}`} ${hour < 12 ? 'AM' : 'PM'}`,
   }[language];
   const presenter = language === 'de' && Number.parseInt(stableId(target.showId).slice(0, 2), 16) % 2 ? 'sisi' : presenters[language];
   const opening = announcement ? announcementLines[announcement.kind][language](title) : `${title}!`;

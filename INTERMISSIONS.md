@@ -179,7 +179,8 @@ and the broadcaster's logo. Trailers end on the plain cream logo card.
 
 The renderer uses the shared character rig, lip sync, Fredoka and end logo.
 Knurpsi and Sisi share German coverage, Schalinka speaks Czech, and Haluschka
-speaks Slovak. English editions use Sisi with English synthesis. Neutral
+speaks Slovak. No presenter speaks
+English, so Knurpsi and Sisi introduce English shows in German. Neutral
 programmes use German station continuity. Candidate footage comes from early
 episodes and is limited to the first third. The selector excludes known
 intro, recap and credits regions, tests motion and black/white frames, and

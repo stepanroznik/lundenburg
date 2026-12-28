@@ -133,13 +133,15 @@ test('every introduced show says what it is, and the whole line fits the shortes
   for (const { showId, language } of introducedShows()) {
     const spec = trailerSpec({ ...target, showId, showTitle: 'Die Sendung mit dem Elefanten', audioLanguage: language }, shortest, zone)!;
     assert.ok(spec.line.length <= 122, `${showId}: ${spec.line}`);
-    assert.match(spec.line.slice(spec.timeAt), /^(Heute|Dnes|Today)/);
+    assert.match(spec.line.slice(spec.timeAt), /^(Heute|Dnes)/);
     assert.ok(spec.timeAt > spec.title.length + 20, showId);
   }
   assert.equal(trailerSlot({ ...slot, durationMs: 5_000, endsAtMs: slotStart + 5_000 }), false);
   const rachel = trailerSpec({ ...target, showId: 'ms-rachel', showTitle: 'Ms Rachel / Songs for Littles', audioLanguage: 'en' }, slot, zone)!;
   assert.equal(rachel.title, 'Ms Rachel');
-  assert.equal(rachel.line, 'Ms Rachel! Sing, clap and learn new words together. Today at 8:25 AM.');
+  assert.equal(rachel.line, 'Ms Rachel! Singen, klatschen und erste englische Wörter lernen. Heute um 8 Uhr 25.');
+  assert.equal(rachel.language, 'de');
+  assert.ok(['knurpsi', 'sisi'].includes(rachel.presenter));
 });
 
 test('footage loses side bars and the broadcaster logo in one 16:9 crop', () => {

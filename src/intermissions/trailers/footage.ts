@@ -95,7 +95,7 @@ export interface Footage {
 export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonly MediaItem[], durationMs: number, publicDirectory: string,
   guard: (file?: string) => void): Promise<Footage> {
   const installed = (await execute('tesseract', ['--list-langs'], guard, 5_000)).split(/\r?\n/);
-  const language = { de: 'deu', cs: 'ces', sk: 'slk', en: 'eng' }[spec.language];
+  const language = { de: 'deu', cs: 'ces', sk: 'slk' }[spec.language];
   if (!installed.includes(language) && !installed.includes('eng')) throw new Error('Tesseract needs the relevant language or English OCR data');
   const sources = catalogue.filter(media => media.showId === spec.showId && media.enabled && !isCatalogueMovie(media) &&
     (spec.announcement?.season === undefined || sourceEpisodeNumbers(media).season === spec.announcement.season) &&
