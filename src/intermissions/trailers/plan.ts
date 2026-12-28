@@ -5,12 +5,17 @@ import type { MediaItem, ScheduleEntry } from '../../types.js';
 import { normalizeLanguage, stableId } from '../../util.js';
 import { intermissionShowId } from '../rotation.js';
 import type { Announcement } from './announcements.js';
+import { showCopy } from './shows.js';
 import { trailerFps } from './display.js';
 
 export const trailerRevision = 1;
 export { trailerFps } from './display.js';
 export const minimumSlotMs = 4_500;
 export const maximumSlotMs = 12_000;
+export const trailerLeadFrames = 7;
+export const trailerLogoFrames = 32;
+/** A cautious estimate of the voices' pace, used to decide whether the show sentence fits. */
+const spokenCharactersPerSecond = 12;
 export const minimumNoticeMs = 5 * 60_000;
 const maximumNoticeMs = 3 * 3_600_000;
 export const minimumTrailerSpacingMs = 30 * 60_000;
@@ -67,7 +72,9 @@ const announcementLines: Record<Announcement['kind'], Record<TrailerLanguage, (t
 export function trailerSpec(target: ScheduleEntry, slot: ScheduleEntry, zone: string,
   announcement?: Announcement): TrailerSpec | undefined {
   const language = trailerLanguage(target.audioLanguage);
-  const title = target.showTitle.replace(/\s+/gu, ' ').trim();
+  const catalogueTitle = target.showTitle.replace(/\s+/gu, ' ').trim();
+  const copy = showCopy(catalogueTitle);
+  const title = catalogueTitle && (copy?.name ?? catalogueTitle);
   if (!language || !title || title.length > 95) return undefined;
   const time = trailerTime(target.startsAtMs, zone);
   const frames = Math.ceil(slot.durationMs * trailerFps / 1_000);
@@ -79,8 +86,12 @@ export function trailerSpec(target: ScheduleEntry, slot: ScheduleEntry, zone: st
     en: `Today at ${hour % 12 || 12}${minute === '00' ? '' : `:${minute}`} ${hour < 12 ? 'AM' : 'PM'}`,
   }[language];
   const presenter = language === 'de' && Number.parseInt(stableId(target.showId).slice(0, 2), 16) % 2 ? 'sisi' : presenters[language];
-  const opening = announcement ? announcementLines[announcement.kind][language](title) : `${title}!`;
-  const line = `${opening} ${when}.`;
+  const spoken = title.replace(/[!?.]+$/u, '');
+  const opening = announcement ? announcementLines[announcement.kind][language](spoken) : `${spoken}!`;
+  const about = copy?.about[language];
+  const room = (frames - trailerLogoFrames - trailerLeadFrames - 4) / trailerFps;
+  const full = about ? `${opening} ${about} ${when}.` : undefined;
+  const line = full && full.length <= room * spokenCharactersPerSecond ? full : `${opening} ${when}.`;
   const season = announcement?.season === undefined ? [] : [announcement.season];
   return { id: stableId(trailerRevision, target.showId, title, language, presenter, time, frames, line, ...season),
     showId: target.showId, title, language, presenter, time, frames, line, ...(announcement ? { announcement } : {}) };

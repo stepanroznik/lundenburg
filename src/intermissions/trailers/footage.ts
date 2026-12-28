@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Deferred, execute } from '../../acquisition/io.js';
 import { isCatalogueMovie, sourceEpisodeNumbers } from '../../catalogue.js';
-import type { MediaItem } from '../../types.js';
+import { logoTreatment, sourceMark } from '../../logo-cover.js';
+import type { AppConfig, MediaItem, ScheduleEntry } from '../../types.js';
 import { trailerLanguage, type TrailerSpec } from './plan.js';
 
 const sampleRate = 2;
@@ -18,6 +19,16 @@ export function trailerClipStarts(media: MediaItem, durationMs: number): number[
   return [...new Set(starts)].filter((start, index) => (index === 0 || start - starts[index - 1]! >= 750) &&
     excluded.every(marker => start + durationMs <= marker.startMs - 750 ||
       start >= (marker.endMs ?? (marker.kind === 'intro' || marker.kind === 'recap' ? marker.startMs + 90_000 : media.durationMs)) + 750));
+}
+
+/** Scale to the broadcast raster and blur away the source broadcaster's logo, as playout does. */
+export function trailerPicture(media: MediaItem, config: Pick<AppConfig, 'video' | 'logo'>): string {
+  const { width, height } = config.video;
+  const fit = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
+  const mark = sourceMark({ mediaId: media.id, showId: media.showId } as ScheduleEntry, media);
+  if (!mark) return fit;
+  const logo = { width: config.logo.width, height: Math.round(config.logo.width / 2) };
+  return `${fit},${logoTreatment(mark, config.video, logo, media).filters}`;
 }
 
 export function hasProgrammeText(tsv: string): boolean {
@@ -57,7 +68,7 @@ export interface Footage {
 }
 
 export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonly MediaItem[], durationMs: number, publicDirectory: string,
-  guard: (file?: string) => void): Promise<Footage> {
+  config: Pick<AppConfig, 'video' | 'logo'>, guard: (file?: string) => void): Promise<Footage> {
   const installed = (await execute('tesseract', ['--list-langs'], guard, 5_000)).split(/\r?\n/);
   const language = { de: 'deu', cs: 'ces', sk: 'slk', en: 'eng' }[spec.language];
   if (!installed.includes(language) && !installed.includes('eng')) throw new Error('Tesseract needs the relevant language or English OCR data');
@@ -85,7 +96,7 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
           if (!suitableFrames(fs.readFileSync(raw))) continue;
           const stills = fs.mkdtempSync(path.join(samples, 'ocr-'));
           try {
-            await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},scale=960:-2`, '-threads', '1', path.join(stills, '%03d.png')], protect, 45_000);
+            await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `${trailerPicture(media, config)},fps=${sampleRate},scale=960:-2`, '-threads', '1', path.join(stills, '%03d.png')], protect, 45_000);
             let text = false;
             for (const still of fs.readdirSync(stills)) {
               const tsv = await execute('tesseract', [path.join(stills, still), 'stdout', '-l', installed.includes(language) ? language : 'eng', '--psm', '11', 'tsv'], protect, 15_000);
@@ -94,7 +105,7 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
             if (text) continue;
           } finally { fs.rmSync(stills, { force: true, recursive: true }); }
           await execute('ffmpeg', [...sourceArgs, ...video, '-vf',
-            'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p',
+            `${trailerPicture(media, config)},scale=1280:720,setsar=1,fps=30,format=yuv420p`,
             '-c:v', 'libx264', '-threads', '2', '-preset', 'fast', '-crf', '17', '-movflags', '+faststart',
             path.join(publicDirectory, 'footage.mp4')], protect, 60_000);
           const after = fs.statSync(media.mediaPath);

@@ -167,7 +167,10 @@ placement per scheduled regular LKP show and spoken language where an existing
 whole, hidden intermission can accommodate it. Placements are at least 30
 minutes apart and land between five minutes and three hours before the
 announced same-day programme. The report lists shows without eligible airings
-or slots. Each variant is keyed by the programme, title, language, presenter,
+or slots. The line is the title, one sentence about the show from `trailers/shows.ts`, and
+the time. Slots too short for the sentence, and shows without one, get the title
+and time only. Source broadcaster logos in the footage are blurred as at playout.
+Each variant is keyed by the programme, title, language, presenter,
 Prague clock time and frame length. The same approved variant can be used again
 on another date if those details match.
 

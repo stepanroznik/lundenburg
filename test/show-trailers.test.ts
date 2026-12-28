@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { hasProgrammeText, suitableFrames, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
+import { hasProgrammeText, suitableFrames, trailerClipStarts, trailerPicture } from '../src/intermissions/trailers/footage.js';
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
 import { matchesTrailerPlacement, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec, trailerTime } from '../src/intermissions/trailers/plan.js';
 import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
@@ -130,4 +130,19 @@ test('an announcement has its own line and master, and an approved ordinary trai
 test('the announced time is the nearest minute', () => {
   assert.equal(trailerTime(Date.parse('2026-12-31T14:29:59+01:00'), zone), '14:30');
   assert.equal(trailerTime(Date.parse('2026-12-31T14:30:29+01:00'), zone), '14:30');
+});
+
+test('a show sentence is spoken only where it fits, under the show name viewers know', () => {
+  const rachel = { ...target, showTitle: 'Ms Rachel / Songs for Littles', audioLanguage: 'en' };
+  const long = trailerSpec(rachel, slot, zone)!;
+  assert.equal(long.title, 'Ms Rachel');
+  assert.equal(long.line, 'Ms Rachel! Sing, play and learn new words together! Today at 8:25 AM.');
+  assert.equal(trailerSpec(rachel, { ...slot, endsAtMs: slotStart + 5_000, durationMs: 5_000 }, zone)!.line,
+    'Ms Rachel! Today at 8:25 AM.');
+});
+
+test('footage of a marked source is covered before it is used', () => {
+  const app = config(os.tmpdir());
+  assert.match(trailerPicture({ ...programme, showId: 'rakosnicek' }, app), /delogo=/);
+  assert.doesNotMatch(trailerPicture({ ...programme, showId: 'unknown-show' }, app), /delogo/);
 });

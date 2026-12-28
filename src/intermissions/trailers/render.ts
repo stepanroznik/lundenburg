@@ -10,14 +10,12 @@ import { loadWeatherConfig } from '../../weather/config.js';
 import type { SpeechAsset } from '../../weather/model.js';
 import { SpeechCache } from '../../weather/speech.js';
 import { chooseTrailerFootage } from './footage.js';
-import { maximumSlotMs, trailerFps, type TrailerSpec } from './plan.js';
+import { maximumSlotMs, trailerFps, trailerLeadFrames as leadFrames, trailerLogoFrames as logoFrames, type TrailerSpec } from './plan.js';
 import { masterDigest, trailerPreviewDirectory, writeJsonAtomic } from './publication.js';
 import { trailerSpeechAtom } from './speech.js';
 import type { TrailerProps } from './Show.js';
 
 const publicSpeech = path.resolve('runtime/weather/public');
-const leadFrames = 7;
-const logoFrames = 32;
 const stationReserveBytes = 100 * 1024 ** 3;
 
 export function fitTrailerSpeech(trailer: TrailerSpec, speech: SpeechAsset) {
@@ -32,7 +30,10 @@ export function fitTrailerSpeech(trailer: TrailerSpec, speech: SpeechAsset) {
   if (speed > 1.10) throw new Error('The complete spoken line is too long for this intermission; select a longer slot');
   const cues = speech.cues.filter(cue => cue.end > trimFrom && cue.start < trimTo)
     .map(cue => ({ ...cue, start: (Math.max(trimFrom, cue.start) - trimFrom) / speed, end: (Math.min(trimTo, cue.end) - trimFrom) / speed }));
-  const announcementFrame = leadFrames + Math.round((trimTo - trimFrom) / speed * trailerFps * 0.47);
+  // The time label appears as the voice reaches the last sentence, which names the time.
+  const before = trailer.line.slice(0, -1);
+  const timeStarts = Math.max(before.lastIndexOf('! '), before.lastIndexOf('. ')) + 2;
+  const announcementFrame = leadFrames + Math.round((trimTo - trimFrom) / speed * trailerFps * timeStarts / trailer.line.length);
   const props: TrailerProps = { trailer, leadFrames, logoFrom, announcementFrame, cues };
   return { props, trimFrom, trimTo, speed };
 }
@@ -120,7 +121,7 @@ export async function renderTrailer(config: AppConfig, trailer: TrailerSpec, cat
     fs.mkdirSync(path.join(publicDirectory, 'fonts'), { recursive: true });
     fs.mkdirSync(work);
     fs.copyFileSync(path.join(config.projectRoot, 'assets/weather/fonts/Fredoka.ttf'), path.join(publicDirectory, 'fonts/Fredoka.ttf'));
-    const footage = await chooseTrailerFootage(trailer, catalogue, Math.ceil((trailer.frames - logoFrames + 7) * 1000 / trailerFps), publicDirectory, guard);
+    const footage = await chooseTrailerFootage(trailer, catalogue, Math.ceil((trailer.frames - logoFrames + 7) * 1000 / trailerFps), publicDirectory, config, guard);
     const speech = cached ?? await cache.get(trailerSpeechAtom(trailer));
     const fit = fitTrailerSpeech(trailer, speech);
     const durationMs = await renderTrailerMedia(config, work, publicDirectory, fit.props, path.join(publicSpeech, speech.audio), fit, guard);
