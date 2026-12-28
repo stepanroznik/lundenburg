@@ -4,13 +4,15 @@ import type { AppConfig, MediaItem, ScheduleEntry } from './types.js';
 // margin for delogo's boundary samples. Treat separate marks independently
 // to retain the picture between them. The optional fifth value biases sampling vertically.
 type Region = [x: number, y: number, w: number, h: number, horizontalDistance?: number];
-type Mark = { centre: [number, number]; regions: Region[] };
+// `bar` is where the picture starts in files of this mark that carry their own
+// black bars, measured on the masters.
+type Mark = { centre: [number, number]; regions: Region[]; bar?: number };
 const marks = {
-  ct: { centre: [298, 86], regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44]] },
-  ctLower: { centre: [266, 98], regions: [[146, 66, 86, 62], [236, 76, 170, 44]] },
-  ctPillar: { centre: [320, 86], regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44, 4]] },
-  ctOne: { centre: [208, 86], regions: [[146, 54, 90, 62, 24], [238, 56, 36, 54, 8]] },
-  ctOneLower: { centre: [208, 98], regions: [[146, 66, 86, 62, 24], [236, 66, 36, 62, 8]] },
+  ct: { centre: [298, 86], bar: 218, regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44]] },
+  ctLower: { centre: [266, 98], bar: 60, regions: [[146, 66, 86, 62], [236, 76, 170, 44]] },
+  ctPillar: { centre: [320, 86], bar: 260, regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44, 4]] },
+  ctOne: { centre: [208, 86], bar: 218, regions: [[146, 54, 90, 62, 24], [238, 56, 36, 54, 8]] },
+  ctOneLower: { centre: [208, 98], bar: 220, regions: [[146, 66, 86, 62, 24], [236, 66, 36, 62, 8]] },
   ndr: { centre: [140, 90], regions: [[120, 32, 14, 102], [88, 68, 108, 50]] },
   orf: { centre: [118, 76], regions: [[64, 50, 106, 52]] },
   orfOn: { centre: [142, 76], regions: [[62, 50, 104, 50], [168, 58, 52, 34]] },
@@ -88,22 +90,17 @@ const ribbon: [number, number, number, number, number][] = [
 // Sizes in 1920x1080 pixels: spread around the ribbon and the source mark, and
 // the softness of the matte's edge and of the picture inside it.
 const ribbonSpread = 7, markSpread = 6, edgeSigma = 8, pictureSigma = 8;
-// Where the picture starts in the 1920-wide raster, measured on shows whose
-// files are 16:9 with the bars baked in.
-const bakedEdges = new Map([['bob-a-bobek', 218], ['rakosnicek', 260]]);
-
 // A narrower file is pillarboxed by playout, so its own dimensions give the edge
-// (matching the scale and pad). Otherwise use the show's measured bars, and
-// failing that assume that ČT material is 4:3.
-function pictureEdge(mark: SourceMark, show: string, video: Pick<AppConfig['video'], 'width' | 'height'>, media?: MediaItem): number {
+// (matching the scale and pad). Otherwise use the bar measured for the mark.
+function pictureEdge(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>, media?: MediaItem): number {
   const streams = media?.technical.streams as { codec_type?: string; width?: number; height?: number;
     disposition?: { attached_pic?: number } }[] | undefined;
   const picture = streams?.find(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
   const width = picture?.width && picture.height ? Math.round(video.height * picture.width / picture.height) : video.width;
   const pillarbox = 2 * Math.floor((video.width - width) / 4);
   if (pillarbox > 0) return pillarbox;
-  const baked = bakedEdges.get(show) ?? (mark.startsWith('ct') ? 240 : 0);
-  return 2 * Math.floor(baked * video.width / 3840);
+  const { bar = 0 }: Mark = marks[mark];
+  return 2 * Math.floor(bar * video.width / 3840);
 }
 
 function softMatte(regions: Region[], video: Pick<AppConfig['video'], 'width' | 'height'>,
@@ -167,7 +164,7 @@ export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 
   // Repair rectangles and their streaks would still read as boxes. Blur them
   // through one soft matte shaped after the L, which widens over the source mark.
   if (video.width >= 640 && video.height >= 360) {
-    filters.push(softMatte(regions, video, { left, top, width: logo.width, height: logo.height }, pictureEdge(mark, media?.showId ?? '', video, media)));
+    filters.push(softMatte(regions, video, { left, top, width: logo.width, height: logo.height }, pictureEdge(mark, video, media)));
   }
   return {
     filters: filters.join(','),
