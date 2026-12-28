@@ -80,16 +80,14 @@ export function sourceMark(entry: ScheduleEntry, media?: MediaItem): SourceMark 
   return undefined;
 }
 
-// The ribbon of the L as thick strokes, in the 1010x1124 units of the logo
-// artwork: the tail, the upper loop, the stem and the foot.
-const ribbon: [number, number, number, number, number][] = [
-  [200, 165, 420, 330, 90], [420, 390, 690, 390, 95], [690, 390, 830, 240, 105], [830, 240, 720, 110, 105],
-  [720, 110, 540, 220, 105], [540, 220, 420, 500, 105], [420, 500, 420, 690, 100], [270, 790, 120, 890, 110],
-  [120, 890, 280, 1010, 110], [270, 790, 520, 870, 110], [520, 870, 760, 950, 105], [760, 950, 910, 910, 95],
-];
-// Sizes in 1920x1080 pixels: spread around the ribbon and the source mark, and
-// the softness of the matte's edge and of the picture inside it.
-const ribbonSpread = 7, markSpread = 6, edgeSigma = 8, pictureSigma = 8;
+// Sizes in 1920x1080 pixels. The patch is one round-cornered shape around the
+// logo and the source mark. It fades over `feather`, and when a long mark makes
+// it wide it grows taller as well, so it never reads as a stripe.
+const patchMargin = 6, feather = 46, minimumAspect = .62;
+// A light blur over the whole patch and a strong one towards its middle.
+const outerSigma = 5, innerSigma = 15;
+// Space between a black bar and the logo when the source mark sat on the bar.
+const barGap = 12;
 // Single episodes with their own bars, by catalogue ID.
 const episodeBars = new Map([
   ['3deb8e2192b76bb29128dff1', 256], ['fd724c03bb120c72e5fa982c', 256],
@@ -110,45 +108,40 @@ function pictureEdge(mark: SourceMark, video: Pick<AppConfig['video'], 'width' |
   return 2 * Math.floor(bar * video.width / 3840);
 }
 
-function softMatte(regions: Region[], video: Pick<AppConfig['video'], 'width' | 'height'>,
-  logo: { left: number; top: number; width: number; height: number }, pillarEdge: number): string {
+function softPatch(regions: Region[], video: Pick<AppConfig['video'], 'width' | 'height'>,
+  logo: { left: number; top: number; width: number; height: number }, edge: number): string {
   const sx = video.width / 1920, sy = video.height / 1080;
   const down = (value: number) => 2 * Math.floor(value / 2);
   const up = (value: number) => 2 * Math.ceil(value / 2);
-  const k = logo.width / 1010, spread = markSpread * sy;
-  const strokes = ribbon.map(([ax, ay, bx, by, r]) => ({ ax: logo.left + ax * k, ay: logo.top + ay * k,
-    bx: logo.left + bx * k, by: logo.top + by * k, r: r * k + ribbonSpread * sy }));
-  const boxes = regions.map(([x, y, w, h]) => ({ x0: x * sx, y0: y * sy, x1: (x + w) * sx, y1: (y + h) * sy }));
-  const reach = Math.ceil(3 * edgeSigma * sy);
-  const left = Math.max(0, down(Math.min(...boxes.map(b => b.x0 - (b.y1 - b.y0) / 2 - spread), ...strokes.map(s => Math.min(s.ax, s.bx) - s.r)) - reach));
-  const top = Math.max(0, down(Math.min(...boxes.map(b => b.y0 - spread), ...strokes.map(s => Math.min(s.ay, s.by) - s.r)) - reach));
-  const width = Math.min(video.width, up(Math.max(...boxes.map(b => b.x1 + (b.y1 - b.y0) / 2 + spread), ...strokes.map(s => Math.max(s.ax, s.bx) + s.r)) + reach)) - left;
-  const height = Math.min(video.height, up(Math.max(...boxes.map(b => b.y1 + spread), ...strokes.map(s => Math.max(s.ay, s.by) + s.r)) + reach)) - top;
   const n = (value: number) => Number(value.toFixed(2));
-  const shapes = [
-    ...strokes.map(s => {
-      const x = `(X-${n(s.ax - left)})`, y = `(Y-${n(s.ay - top)})`, dx = n(s.bx - s.ax), dy = n(s.by - s.ay);
-      const along = `clip((${x}*${dx}+${y}*${dy})/${n(dx * dx + dy * dy)},0,1)`;
-      return `lte(hypot(${x}-${dx}*${along},${y}-${dy}*${along}),${n(s.r)})`;
-    }),
-    // A stadium per source rectangle: round ends, and every corner stays inside.
-    ...boxes.map(b => {
-      const x = `max(max(${n(b.x0 - left)}-X,X-${n(b.x1 - left)}),0)`;
-      return `lte(hypot(${x},Y-${n((b.y0 + b.y1) / 2 - top)}),${n((b.y1 - b.y0) / 2 + spread)})`;
-    }),
-  ];
-  const blur = `gblur=sigma=${n(Math.max(2, pictureSigma * sy))}:steps=3`;
-  // Blur each side of a pillarbox edge on its own, so black and picture never mix.
-  const edge = pillarEdge - left;
-  const picture = pillarEdge > 0 && edge > 0 && edge < width
-    ? `split[before][after];[before]crop=${edge}:${height}:0:0,${blur}[bar];` +
-      `[after]crop=${width - edge}:${height}:${edge}:0,${blur}[view];[bar][view]hstack`
-    : blur;
-  // One matte frame is computed per encoder and then repeated.
-  return `split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},${picture}[soft];` +
-    `color=black:s=${width}x${height},trim=end_frame=1,format=gray,geq=lum='255*gt(${shapes.join('+')},0)',` +
-    `gblur=sigma=${n(Math.max(1.5, edgeSigma * sy))}:steps=3[feather];` +
-    `[soft][feather]alphamerge[repair];[scene][repair]overlay=${left}:${top}`;
+  // Only the picture side counts. The bar next to it is simply black again.
+  const boxes = [...regions.map(([x, y, w, h]) => [x * sx, y * sy, (x + w) * sx, (y + h) * sy] as const),
+    [logo.left, logo.top, logo.left + logo.width, logo.top + logo.height] as const].filter(b => b[2] > edge);
+  const x0 = Math.max(edge, Math.min(...boxes.map(b => b[0]))), x1 = Math.max(...boxes.map(b => b[2]));
+  const y0 = Math.min(...boxes.map(b => b[1])), y1 = Math.max(...boxes.map(b => b[3]));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const a = (x1 - x0) / 2 + patchMargin * sx, b = Math.max((y1 - y0) / 2 + patchMargin * sy, a * minimumAspect);
+  const f = feather * sy;
+  const left = Math.max(edge, down(cx - a - f)), top = Math.max(0, down(cy - b - f));
+  const width = Math.min(video.width, up(cx + a + f)) - left, height = Math.min(video.height, up(cy + b + f)) - top;
+  // Pixels outside the superellipse, along the ray from its centre, turned into
+  // an S-shaped fade. `reach` below 1 narrows the fade for the strong blur.
+  const x = `(X-${n(cx - left)})`, y = `(Y-${n(cy - top)})`;
+  const d = `max(pow(pow(abs(${x})/${n(a)},3)+pow(abs(${y})/${n(b)},3),1/3),0.001)`;
+  const matte = (start: number, end: number) => {
+    const t = `clip((${n(end * f)}-(1-1/${d})*hypot(${x},${y}))/${n((end - start) * f)},0,1)`;
+    return `color=black:s=${width}x${height},trim=end_frame=1,format=gray,geq=lum='255*${t}*${t}*(3-2*${t})'`;
+  };
+  const blur = (sigma: number) => `gblur=sigma=${n(Math.max(1.5, sigma * sy))}:steps=2`;
+  const bar = edge > 0 ? regions.filter(r => r[0] * sx < edge).map(([rx, ry, , h]) => {
+    const l = down(rx * sx) - 4, t = down(ry * sy) - 4;
+    return `drawbox=x=${l}:y=${t}:w=${edge - l}:h=${up(h * sy) + 8}:color=black:t=fill,`;
+  }).join('') : '';
+  // The mattes are single frames, computed once per encoder and then repeated.
+  return `${bar}split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},${blur(outerSigma)},split[light][deep];` +
+    `[deep]${blur(innerSigma)}[deeper];${matte(-.1, 1)}[wide];${matte(-.55, .5)}[core];` +
+    `[light][wide]alphamerge[outer];[deeper][core]alphamerge[inner];` +
+    `[scene][outer]overlay=${left}:${top}[softened];[softened][inner]overlay=${left}:${top}`;
 }
 
 export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>,
@@ -166,15 +159,18 @@ export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 
     // No resampling takes place. Restore square pixels before compositing.
     return bias ? `setsar=${bias},${repair},setsar=1` : repair;
   });
-  const left = Math.max(0, down(cx * sx - logo.width / 2));
+  const edge = pictureEdge(mark, video, media);
+  // Keep the whole logo on the picture, also where the source mark was not.
+  const wanted = down(cx * sx - logo.width / 2);
+  const left = Math.max(0, edge > 0 && wanted < edge + barGap * sx ? up(edge + barGap * sx) : wanted);
   const top = Math.max(0, down(cy * sy - logo.height / 2));
-  // Repair rectangles and their streaks would still read as boxes. Blur them
-  // through one soft matte shaped after the L, which widens over the source mark.
+  // Repair rectangles and their streaks would still read as boxes. Melt them
+  // into the picture through one soft patch around the logo.
   if (video.width >= 640 && video.height >= 360) {
-    filters.push(softMatte(regions, video, { left, top, width: logo.width, height: logo.height }, pictureEdge(mark, video, media)));
+    filters.push(softPatch(regions, video, { left, top, width: logo.width, height: logo.height }, edge));
   }
   return {
     filters: filters.join(','),
-    left, top,
+    left, top, edge,
   };
 }

@@ -50,8 +50,8 @@ function cornerFrames(width, opacity, last) {
         const pulse = Math.sin(Math.PI * Math.min(1, Math.max(0, Math.min(
           (time - .7) / 2.85, (8.65 - time) / 2.1)))) ** 2;
         // Follow the letter closely, so nothing reaches a pillarbox bar.
-        halo(.44 + .05 * pulse, '255,248,222', .46);
-        halo(.2 + .03 * pulse, '255,250,232', .44);
+        halo(.44 + .05 * pulse, '255,248,222', .22);
+        halo(.2 + .03 * pulse, '255,250,232', .2);
       }
       ctx.drawImage(ink, -115 * scale, -78 * scale, 7380 * scale, 1680 * scale);
       pair.push(output.toDataURL().split(',')[1]);

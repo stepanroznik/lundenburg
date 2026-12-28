@@ -82,6 +82,8 @@ export function buildFfmpegArgs(
   // Never run half a word into the next edit, subtitle segment or picture edge.
   const left = treatment?.left ?? config.logo.left;
   const top = treatment?.top ?? config.logo.top;
+  // The logo's light ends where the picture does. A black bar stays black.
+  const bugLeft = left - (halo?.dx ?? 0), clip = Math.max(0, (treatment?.edge ?? 0) - bugLeft);
   if (animate && logo.repaired) {
     animate = remainingMs >= config.logo.transitionDurationMs && left + 7.23 * logo.width <= config.video.width
       && top + 1.63 * logo.width <= config.video.height
@@ -104,8 +106,8 @@ export function buildFfmpegArgs(
     `[0:v:0]scale=${config.video.width}:${config.video.height}:force_original_aspect_ratio=decrease,` +
       `pad=${config.video.width}:${config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,` +
       `fps=${config.video.fps},setsar=1,format=yuv420p${treatment ? ',' + treatment.filters : ''}[base]`,
-    '[1:v:0]format=yuva420p[bug]',
-    `[base][bug]overlay=x=${left - (halo?.dx ?? 0)}:` +
+    `[1:v:0]format=yuva420p${clip ? `,crop=iw-${clip}:ih:${clip}:0` : ''}[bug]`,
+    `[base][bug]overlay=x=${bugLeft + clip}:` +
       `y=${top - (halo?.dy ?? 0)}:` +
       'eval=init:eof_action=repeat:repeatlast=1:format=yuv420[v]',
   ].join(';');

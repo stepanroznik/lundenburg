@@ -21,7 +21,12 @@ test('repair only known programme marks, leaving clean masters and intermissions
     const args = buildFfmpegArgs(hidden ? { ...entry, listingVisibility: 'hidden' } : entry, current,
       4000, 6000, false, c, { path: '/test.png', width: 120, height: 70 });
     const graph = args[args.indexOf('-filter_complex') + 1]!;
-    assert.doesNotMatch(graph, /drawbox|\[1:v:0\]scale/);
+    assert.doesNotMatch(graph, /\[1:v:0\]scale/);
+    // The only plates are black ones on a black bar, and they end where the picture starts.
+    const edge = { 'bob-a-bobek': 220, rakosnicek: id === '285f39b9620bf24040df9170' ? 220 : 260, 'byl-jednou-jeden-zivot': 60 }[show] ?? 0;
+    for (const [, x, w, colour] of graph.matchAll(/drawbox=x=(\d+):y=\d+:w=(\d+):h=\d+:color=(\w+)/g)) {
+      assert.ok(colour === 'black' && edge && Number(x) + Number(w) === edge, `plate over the picture in ${show}`);
+    }
     return graph;
   };
   assert.match(filter('sesamstrasse', 'KiKA'), /delogo=x=120:y=32:w=14:h=102,delogo=x=88:y=68:w=108:h=50/);
@@ -106,7 +111,7 @@ test('the blur matte covers each source rectangle and fades out softly instead o
     const entry = buildScheduleEntries([item('tolle-tiere', 1)], 'seed', 0, 10000)[0]!;
     const treatment = logoTreatment(sourceMark(entry)!, { width: 1920, height: 1080 }, { width: 92, height: 102 });
     const { filters } = treatment;
-    const matte = filters.slice(filters.indexOf('color=black'), filters.indexOf('[feather]'));
+    const matte = filters.slice(filters.indexOf('color=black:s='), filters.indexOf('[wide]'));
     const [, width, height] = matte.match(/s=(\d+)x(\d+)/)!.map(Number);
     const [, left, top] = filters.match(/overlay=(\d+):(\d+)$/)!.map(Number);
     const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex', matte, '-frames:v', '1',
@@ -135,7 +140,7 @@ test('the blur never mixes the black bar into a picture of any width',
       const { filters } = logoTreatment(mark, { width: 1920, height: 1080 }, { width: 92, height: 102 }, media);
       const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex_threads', '1', '-f', 'lavfi', '-i',
         `color=black:s=1920x1080,drawbox=x=${edge}:y=0:w=${1920 - edge}:h=1080:color=white:t=fill`,
-        '-vf', 'format=yuv420p,' + filters.slice(filters.indexOf('split[scene]')), '-frames:v', '1',
+        '-vf', 'format=yuv420p,' + filters.slice(Math.max(0, filters.search(/(drawbox=[^,]*,)*split\[scene\]/))), '-frames:v', '1',
         '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 4000000, timeout: 30000 });
       assert.equal(result.status, 0, result.stderr.toString());
       for (let y = 40; y < 140; y++) {
