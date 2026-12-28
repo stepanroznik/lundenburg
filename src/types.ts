@@ -179,6 +179,8 @@ export interface AppConfig {
   broadcast: {
     mode: OutputMode;
     frequencyHz: number; gainDb: number; amplitude: number; fifo: string; transmitter: string;
+    /** CPU list for the RF modulator, so it never shares a core the encoder has to itself. */
+    cpuAffinity?: string;
   };
   internet: {
     bind: string; port: number; hlsDirectory: string; segmentSeconds: number;
