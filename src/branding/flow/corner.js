@@ -13,16 +13,16 @@ function cornerFrames(width, opacity, last) {
   const frames = [];
   const cache = new Map();
 
-  function light(x, y, rx, ry, rgb, intensity) {
+  // Light in the shape of the pen stroke itself. Only the shadow lands on the
+  // canvas: the stroke that casts it is drawn far outside the picture.
+  function halo(blur, rgb, strength) {
+    const away = 9000;
     ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(rx, ry);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    for (const [at, alpha] of [[0, 1], [.38, .68], [.72, .19], [1, 0]]) {
-      g.addColorStop(at, 'rgba(' + rgb + ',' + intensity * alpha + ')');
-    }
-    ctx.fillStyle = g;
-    ctx.fillRect(-1, -1, 2, 2);
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = 'rgba(' + rgb + ',' + strength + ')';
+    ctx.shadowBlur = width * blur;
+    ctx.shadowOffsetX = away;
+    ctx.drawImage(ink, -115 * scale - away, -78 * scale, 7380 * scale, 1680 * scale);
     ctx.restore();
   }
 
@@ -49,14 +49,9 @@ function cornerFrames(width, opacity, last) {
         // close to the crossing, without a solid field behind the letter.
         const pulse = Math.sin(Math.PI * Math.min(1, Math.max(0, Math.min(
           (time - .7) / 2.85, (8.65 - time) / 2.1)))) ** 2;
-        ctx.save();
-        ctx.scale(width / 92, width / 92);
-        light(34, 44, 134, 67, '146,227,247', .25 + .09 * pulse);
-        light(61, 61, 123, 66, '255,214,129', .22 + .08 * pulse);
-        light(46, 52, 70, 65, '255,246,199', .26);
-        ctx.restore();
-        ctx.shadowColor = 'rgba(255,244,197,.64)';
-        ctx.shadowBlur = width * (.12 + .04 * pulse);
+        // Follow the letter closely, so nothing reaches a pillarbox bar.
+        halo(.44 + .05 * pulse, '255,248,222', .22);
+        halo(.2 + .03 * pulse, '255,250,232', .2);
       }
       ctx.drawImage(ink, -115 * scale, -78 * scale, 7380 * scale, 1680 * scale);
       pair.push(output.toDataURL().split(',')[1]);

@@ -4,13 +4,15 @@ import type { AppConfig, MediaItem, ScheduleEntry } from './types.js';
 // margin for delogo's boundary samples. Treat separate marks independently
 // to retain the picture between them. The optional fifth value biases sampling vertically.
 type Region = [x: number, y: number, w: number, h: number, horizontalDistance?: number];
-type Mark = { centre: [number, number]; regions: Region[] };
+// `bar` is where the picture starts in files of this mark that carry their own
+// black bars, measured on the masters.
+type Mark = { centre: [number, number]; regions: Region[]; bar?: number };
 const marks = {
-  ct: { centre: [298, 86], regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44]] },
-  ctLower: { centre: [266, 98], regions: [[146, 66, 86, 62], [236, 76, 170, 44]] },
-  ctPillar: { centre: [320, 86], regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44, 4]] },
-  ctOne: { centre: [208, 86], regions: [[146, 54, 90, 62, 24], [238, 56, 36, 54, 8]] },
-  ctOneLower: { centre: [208, 98], regions: [[146, 66, 86, 62, 24], [236, 66, 36, 62, 8]] },
+  ct: { centre: [298, 86], bar: 220, regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44]] },
+  ctLower: { centre: [266, 98], bar: 60, regions: [[146, 66, 86, 62], [236, 76, 170, 44]] },
+  ctPillar: { centre: [320, 86], bar: 260, regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44, 4]] },
+  ctOne: { centre: [208, 86], bar: 220, regions: [[146, 54, 90, 62, 24], [238, 56, 36, 54, 8]] },
+  ctOneLower: { centre: [208, 98], bar: 220, regions: [[146, 66, 86, 62, 24], [236, 66, 36, 62, 8]] },
   ndr: { centre: [140, 90], regions: [[120, 32, 14, 102], [88, 68, 108, 50]] },
   orf: { centre: [118, 76], regions: [[64, 50, 106, 52]] },
   orfOn: { centre: [142, 76], regions: [[62, 50, 104, 50], [168, 58, 52, 34]] },
@@ -78,8 +80,72 @@ export function sourceMark(entry: ScheduleEntry, media?: MediaItem): SourceMark 
   return undefined;
 }
 
+// Sizes in 1920x1080 pixels. The patch is one round-cornered shape around the
+// logo and the source mark. It fades over `feather`, and when a long mark makes
+// it wide it grows taller as well, so it never reads as a stripe.
+const patchMargin = 6, feather = 46, minimumAspect = .62;
+// A light blur over the whole patch and a strong one towards its middle.
+const outerSigma = 5, innerSigma = 15;
+// Space between a black bar and the logo when the source mark sat on the bar.
+const barGap = 12;
+// Single episodes with their own bars, by catalogue ID.
+const episodeBars = new Map([
+  ['3deb8e2192b76bb29128dff1', 256], ['fd724c03bb120c72e5fa982c', 256],
+  ['a5027c80f63a0cde316a3298', 256], ['ba3581a385dfb63c5d72ffd9', 260],
+]);
+
+// A narrower file is pillarboxed by playout, so its own dimensions give the edge
+// (matching the scale and pad). Otherwise use the bar measured for the episode or mark.
+function pictureEdge(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>, media?: MediaItem): number {
+  const streams = media?.technical.streams as { codec_type?: string; width?: number; height?: number;
+    disposition?: { attached_pic?: number } }[] | undefined;
+  const picture = streams?.find(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  const width = picture?.width && picture.height ? Math.round(video.height * picture.width / picture.height) : video.width;
+  const pillarbox = 2 * Math.floor((video.width - width) / 4);
+  if (pillarbox > 0) return pillarbox;
+  const { bar: usual = 0 }: Mark = marks[mark];
+  const bar = episodeBars.get(media?.id ?? '') ?? usual;
+  return 2 * Math.floor(bar * video.width / 3840);
+}
+
+function softPatch(regions: Region[], video: Pick<AppConfig['video'], 'width' | 'height'>,
+  logo: { left: number; top: number; width: number; height: number }, edge: number): string {
+  const sx = video.width / 1920, sy = video.height / 1080;
+  const down = (value: number) => 2 * Math.floor(value / 2);
+  const up = (value: number) => 2 * Math.ceil(value / 2);
+  const n = (value: number) => Number(value.toFixed(2));
+  // Only the picture side counts. The bar next to it is simply black again.
+  const boxes = [...regions.map(([x, y, w, h]) => [x * sx, y * sy, (x + w) * sx, (y + h) * sy] as const),
+    [logo.left, logo.top, logo.left + logo.width, logo.top + logo.height] as const].filter(b => b[2] > edge);
+  const x0 = Math.max(edge, Math.min(...boxes.map(b => b[0]))), x1 = Math.max(...boxes.map(b => b[2]));
+  const y0 = Math.min(...boxes.map(b => b[1])), y1 = Math.max(...boxes.map(b => b[3]));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const a = (x1 - x0) / 2 + patchMargin * sx, b = Math.max((y1 - y0) / 2 + patchMargin * sy, a * minimumAspect);
+  const f = feather * sy;
+  const left = Math.max(edge, down(cx - a - f)), top = Math.max(0, down(cy - b - f));
+  const width = Math.min(video.width, up(cx + a + f)) - left, height = Math.min(video.height, up(cy + b + f)) - top;
+  // Pixels outside the superellipse, along the ray from its centre, turned into
+  // an S-shaped fade. `reach` below 1 narrows the fade for the strong blur.
+  const x = `(X-${n(cx - left)})`, y = `(Y-${n(cy - top)})`;
+  const d = `max(pow(pow(abs(${x})/${n(a)},3)+pow(abs(${y})/${n(b)},3),1/3),0.001)`;
+  const matte = (start: number, end: number) => {
+    const t = `clip((${n(end * f)}-(1-1/${d})*hypot(${x},${y}))/${n((end - start) * f)},0,1)`;
+    return `color=black:s=${width}x${height},trim=end_frame=1,format=gray,geq=lum='255*${t}*${t}*(3-2*${t})'`;
+  };
+  const blur = (sigma: number) => `gblur=sigma=${n(Math.max(1.5, sigma * sy))}:steps=2`;
+  const bar = edge > 0 ? regions.filter(r => r[0] * sx < edge).map(([rx, ry, , h]) => {
+    const l = down(rx * sx) - 4, t = down(ry * sy) - 4;
+    return `drawbox=x=${l}:y=${t}:w=${edge - l}:h=${up(h * sy) + 8}:color=black:t=fill,`;
+  }).join('') : '';
+  // The mattes are single frames, computed once per encoder and then repeated.
+  return `${bar}split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},${blur(outerSigma)},split[light][deep];` +
+    `[deep]${blur(innerSigma)}[deeper];${matte(-.1, 1)}[wide];${matte(-.55, .5)}[core];` +
+    `[light][wide]alphamerge[outer];[deeper][core]alphamerge[inner];` +
+    `[scene][outer]overlay=${left}:${top}[softened];[softened][inner]overlay=${left}:${top}`;
+}
+
 export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>,
-  logo: { width: number; height: number }) {
+  logo: { width: number; height: number }, media?: MediaItem) {
   const { centre: [cx, cy], regions }: Mark = marks[mark];
   const sx = video.width / 1920, sy = video.height / 1080;
   const down = (value: number) => 2 * Math.floor(value / 2);
@@ -93,23 +159,18 @@ export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 
     // No resampling takes place. Restore square pixels before compositing.
     return bias ? `setsar=${bias},${repair},setsar=1` : repair;
   });
-  // Long marks can leave vertical streaks. Soften only that crop, with a
-  // feathered single-frame matte. Keep pillarbox boundaries untouched.
-  const wide = regions.find(([, , w]) => w >= 160);
-  if (wide && video.width >= 640 && video.height >= 360) {
-    const [x, y, w, h] = wide;
-    const px = up(16 * sx), py = up(16 * sy);
-    const left = down(x * sx) - px, top = down(y * sy) - py;
-    const width = up(w * sx) + 2 * px, height = up(h * sy) + 2 * py;
-    const sigma = Math.max(2, Math.round(6 * sy));
-    filters.push(`split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},gblur=sigma=${sigma + 2}:steps=3[soft];` +
-      `color=white:s=${width-2*px+4}x${height-2*py+4},trim=end_frame=1,format=gray,` +
-      `pad=${width}:${height}:${px-2}:${py-2}:color=black,` +
-      `gblur=sigma=${sigma}:steps=3[feather];[soft][feather]alphamerge[repair];[scene][repair]overlay=${left}:${top}`);
+  const edge = pictureEdge(mark, video, media);
+  // Keep the whole logo on the picture, also where the source mark was not.
+  const wanted = down(cx * sx - logo.width / 2);
+  const left = Math.max(0, edge > 0 && wanted < edge + barGap * sx ? up(edge + barGap * sx) : wanted);
+  const top = Math.max(0, down(cy * sy - logo.height / 2));
+  // Repair rectangles and their streaks would still read as boxes. Melt them
+  // into the picture through one soft patch around the logo.
+  if (video.width >= 640 && video.height >= 360) {
+    filters.push(softPatch(regions, video, { left, top, width: logo.width, height: logo.height }, edge));
   }
   return {
     filters: filters.join(','),
-    left: Math.max(0, down(cx * sx - logo.width / 2)),
-    top: Math.max(0, down(cy * sy - logo.height / 2)),
+    left, top, edge,
   };
 }

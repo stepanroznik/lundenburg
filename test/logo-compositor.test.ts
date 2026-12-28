@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { prepareLogo } from '../src/logo.js';
+import { logoTreatment, sourceMark } from '../src/logo-cover.js';
 import { buildFfmpegArgs } from '../src/playout.js';
 import { buildScheduleEntries } from '../src/schedule.js';
 import { config, item } from './helpers.js';
@@ -20,7 +21,12 @@ test('repair only known programme marks, leaving clean masters and intermissions
     const args = buildFfmpegArgs(hidden ? { ...entry, listingVisibility: 'hidden' } : entry, current,
       4000, 6000, false, c, { path: '/test.png', width: 120, height: 70 });
     const graph = args[args.indexOf('-filter_complex') + 1]!;
-    assert.doesNotMatch(graph, /drawbox|\[1:v:0\]scale/);
+    assert.doesNotMatch(graph, /\[1:v:0\]scale/);
+    // The only plates are black ones on a black bar, and they end where the picture starts.
+    const edge = { 'bob-a-bobek': 220, rakosnicek: id === '285f39b9620bf24040df9170' ? 220 : 260, 'byl-jednou-jeden-zivot': 60 }[show] ?? 0;
+    for (const [, x, w, colour] of graph.matchAll(/drawbox=x=(\d+):y=\d+:w=(\d+):h=\d+:color=(\w+)/g)) {
+      assert.ok(colour === 'black' && edge && Number(x) + Number(w) === edge, `plate over the picture in ${show}`);
+    }
     return graph;
   };
   assert.match(filter('sesamstrasse', 'KiKA'), /delogo=x=120:y=32:w=14:h=102,delogo=x=88:y=68:w=108:h=50/);
@@ -98,4 +104,47 @@ test('the repaired corner unwraps and returns to a translucent still without exp
         assert.ok(red[at]! > blue[at]! + 25, `picture hidden at frame ${i}`);
       }
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+test('the blur matte covers each source rectangle and fades out softly instead of ending in a box',
+  { skip: !ffmpegAvailable, timeout: 60000 }, () => {
+    const entry = buildScheduleEntries([item('tolle-tiere', 1)], 'seed', 0, 10000)[0]!;
+    const treatment = logoTreatment(sourceMark(entry)!, { width: 1920, height: 1080 }, { width: 92, height: 102 });
+    const { filters } = treatment;
+    const matte = filters.slice(filters.indexOf('color=black:s='), filters.indexOf('[wide]'));
+    const [, width, height] = matte.match(/s=(\d+)x(\d+)/)!.map(Number);
+    const [, left, top] = filters.match(/overlay=(\d+):(\d+)$/)!.map(Number);
+    const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex', matte, '-frames:v', '1',
+      '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 4000000, timeout: 30000 });
+    assert.equal(result.status, 0, result.stderr.toString());
+    const at = (x: number, y: number) => result.stdout[(y - top!) * width! + x - left!]!;
+    // The ORF rectangle is opaque across the whole width of the mark.
+    for (const x of [72, 117, 162]) assert.ok(at(x, 76) > 240, `mark uncovered at ${x}`);
+    for (const corner of [0, width! - 1, width! * (height! - 1), width! * height! - 1]) assert.ok(result.stdout[corner]! < 8);
+    // No step between neighbouring pixels is large enough to read as an edge.
+    for (let y = 0; y < height!; y++) for (let x = 1; x < width!; x++) {
+      assert.ok(Math.abs(result.stdout[y * width! + x]! - result.stdout[y * width! + x - 1]!) < 24);
+    }
+  });
+
+test('the blur never mixes the black bar into a picture of any width',
+  { skip: !ffmpegAvailable, timeout: 60000 }, () => {
+    // 988x720 starts at x=219 in the 1080p raster, not at the 4:3 position.
+    // The 16:9 files carry their bars, so their edge is the one measured for the mark.
+    for (const [mark, width, height, edge, id] of [['ct', 988, 720, 218], ['ctPillar', 720, 576, 284],
+      ['ct', 1920, 1080, 220], ['ctOne', 1920, 1080, 220], ['ctOneLower', 1920, 1080, 220],
+      ['ctPillar', 1920, 1080, 260], ['swr', 1920, 1080, 256, 'fd724c03bb120c72e5fa982c']] as const) {
+      const media = item('bob-a-bobek', 1);
+      if (id) media.id = id;
+      media.technical = { streams: [{ codec_type: 'video', width, height }] };
+      const { filters } = logoTreatment(mark, { width: 1920, height: 1080 }, { width: 92, height: 102 }, media);
+      const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex_threads', '1', '-f', 'lavfi', '-i',
+        `color=black:s=1920x1080,drawbox=x=${edge}:y=0:w=${1920 - edge}:h=1080:color=white:t=fill`,
+        '-vf', 'format=yuv420p,' + filters.slice(Math.max(0, filters.search(/(drawbox=[^,]*,)*split\[scene\]/))), '-frames:v', '1',
+        '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 4000000, timeout: 30000 });
+      assert.equal(result.status, 0, result.stderr.toString());
+      for (let y = 40; y < 140; y++) {
+        assert.ok(result.stdout[y * 1920 + edge - 1]! < 3 && result.stdout[y * 1920 + edge]! > 252, `${mark} ${width}x${height} row ${y}`);
+      }
+    }
   });
