@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { prepareLogo } from '../src/logo.js';
+import { logoTreatment, sourceMark } from '../src/logo-cover.js';
 import { buildFfmpegArgs } from '../src/playout.js';
 import { buildScheduleEntries } from '../src/schedule.js';
 import { config, item } from './helpers.js';
@@ -98,4 +99,25 @@ test('the repaired corner unwraps and returns to a translucent still without exp
         assert.ok(red[at]! > blue[at]! + 25, `picture hidden at frame ${i}`);
       }
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+test('the blur matte covers each source rectangle and fades out softly instead of ending in a box',
+  { skip: !ffmpegAvailable, timeout: 60000 }, () => {
+    const entry = buildScheduleEntries([item('tolle-tiere', 1)], 'seed', 0, 10000)[0]!;
+    const treatment = logoTreatment(sourceMark(entry)!, { width: 1920, height: 1080 }, { width: 92, height: 102 });
+    const { filters } = treatment;
+    const matte = filters.slice(filters.indexOf('color=black'), filters.indexOf('[feather]'));
+    const [, width, height] = matte.match(/s=(\d+)x(\d+)/)!.map(Number);
+    const [, left, top] = filters.match(/overlay=(\d+):(\d+)$/)!.map(Number);
+    const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex', matte, '-frames:v', '1',
+      '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 4000000, timeout: 30000 });
+    assert.equal(result.status, 0, result.stderr.toString());
+    const at = (x: number, y: number) => result.stdout[(y - top!) * width! + x - left!]!;
+    // The ORF rectangle is opaque across the whole width of the mark.
+    for (const x of [72, 117, 162]) assert.ok(at(x, 76) > 240, `mark uncovered at ${x}`);
+    for (const corner of [0, width! - 1, width! * (height! - 1), width! * height! - 1]) assert.ok(result.stdout[corner]! < 8);
+    // No step between neighbouring pixels is large enough to read as an edge.
+    for (let y = 0; y < height!; y++) for (let x = 1; x < width!; x++) {
+      assert.ok(Math.abs(result.stdout[y * width! + x]! - result.stdout[y * width! + x - 1]!) < 24);
+    }
   });

@@ -78,6 +78,60 @@ export function sourceMark(entry: ScheduleEntry, media?: MediaItem): SourceMark 
   return undefined;
 }
 
+// The ribbon of the L as thick strokes, in the 1010x1124 units of the logo
+// artwork: the tail, the upper loop, the stem and the foot.
+const ribbon: [number, number, number, number, number][] = [
+  [200, 165, 420, 330, 90], [420, 390, 690, 390, 95], [690, 390, 830, 240, 105], [830, 240, 720, 110, 105],
+  [720, 110, 540, 220, 105], [540, 220, 420, 500, 105], [420, 500, 420, 690, 100], [270, 790, 120, 890, 110],
+  [120, 890, 280, 1010, 110], [270, 790, 520, 870, 110], [520, 870, 760, 950, 105], [760, 950, 910, 910, 95],
+];
+// Sizes in 1920x1080 pixels: spread around the ribbon and the source mark, and
+// the softness of the matte's edge and of the picture inside it.
+const ribbonSpread = 7, markSpread = 6, edgeSigma = 8, pictureSigma = 8;
+// ČT masters are 4:3, so their marks can cross the edge of the pillarbox.
+const pillarEdge = 240;
+
+function softMatte(mark: SourceMark, regions: Region[], video: Pick<AppConfig['video'], 'width' | 'height'>,
+  logo: { left: number; top: number; width: number; height: number }): string {
+  const sx = video.width / 1920, sy = video.height / 1080;
+  const down = (value: number) => 2 * Math.floor(value / 2);
+  const up = (value: number) => 2 * Math.ceil(value / 2);
+  const k = logo.width / 1010, spread = markSpread * sy;
+  const strokes = ribbon.map(([ax, ay, bx, by, r]) => ({ ax: logo.left + ax * k, ay: logo.top + ay * k,
+    bx: logo.left + bx * k, by: logo.top + by * k, r: r * k + ribbonSpread * sy }));
+  const boxes = regions.map(([x, y, w, h]) => ({ x0: x * sx, y0: y * sy, x1: (x + w) * sx, y1: (y + h) * sy }));
+  const reach = Math.ceil(3 * edgeSigma * sy);
+  const left = Math.max(0, down(Math.min(...boxes.map(b => b.x0 - (b.y1 - b.y0) / 2 - spread), ...strokes.map(s => Math.min(s.ax, s.bx) - s.r)) - reach));
+  const top = Math.max(0, down(Math.min(...boxes.map(b => b.y0 - spread), ...strokes.map(s => Math.min(s.ay, s.by) - s.r)) - reach));
+  const width = Math.min(video.width, up(Math.max(...boxes.map(b => b.x1 + (b.y1 - b.y0) / 2 + spread), ...strokes.map(s => Math.max(s.ax, s.bx) + s.r)) + reach)) - left;
+  const height = Math.min(video.height, up(Math.max(...boxes.map(b => b.y1 + spread), ...strokes.map(s => Math.max(s.ay, s.by) + s.r)) + reach)) - top;
+  const n = (value: number) => Number(value.toFixed(2));
+  const shapes = [
+    ...strokes.map(s => {
+      const x = `(X-${n(s.ax - left)})`, y = `(Y-${n(s.ay - top)})`, dx = n(s.bx - s.ax), dy = n(s.by - s.ay);
+      const along = `clip((${x}*${dx}+${y}*${dy})/${n(dx * dx + dy * dy)},0,1)`;
+      return `lte(hypot(${x}-${dx}*${along},${y}-${dy}*${along}),${n(s.r)})`;
+    }),
+    // A stadium per source rectangle: round ends, and every corner stays inside.
+    ...boxes.map(b => {
+      const x = `max(max(${n(b.x0 - left)}-X,X-${n(b.x1 - left)}),0)`;
+      return `lte(hypot(${x},Y-${n((b.y0 + b.y1) / 2 - top)}),${n((b.y1 - b.y0) / 2 + spread)})`;
+    }),
+  ];
+  const blur = `gblur=sigma=${n(Math.max(2, pictureSigma * sy))}:steps=3`;
+  // Blur each side of a pillarbox edge on its own, so black and picture never mix.
+  const edge = down(pillarEdge * sx) - left;
+  const picture = mark.startsWith('ct') && edge > 0 && edge < width
+    ? `split[before][after];[before]crop=${edge}:${height}:0:0,${blur}[bar];` +
+      `[after]crop=${width - edge}:${height}:${edge}:0,${blur}[view];[bar][view]hstack`
+    : blur;
+  // One matte frame is computed per encoder and then repeated.
+  return `split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},${picture}[soft];` +
+    `color=black:s=${width}x${height},trim=end_frame=1,format=gray,geq=lum='255*gt(${shapes.join('+')},0)',` +
+    `gblur=sigma=${n(Math.max(1.5, edgeSigma * sy))}:steps=3[feather];` +
+    `[soft][feather]alphamerge[repair];[scene][repair]overlay=${left}:${top}`;
+}
+
 export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>,
   logo: { width: number; height: number }) {
   const { centre: [cx, cy], regions }: Mark = marks[mark];
@@ -93,23 +147,15 @@ export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 
     // No resampling takes place. Restore square pixels before compositing.
     return bias ? `setsar=${bias},${repair},setsar=1` : repair;
   });
-  // Long marks can leave vertical streaks. Soften only that crop, with a
-  // feathered single-frame matte. Keep pillarbox boundaries untouched.
-  const wide = regions.find(([, , w]) => w >= 160);
-  if (wide && video.width >= 640 && video.height >= 360) {
-    const [x, y, w, h] = wide;
-    const px = up(16 * sx), py = up(16 * sy);
-    const left = down(x * sx) - px, top = down(y * sy) - py;
-    const width = up(w * sx) + 2 * px, height = up(h * sy) + 2 * py;
-    const sigma = Math.max(2, Math.round(6 * sy));
-    filters.push(`split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},gblur=sigma=${sigma + 2}:steps=3[soft];` +
-      `color=white:s=${width-2*px+4}x${height-2*py+4},trim=end_frame=1,format=gray,` +
-      `pad=${width}:${height}:${px-2}:${py-2}:color=black,` +
-      `gblur=sigma=${sigma}:steps=3[feather];[soft][feather]alphamerge[repair];[scene][repair]overlay=${left}:${top}`);
+  const left = Math.max(0, down(cx * sx - logo.width / 2));
+  const top = Math.max(0, down(cy * sy - logo.height / 2));
+  // Repair rectangles and their streaks would still read as boxes. Blur them
+  // through one soft matte shaped after the L, which widens over the source mark.
+  if (video.width >= 640 && video.height >= 360) {
+    filters.push(softMatte(mark, regions, video, { left, top, width: logo.width, height: logo.height }));
   }
   return {
     filters: filters.join(','),
-    left: Math.max(0, down(cx * sx - logo.width / 2)),
-    top: Math.max(0, down(cy * sy - logo.height / 2)),
+    left, top,
   };
 }
