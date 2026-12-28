@@ -84,6 +84,9 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   const targetWeight=[...showWeights.values()].reduce((a,b)=>a+b,0);
   const clips=fillers?.clips ?? readRotationLibrary(config);
   const toleranceMs=(c.boundaryToleranceSeconds ?? 5)*1000;
+  const joinIdent=c.identBetweenEpisodes ? clips.find(clip=>clip.kind==='ident' && !clip.season && !clip.availability && clip.durationMs<=10_000 && exists(clip.mediaPath)) : undefined;
+  // Every other join gets the film; playout unwraps the corner logo at the rest.
+  const joinPhase=(at:number)=>parseInt(stableId(seed,'join',at).slice(0,2),16)%2;
   const consumed=new Set<string>();
   const result: ScheduleEntry[] = [];
   let cursor = startMs, sequence = initialSequence;
@@ -292,6 +295,9 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     const groups=[...byShow.values()].sort((a,b)=>compare(best.get(a[0]!.showId)!,best.get(b[0]!.showId)!));
     const sources: Source[]=[];
     let remaining=budget;
+    const phase=joinPhase(cursor);
+    const identBefore=(index:number)=>joinIdent && index>0 && (index+phase)%2===1 ? joinIdent : undefined;
+    const joinMs=(index:number)=>identBefore(index)?.durationMs ?? 0;
     for(const group of groups) {
     group.sort(compare);
     for (const m of group) {
@@ -301,10 +307,10 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       const parts=prepared.length ? prepared : clock(m).durationMs<=budget ? [{media:m,fromMs:0,toMs:clock(m).durationMs}] : [];
       const minimum=Math.min(...parts.map(p=>uses(m,p.fromMs)));
       const source=parts.find(p=>uses(m,p.fromMs)===minimum);
-      if (!source || source.toMs-source.fromMs > remaining) continue;
+      if (!source || source.toMs-source.fromMs + joinMs(sources.length) > remaining) continue;
       // Avoid replaying the same source during a block or within the preceding hour when alternatives exist.
       if (lastUse(m)>cursor-60*60_000 && candidates.some(o=>o.id!==m.id && lastUse(o)<=cursor-60*60_000 && clock(o).durationMs<=remaining)) continue;
-      sources.push(source);remaining-=source.toMs-source.fromMs;
+      remaining-=source.toMs-source.fromMs+joinMs(sources.length);sources.push(source);
       if (remaining<30_000) break;
     }
     if(sources.length && tailMode) {
@@ -316,7 +322,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
         try{return advertisement(until,slot,premiereDate,until===endMs,true,false,true);}finally{cursor=saved;state.adRunMs=savedRun;}
       };
       let fits=closes();
-      while(!fits && sources.length>1){const removed=sources.pop()!;remaining+=removed.toMs-removed.fromMs;fits=closes();}
+      while(!fits && sources.length>1){const removed=sources.pop()!;remaining+=removed.toMs-removed.fromMs+joinMs(sources.length);fits=closes();}
       if(!fits)for(const m of group){const source=(partsById.get(m.id)?.length?partsById.get(m.id)!:[{media:m,fromMs:0,toMs:clock(m).durationMs}]).find(p=>p.toMs-p.fromMs<=budget);if(!source)continue;sources.splice(0,sources.length,source);remaining=budget-(source.toMs-source.fromMs);if(closes()){fits=true;break;}}
       if(!fits){sources.length=0;remaining=budget;continue;}
     }
@@ -330,7 +336,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       const adMinimum=bumper && config.advertising?.enabled && config.station!.profiles.lkp.advertising
         ? Math.min(Infinity,...(fillers?.ads ?? []).filter(ad=>ad.enabled && (!ad.ageSuitability || /^(?:all(?:-ages)?|children|family|toddler|preschool|0\+?)$/i.test(ad.ageSuitability)) && adAvailableAt(ad,until-ad.durationMs) && exists(ad.mediaPath)).map(ad=>ad.durationMs+bumper.durationMs)) : Infinity;
       if(Number.isFinite(adMinimum) && remaining>identLimit && !clips.some(clip=>clip.durationMs===remaining && rotationClipAt(clip,until-remaining) && exists(clip.mediaPath)) && remaining<adMinimum && sources.length) {
-        const deferred=sources.pop()!;remaining+=deferred.toMs-deferred.fromMs;
+        const deferred=sources.pop()!;remaining+=deferred.toMs-deferred.fromMs+joinMs(sources.length);
       }
     }
     if (!sources.length) return false;
@@ -339,7 +345,12 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     const segments: PlayoutSegment[]=[];
     let plannedBumpers=0, elapsed=0, lastPodEnd=state.lastAdEnd, spare=remaining;
     const plannedAdUses=new Map<string,number>();
-    for (const source of sources) {
+    for (const [index,source] of sources.entries()) {
+      const ident=identBefore(index);
+      if(ident) {
+        segments.push({type:'intermission',mediaPath:ident.mediaPath,durationMs:ident.durationMs,intermissionId:ident.id});
+        elapsed+=ident.durationMs;
+      }
       const sourceClock=clock(source.media);
       const joins=sourceClock.joins.filter(at=>at>source.fromMs && at<source.toMs);
       const bounds=[source.fromMs,...joins,source.toMs];
@@ -416,6 +427,14 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       const before=cursor;
       const last=result.at(-1) ?? previous.at(-1);
       const due=Boolean(c.adBreakEveryMinutes && cursor-state.lastAdEnd>=c.adBreakEveryMinutes*60_000 && last?.playoutPlan?.assembly?.sources.length);
+      // Two programmes would touch here: no break is due and time is not short.
+      if(joinIdent && joinPhase(cursor) && !closing && !due && last?.playoutPlan?.assembly?.sources.length && until-cursor>=10*60_000) {
+        const id=stableId(seed,'join-ident',joinIdent.id,cursor), joinMs=joinIdent.durationMs;
+        push({id,sequence,mediaId:`intermission-${joinIdent.id}`,showId:'lkp-intermissions',showTitle:'Lundenburg Kids Premium',episodeTitle:joinIdent.title,description:joinIdent.synopsis,
+          startsAtMs:cursor,endsAtMs:cursor+joinMs,durationMs:joinMs,mediaPath:joinIdent.mediaPath,audioLanguage:joinIdent.languages.length===1?joinIdent.languages[0]!:'mul',subtitleLanguages:[],listingVisibility:'hidden',presentation:{profile:'lkp',kind:'programme'},
+          playoutPlan:{version:1,programmeEventId:id,sourceDurationMs:joinMs,durationMs:joinMs,segments:[{type:'intermission',mediaPath:joinIdent.mediaPath,durationMs:joinMs,intermissionId:joinIdent.id}],warnings:[],assembly:{slot,premiereDate:date,sources:[]}}});
+        continue;
+      }
       const holiday=Boolean(!closing && last?.playoutPlan?.assembly?.sources.length && interstitial(until,slot,date,hard,true));
       const played=holiday || due && advertisement(until,slot,date,hard,false,true) || (closing
         ? (c.adBreakEveryMinutes && make(undefined,until,slot,date,true)) || interstitial(until,slot,date,hard) || advertisement(until,slot,date,hard,true)

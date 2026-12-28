@@ -1,3 +1,4 @@
+import { episodeMotion, programmeMotion } from '../src/playout.js';
 import { presentedBreaks } from '../src/advertising/rotation.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +23,7 @@ const ms=(s:string)=>DateTime.fromISO(s,{zone:'Europe/Prague'}).toMillis();
 function fixture(age=3) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'lkp-ages-')),app=config(root);
   app.children=loadChildrenConfig(path.resolve('.'))!;app.children.targetAgeYears=age;
-  Object.assign(app.children,{minimumFlexibleEpisodeSeconds:0,minimumEpisodeRepeatHours:0,maximumEpisodePlaysPerDay:0,maximumAdPlaysPerDay:0,adBreakEveryMinutes:0,balanceShows:false});
+  Object.assign(app.children,{minimumFlexibleEpisodeSeconds:0,minimumEpisodeRepeatHours:0,maximumEpisodePlaysPerDay:0,maximumAdPlaysPerDay:0,adBreakEveryMinutes:0,balanceShows:false,identBetweenEpisodes:false});
   app.station=loadStationConfig(path.resolve('.'))!;app.station.enabled=true;app.station.avoidHandoverLogoPadding=false;
   const video=path.join(root,'continuity.mp4');fs.writeFileSync(video,'fixture');
   app.station.assetManifest=path.join(root,'assets.json');
@@ -577,5 +578,30 @@ test('Christmas films use flexible programme boundaries, keep clock anchors and 
     assert.equal(locatePlayoutPosition(current.playoutPlan!,17_000)?.offsetMs,17_000);
     const outside=buildScheduleEntries(f.media,'christmas',ms('2026-12-26T06:00'),ms('2026-12-27T06:00'),0,[],schedulePlanning(f.db,f.app));
     assert.ok(outside.every(e=>!holidayIds.some(id=>e.mediaId===`intermission-${id}`)));
+  }finally{f.close();}
+});
+
+test('touching episodes alternate the full ident with the corner logo animation',()=>{
+  const f=fixture();try {
+    f.app.children!.identBetweenEpisodes=true;
+    const rows=buildChildrenSchedule(f.media,'joins',ms('2026-10-26T09:30'),ms('2026-10-26T12:30'),0,[],f.app);
+    assert.deepEqual(validateTimeline(rows),[]);
+    let idents=0,motions=0;
+    for(const e of rows){
+      const parts=e.playoutPlan!.segments;
+      assert.equal(parts.reduce((sum,x)=>sum+x.durationMs,0),e.durationMs);
+      const joins=parts.flatMap((x,i)=>i && x.type==='content' ? [parts[i-1]!.type==='intermission'?'ident':episodeMotion(parts,i)==='always'?'logo':'nothing'] : []);
+      assert.ok(joins.every((x,i)=>x!=='nothing' && x!==joins[i-1]),joins.join());
+      idents+=joins.filter(x=>x==='ident').length;motions+=joins.filter(x=>x==='logo').length;
+    }
+    assert.ok(idents>1 && motions>1);
+    // Two programmes never touch without one of the two, and an ident needs no second flourish.
+    rows.forEach((e,i)=>{
+      const before=rows[i-1];if(!before?.playoutPlan?.assembly?.sources.length || !e.playoutPlan!.assembly!.sources.length)return;
+      assert.equal(programmeMotion(before,e),'always');
+    });
+    const ident={...rows[0]!,showId:'lkp-intermissions',mediaId:'intermission-01-channel-ident'};
+    assert.equal(programmeMotion(ident,rows[1]!),false);
+    assert.ok(rows.every((e,i)=>e.showId!=='lkp-intermissions'||rows[i-1]?.showId!=='lkp-intermissions'));
   }finally{f.close();}
 });
