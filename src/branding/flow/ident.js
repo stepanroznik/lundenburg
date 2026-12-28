@@ -92,7 +92,7 @@ const ctx=canvas.getContext('2d');
 const layer=document.createElement('canvas');layer.width=1920;layer.height=1080;
 const paper=layer.getContext('2d');
 const image=new Image();image.src=master;
-const rad=Math.PI/180,inkColor='#004f4f',S=.228;
+const rad=Math.PI/180,inkColor='#004f4f',S=.19;
 const stage=(c,zoom=S)=>{c.translate(960,540);c.scale(zoom,zoom);c.translate(-3580,-1132)};
 const ramp=(t,a,b)=>clamp((t-a)/(b-a)),smooth=(t,a,b)=>ease(ramp(t,a,b));
 const bell=(t,a,b)=>Math.exp(-((t-a)**2)/(b*b));
