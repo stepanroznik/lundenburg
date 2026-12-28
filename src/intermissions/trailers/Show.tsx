@@ -1,7 +1,7 @@
-import { AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, Freeze, OffthreadVideo, interpolate, staticFile, useCurrentFrame } from 'remotion';
 import { Character } from '../../characters/Character.js';
 import type { MouthCue } from '../../weather/model.js';
-import { Logo } from '../video/Logo.js';
+import { SceneEnding } from '../video/Logo.js';
 import type { TrailerSpec } from './plan.js';
 import { trailerBadge, trailerFps, trailerTimeLabel } from './display.js';
 
@@ -49,6 +49,12 @@ export function Trailer({ trailer, leadFrames, logoFrom, announcementFrame, cues
           transform: `translateY(${(1 - reveal) * 20}px)` }}>{trailerTimeLabel(trailer.language, trailer.time)}</div>
       </AbsoluteFill>
     </>}
-    {finish > 0 && <AbsoluteFill style={{ opacity: finish }}><Logo frame={frame - logoFrom}/></AbsoluteFill>}
+    {finish > 0 && <AbsoluteFill style={{ opacity: finish, overflow: 'hidden' }}>
+      <Freeze frame={logoFrom - 1}>
+        <OffthreadVideo src={staticFile('footage.mp4')} muted
+          style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(16px)', transform: 'scale(1.05)' }}/>
+      </Freeze>
+      <AbsoluteFill><SceneEnding frame={frame - logoFrom}/></AbsoluteFill>
+    </AbsoluteFill>}
   </AbsoluteFill>;
 }
