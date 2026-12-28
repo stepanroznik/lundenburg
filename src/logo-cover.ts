@@ -138,10 +138,13 @@ function softPatch(regions: Region[], video: Pick<AppConfig['video'], 'width' | 
     return `drawbox=x=${l}:y=${t}:w=${edge - l}:h=${up(h * sy) + 8}:color=black:t=fill,`;
   }).join('') : '';
   // The mattes are single frames, computed once per encoder and then repeated.
-  return `${bar}split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},${blur(outerSigma)},split[light][deep];` +
-    `[deep]${blur(innerSigma)}[deeper];${matte(-.1, 1)}[wide];${matte(-.55, .5)}[core];` +
+  // Everything is mixed inside the small crop, so the full picture is touched once.
+  return `${bar}split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},split[sharp][blurred];` +
+    `[blurred]${blur(outerSigma)},split[light][deep];[deep]${blur(innerSigma)}[deeper];` +
+    `${matte(-.1, 1)}[wide];${matte(-.55, .5)}[core];` +
     `[light][wide]alphamerge[outer];[deeper][core]alphamerge[inner];` +
-    `[scene][outer]overlay=${left}:${top}[softened];[softened][inner]overlay=${left}:${top}`;
+    `[sharp][outer]overlay=format=yuv420[softened];[softened][inner]overlay=format=yuv420[mixed];` +
+    `[scene][mixed]overlay=${left}:${top}:format=yuv420`;
 }
 
 export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>,
