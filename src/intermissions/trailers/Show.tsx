@@ -15,6 +15,8 @@ export interface TrailerProps extends Record<string, unknown> {
 
 export function Trailer({ trailer, leadFrames, logoFrom, announcementFrame, cues }: TrailerProps) {
   const frame = useCurrentFrame();
+  // A subtitle after a dash is spoken, but would cover the picture on screen.
+  const title = trailer.title.split(' – ')[0]!;
   const speaking = (frame - leadFrames) / trailerFps;
   const mouth = cues.find(cue => cue.start <= speaking && speaking < cue.end)?.value ?? 'rest';
   const appear = interpolate(frame, [0, 9], [0, 1], { extrapolateRight: 'clamp' });
@@ -27,11 +29,11 @@ export function Trailer({ trailer, leadFrames, logoFrom, announcementFrame, cues
       <AbsoluteFill style={{ opacity: appear, transform: `translateY(${(1 - appear) * 24}px)` }}>
         <div style={{ position: 'absolute', top: 94, left: 92, maxWidth: 1050, padding: '22px 44px 30px',
           borderRadius: '28px 48px 48px 28px', background: '#004f4f', borderLeft: '12px solid #fdbf11', color: '#fffcf4',
-          fontSize: trailer.title.length > 42 ? 61 : 83, fontWeight: 620, lineHeight: 1.04, overflowWrap: 'anywhere' }}>
+          fontSize: title.length > 42 ? 61 : 83, fontWeight: 620, lineHeight: 1.04, overflowWrap: 'anywhere' }}>
           {trailer.announcement && <div style={{ fontSize: 46, color: '#fdbf11', marginBottom: 6 }}>
             {trailerBadge(trailer.language, trailer.announcement.kind)}
           </div>}
-          {trailer.title}
+          {title}
         </div>
         <svg viewBox="0 0 1920 1080" width="100%" height="100%">
           <path d="M1240 1080Q1295 953 1460 936q230-27 460 48v96z" fill="#004f4f"/>

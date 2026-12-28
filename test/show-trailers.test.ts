@@ -9,6 +9,7 @@ import { introducedShows, trailerVoice } from '../src/intermissions/trailers/int
 import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
 import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
+import { sourceMarkBottom } from '../src/logo-cover.js';
 import type { ScheduleEntry } from '../src/types.js';
 import { config, item } from './helpers.js';
 
@@ -150,6 +151,9 @@ test('every introduced show says what it is, and the whole line fits the shortes
 });
 
 test('footage loses side bars and the broadcaster logo in one 16:9 crop', () => {
+  const marked16 = (showId: string) => sourceMarkBottom({ ...programme, showId, technical: {} });
+  assert.equal(marked16('servus-kasperl'), 140);
+  assert.equal(marked16('bluey'), 0);
   assert.deepEqual(cleanCrop(0, 0), { x: 0, y: 0, width: 1920, height: 1080 });
   for (const [bars, mark] of [[0, 124], [.125, 124], [.14, 0], [.125, 154]] as const) {
     const crop = cleanCrop(bars, mark);
