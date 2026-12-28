@@ -86,6 +86,9 @@ export function sourceMark(entry: ScheduleEntry, media?: MediaItem): SourceMark 
 const patchMargin = 6, feather = 46, minimumAspect = .62;
 // A light blur over the whole patch and a strong one towards its middle.
 const outerSigma = 5, innerSigma = 15;
+// Blurs hold no fine detail, so they are made on a copy this many times smaller.
+// FFmpeg has no fast ARM code for gblur, so its area matters most on the Pi.
+const shrink = 2;
 // Space between a black bar and the logo when the source mark sat on the bar.
 const barGap = 12;
 // Single episodes with their own bars, by catalogue ID.
@@ -123,28 +126,34 @@ function softPatch(regions: Region[], video: Pick<AppConfig['video'], 'width' | 
   const a = (x1 - x0) / 2 + patchMargin * sx, b = Math.max((y1 - y0) / 2 + patchMargin * sy, a * minimumAspect);
   const f = feather * sy;
   const left = Math.max(edge, down(cx - a - f)), top = Math.max(0, down(cy - b - f));
-  const width = Math.min(video.width, up(cx + a + f)) - left, height = Math.min(video.height, up(cy + b + f)) - top;
+  // The smaller copy needs whole chroma pixels as well.
+  const step = 2 * shrink, size = (value: number, limit: number) => step * Math.min(Math.ceil(value / step), Math.floor(limit / step));
+  const width = size(cx + a + f - left, video.width - left), height = size(cy + b + f - top, video.height - top);
   // Pixels outside the superellipse, along the ray from its centre, turned into
   // an S-shaped fade. `reach` below 1 narrows the fade for the strong blur.
   const x = `(X-${n(cx - left)})`, y = `(Y-${n(cy - top)})`;
   const d = `max(pow(pow(abs(${x})/${n(a)},3)+pow(abs(${y})/${n(b)},3),1/3),0.001)`;
-  const matte = (start: number, end: number) => {
+  const fade = (start: number, end: number) => {
     const t = `clip((${n(end * f)}-(1-1/${d})*hypot(${x},${y}))/${n((end - start) * f)},0,1)`;
-    return `color=black:s=${width}x${height},trim=end_frame=1,format=gray,geq=lum='255*${t}*${t}*(3-2*${t})'`;
+    return `${t}*${t}*(3-2*${t})`;
   };
-  const blur = (sigma: number) => `gblur=sigma=${n(Math.max(1.5, sigma * sy))}:steps=2`;
+  // Both blurs are mixed first and laid over the picture in one go. `cover` is
+  // how much of the picture they replace together, `depth` the share of the
+  // strong one in that mix.
+  const store = `st(0,${fade(-.1, 1)});st(1,${fade(-.55, .5)});st(2,1-(1-ld(0))*(1-ld(1)))`;
+  const matte = (value: string) => `color=black:s=${width}x${height},trim=end_frame=1,format=gray,geq=lum='${store};255*${value}'`;
+  const blur = (sigma: number) => `gblur=sigma=${n(Math.max(.75, sigma * sy / shrink))}:steps=2`;
   const bar = edge > 0 ? regions.filter(r => r[0] * sx < edge).map(([rx, ry, , h]) => {
     const l = down(rx * sx) - 4, t = down(ry * sy) - 4;
     return `drawbox=x=${l}:y=${t}:w=${edge - l}:h=${up(h * sy) + 8}:color=black:t=fill,`;
   }).join('') : '';
   // The mattes are single frames, computed once per encoder and then repeated.
-  // Everything is mixed inside the small crop, so the full picture is touched once.
-  return `${bar}split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},split[sharp][blurred];` +
-    `[blurred]${blur(outerSigma)},split[light][deep];[deep]${blur(innerSigma)}[deeper];` +
-    `${matte(-.1, 1)}[wide];${matte(-.55, .5)}[core];` +
-    `[light][wide]alphamerge[outer];[deeper][core]alphamerge[inner];` +
-    `[sharp][outer]overlay=format=yuv420[softened];[softened][inner]overlay=format=yuv420[mixed];` +
-    `[scene][mixed]overlay=${left}:${top}:format=yuv420`;
+  // The full picture is touched once.
+  return `${bar}split[scene][patch];[patch]crop=${width}:${height}:${left}:${top},scale=iw/${shrink}:ih/${shrink}:flags=area,` +
+    `${blur(outerSigma)},split[light][deep];[deep]${blur(innerSigma)}[deeper];` +
+    `${matte('ld(2)')}[cover];${matte('ld(1)/max(ld(2),0.001)')},scale=iw/${shrink}:ih/${shrink}:flags=area[depth];` +
+    `[deeper][depth]alphamerge[inner];[light][inner]overlay=format=yuv420,scale=${width}:${height}:flags=bilinear[soft];` +
+    `[soft][cover]alphamerge[mixed];[scene][mixed]overlay=${left}:${top}:format=yuv420`;
 }
 
 export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>,
