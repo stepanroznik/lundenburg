@@ -74,7 +74,7 @@ export function sideBars(samples: Buffer, markBottom = 0): number {
   while (right < width / 2 && flat(width - 1 - right, width - 1)) right++;
   // Real bars are symmetric. A plain wall or sky at one side is not a bar.
   if (Math.min(left, right) < 6 || Math.abs(left - right) > 3 || Math.max(left, right) > width * .3) return 0;
-  return (Math.max(left, right) + 2) / width;
+  return (Math.max(left, right) + 3) / width;
 }
 
 /**
