@@ -88,11 +88,22 @@ const ribbon: [number, number, number, number, number][] = [
 // Sizes in 1920x1080 pixels: spread around the ribbon and the source mark, and
 // the softness of the matte's edge and of the picture inside it.
 const ribbonSpread = 7, markSpread = 6, edgeSigma = 8, pictureSigma = 8;
-// ČT masters are 4:3, so their marks can cross the edge of the pillarbox.
-const pillarEdge = 240;
+// Where the picture starts when playout pillarboxes a narrower file, matching
+// its scale and pad. ČT marks can cross that edge, and not every ČT file is
+// exactly 4:3. A file without usable dimensions, or a 16:9 ČT file carrying its
+// own bars, is taken to start at 4:3.
+function pictureEdge(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>, media?: MediaItem): number {
+  const streams = media?.technical.streams as { codec_type?: string; width?: number; height?: number;
+    disposition?: { attached_pic?: number } }[] | undefined;
+  const picture = streams?.find(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  const width = picture?.width && picture.height ? Math.round(video.height * picture.width / picture.height) : video.width;
+  const edge = 2 * Math.floor((video.width - width) / 4);
+  if (edge > 0) return edge;
+  return mark.startsWith('ct') ? 2 * Math.floor(video.width / 16) : 0;
+}
 
-function softMatte(mark: SourceMark, regions: Region[], video: Pick<AppConfig['video'], 'width' | 'height'>,
-  logo: { left: number; top: number; width: number; height: number }): string {
+function softMatte(regions: Region[], video: Pick<AppConfig['video'], 'width' | 'height'>,
+  logo: { left: number; top: number; width: number; height: number }, pillarEdge: number): string {
   const sx = video.width / 1920, sy = video.height / 1080;
   const down = (value: number) => 2 * Math.floor(value / 2);
   const up = (value: number) => 2 * Math.ceil(value / 2);
@@ -120,8 +131,8 @@ function softMatte(mark: SourceMark, regions: Region[], video: Pick<AppConfig['v
   ];
   const blur = `gblur=sigma=${n(Math.max(2, pictureSigma * sy))}:steps=3`;
   // Blur each side of a pillarbox edge on its own, so black and picture never mix.
-  const edge = down(pillarEdge * sx) - left;
-  const picture = mark.startsWith('ct') && edge > 0 && edge < width
+  const edge = pillarEdge - left;
+  const picture = pillarEdge > 0 && edge > 0 && edge < width
     ? `split[before][after];[before]crop=${edge}:${height}:0:0,${blur}[bar];` +
       `[after]crop=${width - edge}:${height}:${edge}:0,${blur}[view];[bar][view]hstack`
     : blur;
@@ -133,7 +144,7 @@ function softMatte(mark: SourceMark, regions: Region[], video: Pick<AppConfig['v
 }
 
 export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>,
-  logo: { width: number; height: number }) {
+  logo: { width: number; height: number }, media?: MediaItem) {
   const { centre: [cx, cy], regions }: Mark = marks[mark];
   const sx = video.width / 1920, sy = video.height / 1080;
   const down = (value: number) => 2 * Math.floor(value / 2);
@@ -152,7 +163,7 @@ export function logoTreatment(mark: SourceMark, video: Pick<AppConfig['video'], 
   // Repair rectangles and their streaks would still read as boxes. Blur them
   // through one soft matte shaped after the L, which widens over the source mark.
   if (video.width >= 640 && video.height >= 360) {
-    filters.push(softMatte(mark, regions, video, { left, top, width: logo.width, height: logo.height }));
+    filters.push(softMatte(regions, video, { left, top, width: logo.width, height: logo.height }, pictureEdge(mark, video, media)));
   }
   return {
     filters: filters.join(','),

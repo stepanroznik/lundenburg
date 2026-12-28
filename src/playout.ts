@@ -75,7 +75,7 @@ export function buildFfmpegArgs(
   }
   const intermission = entry.showId === 'lkp-intermissions' || entry.listingVisibility === 'hidden' || (entry.presentation && entry.presentation.kind !== 'programme');
   const mark = !intermission && profile === 'lkp' && sourceMark(entry, media);
-  const treatment = mark ? logoTreatment(mark, config.video, logo) : undefined;
+  const treatment = mark ? logoTreatment(mark, config.video, logo, media) : undefined;
   const halo = treatment ? logo.repaired : undefined;
   const art = halo ?? logo;
   // Stable across restarts. Approximately one in four true starts can unfold.
