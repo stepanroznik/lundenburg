@@ -8,10 +8,10 @@ type Region = [x: number, y: number, w: number, h: number, horizontalDistance?: 
 // black bars, measured on the masters.
 type Mark = { centre: [number, number]; regions: Region[]; bar?: number };
 const marks = {
-  ct: { centre: [298, 86], bar: 218, regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44]] },
+  ct: { centre: [298, 86], bar: 220, regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44]] },
   ctLower: { centre: [266, 98], bar: 60, regions: [[146, 66, 86, 62], [236, 76, 170, 44]] },
   ctPillar: { centre: [320, 86], bar: 260, regions: [[146, 54, 86, 62, 24], [236, 64, 170, 44, 4]] },
-  ctOne: { centre: [208, 86], bar: 218, regions: [[146, 54, 90, 62, 24], [238, 56, 36, 54, 8]] },
+  ctOne: { centre: [208, 86], bar: 220, regions: [[146, 54, 90, 62, 24], [238, 56, 36, 54, 8]] },
   ctOneLower: { centre: [208, 98], bar: 220, regions: [[146, 66, 86, 62, 24], [236, 66, 36, 62, 8]] },
   ndr: { centre: [140, 90], regions: [[120, 32, 14, 102], [88, 68, 108, 50]] },
   orf: { centre: [118, 76], regions: [[64, 50, 106, 52]] },
@@ -90,8 +90,14 @@ const ribbon: [number, number, number, number, number][] = [
 // Sizes in 1920x1080 pixels: spread around the ribbon and the source mark, and
 // the softness of the matte's edge and of the picture inside it.
 const ribbonSpread = 7, markSpread = 6, edgeSigma = 8, pictureSigma = 8;
+// Single episodes with their own bars, by catalogue ID.
+const episodeBars = new Map([
+  ['3deb8e2192b76bb29128dff1', 256], ['fd724c03bb120c72e5fa982c', 256],
+  ['a5027c80f63a0cde316a3298', 256], ['ba3581a385dfb63c5d72ffd9', 260],
+]);
+
 // A narrower file is pillarboxed by playout, so its own dimensions give the edge
-// (matching the scale and pad). Otherwise use the bar measured for the mark.
+// (matching the scale and pad). Otherwise use the bar measured for the episode or mark.
 function pictureEdge(mark: SourceMark, video: Pick<AppConfig['video'], 'width' | 'height'>, media?: MediaItem): number {
   const streams = media?.technical.streams as { codec_type?: string; width?: number; height?: number;
     disposition?: { attached_pic?: number } }[] | undefined;
@@ -99,7 +105,8 @@ function pictureEdge(mark: SourceMark, video: Pick<AppConfig['video'], 'width' |
   const width = picture?.width && picture.height ? Math.round(video.height * picture.width / picture.height) : video.width;
   const pillarbox = 2 * Math.floor((video.width - width) / 4);
   if (pillarbox > 0) return pillarbox;
-  const { bar = 0 }: Mark = marks[mark];
+  const { bar: usual = 0 }: Mark = marks[mark];
+  const bar = episodeBars.get(media?.id ?? '') ?? usual;
   return 2 * Math.floor(bar * video.width / 3840);
 }
 

@@ -126,10 +126,11 @@ test('the blur never mixes the black bar into a picture of any width',
   { skip: !ffmpegAvailable, timeout: 60000 }, () => {
     // 988x720 starts at x=219 in the 1080p raster, not at the 4:3 position.
     // The 16:9 files carry their bars, so their edge is the one measured for the mark.
-    for (const [mark, width, height, edge] of [['ct', 988, 720, 218], ['ctPillar', 720, 576, 284],
-      ['ct', 1920, 1080, 218], ['ctOne', 1920, 1080, 218], ['ctOneLower', 1920, 1080, 220],
-      ['ctPillar', 1920, 1080, 260]] as const) {
+    for (const [mark, width, height, edge, id] of [['ct', 988, 720, 218], ['ctPillar', 720, 576, 284],
+      ['ct', 1920, 1080, 220], ['ctOne', 1920, 1080, 220], ['ctOneLower', 1920, 1080, 220],
+      ['ctPillar', 1920, 1080, 260], ['swr', 1920, 1080, 256, 'fd724c03bb120c72e5fa982c']] as const) {
       const media = item('bob-a-bobek', 1);
+      if (id) media.id = id;
       media.technical = { streams: [{ codec_type: 'video', width, height }] };
       const { filters } = logoTreatment(mark, { width: 1920, height: 1080 }, { width: 92, height: 102 }, media);
       const result = spawnSync('ffmpeg', ['-v', 'error', '-filter_complex_threads', '1', '-f', 'lavfi', '-i',
