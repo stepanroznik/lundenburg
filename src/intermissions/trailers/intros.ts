@@ -39,7 +39,7 @@ const introductions: Record<string, Introduction> = {
   'servus-kasperl': { presenter: 'sisi', intro: 'Kasperl und seine Freunde stecken mitten im Abenteuer.' },
   'unser-sandmaennchen': { presenter: 'sisi', intro: 'Eine kleine Geschichte und eine Prise Traumsand.' },
   // Schalinka: lively, bold and cheeky.
-  bluey: { presenter: 'schalinka', intro: 'Malá modrá fenka promění každý den ve hru.' },
+  'der-kleine-maulwurf': { presenter: 'schalinka', title: 'Krtek', intro: 'Zvědavě se prohrabává z jednoho dobrodružství do druhého.' },
   'bob-a-bobek': { presenter: 'schalinka', intro: 'Dva králíci z klobouku a jedna lumpárna za druhou.' },
   'byl-jednou-jeden-zivot': { presenter: 'schalinka', title: 'Byl jednou jeden život', intro: 'Výprava za tajemstvím lidského těla.' },
   'maxipes-fik': { presenter: 'schalinka', intro: 'Obrovský pes a jeho kamarádka Ája mají hlavu plnou nápadů.' },
@@ -47,7 +47,7 @@ const introductions: Record<string, Introduction> = {
   rakosnicek: { presenter: 'schalinka', intro: 'Zelený skřítek z rybníka se stará o hvězdy na nebi.' },
   'tom-und-jerry': { presenter: 'schalinka', title: 'Tom a Jerry', intro: 'Kocour honí myš, jenže ta je vždycky chytřejší.' },
   // Haluschka: gentle and curious, with quiet observations.
-  'der-kleine-maulwurf': { presenter: 'haluschka', title: 'Krtko', intro: 'Zvedavo sa prehrabáva z jedného dobrodružstva do druhého.' },
+  bluey: { presenter: 'haluschka', intro: 'Malá modrá fenka premení každý deň na hru.' },
   kipper: { presenter: 'haluschka', intro: 'Dobrosrdečný psík a jeho kamaráti si vždy nájdu zábavu.' },
   'ms-rachel': { presenter: 'haluschka', intro: 'Spievame, tlieskame a učíme sa prvé anglické slová.' },
   'pat-a-mat': { presenter: 'haluschka', intro: 'Dvaja kutili, jeden nápad a kopa zmätku.' },

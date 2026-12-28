@@ -167,8 +167,8 @@ test('presenters share the shows evenly and keep their own language', () => {
   for (const { presenter } of introducedShows()) counts.set(presenter, (counts.get(presenter) ?? 0) + 1);
   assert.equal(counts.size, 4);
   assert.ok(Math.max(...counts.values()) - Math.min(...counts.values()) <= 2);
-  assert.deepEqual(trailerVoice('bluey', 'en'), { presenter: 'schalinka', language: 'cs' });
-  assert.deepEqual(trailerVoice('der-kleine-maulwurf', 'zxx'), { presenter: 'haluschka', language: 'sk' });
+  assert.deepEqual(trailerVoice('bluey', 'en'), { presenter: 'haluschka', language: 'sk' });
+  assert.deepEqual(trailerVoice('der-kleine-maulwurf', 'zxx'), { presenter: 'schalinka', language: 'cs' });
   assert.equal(trailerVoice('bluey', 'de')?.language, 'de');
   assert.equal(trailerVoice('anything', 'fr'), undefined);
   assert.equal(trailerVoice('anything'), undefined);
