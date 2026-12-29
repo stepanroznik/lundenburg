@@ -44,6 +44,8 @@ test('actual DVB captions survive muxing, seeking and unchanged source video', {
       const output = path.join(root, `playout-${seek}.ts`);
       args[args.length - 1] = output;
       assert.match(args.join(' '), /-c:s copy/);
+      // Without this, live output pauses until the next subtitle arrives.
+      assert.equal(args[args.indexOf('-max_interleave_delta') + 1], '300000');
       assert.match(args.join(' '), /language=ces/);
       execFileSync('ffmpeg', args, { timeout: 45000, stdio: ['ignore', 'ignore', 'pipe'] });
       const decoded = JSON.parse(execFileSync(renderer, ['--verify', output], { encoding: 'utf8' })) as { nonempty: number; clear: number; maxDepth: number; whitePixels: number; blackPixels: number };

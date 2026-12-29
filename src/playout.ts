@@ -196,6 +196,10 @@ export function buildFfmpegArgs(
     // rate. FFmpeg then emits an invalid TS, which TV receivers may play in
     // short slow/fast bursts. Keep the proven timing of the clean RF sample.
     '-muxdelay', '0.7', '-muxpreload', '0.7',
+    // The muxer waits for the next packet of every stream, up to ten seconds by
+    // default. Between two subtitles that held back finished picture and sound,
+    // and live output stopped for seconds. Let it go on without the subtitle.
+    ...(subtitles.length ? ['-max_interleave_delta', '300000'] : []),
     '-streamid', '0:0x100', '-streamid', '1:0x101',
   );
   const languagePids: Record<string, number> = { cs: 0x120, de: 0x121, en: 0x122, sk: 0x123 };

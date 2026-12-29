@@ -72,6 +72,7 @@ test('cold start uses static logo while a real transition plays one unwrap seque
   assert.match(transition, /-filter_complex_threads 1/);
   assert.match(transition, /-threads 2/);
   assert.ok(!transition.includes('-c:s dvbsub'));
+  assert.ok(!transition.includes('-max_interleave_delta'));
 });
 
 test('past broadcast offset shifts lookup time and EPG times without changing the stored entry', () => {
