@@ -222,8 +222,9 @@ programme moved, the asset changed, or no approval matches, the original
 intermission plays. Programme times and EPG entries stay as scheduled.
 
 The optional Pi user units `lkp-trailers.service` and `lkp-trailers.timer`
-refresh placements four times daily, publishing approved matches and staging
-up to two new cache-ready masters per run. A changed slot may create a
-different review candidate. Missing cache entries and the reason a show
-cannot be placed are included in the unit's journal report. Enable the units
+refresh placements four times daily and publish approved matches. They never
+render: the Pi's encoder needs the capacity, so new masters are rendered and
+reviewed on the PC. A changed programme time or slot length needs a new master.
+Missing cache entries and the reason a show cannot be placed are included in
+the unit's journal report. Enable the units
 only on the production checkout with access to the existing speech cache.
