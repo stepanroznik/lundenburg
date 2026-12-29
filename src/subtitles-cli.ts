@@ -4,6 +4,8 @@ import { LkpDatabase } from './database.js';
 import { preparedSubtitleTracks, preparedSplicedSubtitleTracks, earlierCaptionText, prepareSubtitle, prepareSplicedSubtitle, sourceSubtitleCuts, textSubtitleTracks } from './subtitles.js';
 import { withAuditedSponsorTimelines } from './sponsor-timeline.js';
 import { prepareTeletextSubtitle } from './teletext-subtitles.js';
+import { captionSources } from './scheduled-captions.js';
+import type { SponsorCut } from './acquisition/sponsorblock.js';
 import type { ScheduleEntry } from './types.js';
 
 function days(value: string): number {
@@ -18,10 +20,14 @@ program.command('prepare').option('--id <media-id>', 'prepare one catalogue asse
   let prepared = 0, failed = 0;
   try {
     const upcoming = db.listSchedule(Date.now() - 86400000, Date.now() + (options.days ?? 7) * 86400000);
+    const rank = new Map<string, number>(), plannedCuts = new Map<string, Map<string, readonly SponsorCut[]>>();
+    for (const entry of upcoming) for (const source of captionSources(entry)) {
+      if (!rank.has(source.mediaId)) rank.set(source.mediaId, entry.startsAtMs);
+      if (source.cuts) plannedCuts.set(source.mediaId, (plannedCuts.get(source.mediaId) ?? new Map()).set(JSON.stringify(source.cuts), source.cuts));
+    }
     const items = options.weatherOnly ? [] : withAuditedSponsorTimelines(db.listMedia(), config).filter(item => !options.id || item.id === options.id)
-      .filter(item => options.days === undefined || options.id || upcoming.some(entry => entry.mediaId === item.id));
+      .filter(item => options.days === undefined || options.id || rank.has(item.id));
     if (options.id && !items.length) throw new Error(`Unknown media item: ${options.id}`);
-    const rank = new Map(upcoming.map(e => [e.mediaId, e.startsAtMs] as const).reverse());
     items.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
     const work = [
       ...(!options.id ? upcoming.filter(e => e.showId === 'lkp-weather').map(entry => ({ entry, media: undefined, duration: entry.durationMs })) : []),
@@ -40,8 +46,9 @@ program.command('prepare').option('--id <media-id>', 'prepare one catalogue asse
       try {
         const text = options.earlierRenderer ? earlierCaptionText(entry, track, config, options.earlierRenderer) : undefined;
         const output = await prepareSubtitle(entry, track, config, duration, undefined, undefined, text);
-        const cuts = sourceSubtitleCuts(media);
-        if (cuts) await prepareSplicedSubtitle(entry, track, config, duration, cuts, undefined, text);
+        const edits = new Map(plannedCuts.get(entry.mediaId)), current = sourceSubtitleCuts(media);
+        if (current) edits.set(JSON.stringify(current), current);
+        for (const cuts of edits.values()) await prepareSplicedSubtitle(entry, track, config, duration, cuts, undefined, text);
         console.log(JSON.stringify({ mediaId: entry.mediaId, language: track.language, output, status: 'ready' }));
         prepared++;
       } catch (error) {
@@ -60,22 +67,25 @@ program.command('check').description('list scheduled captions that this renderer
     const seen = new Set<string>(), missing: object[] = [];
     let tracks = 0;
     for (const entry of db.listSchedule(Date.now() - 86400000, Date.now() + options.days * 86400000)) {
-      if (entry.endsAtMs < Date.now() || seen.has(entry.mediaPath)) continue;
-      seen.add(entry.mediaPath);
-      const item = media.get(entry.mediaId);
-      // A plan keeps the cuts it was made with; those are what will be on air.
-      const planned = entry.playoutPlan?.segments.flatMap(segment => 'spliceCuts' in segment && segment.spliceCuts ? [segment.spliceCuts] : [])[0];
-      const cuts = planned ?? sourceSubtitleCuts(item);
-      const plain = new Set(preparedSubtitleTracks(entry, item, config).map(track => track.language));
-      const spliced = cuts && new Set(preparedSplicedSubtitleTracks(entry, item, config, cuts).map(track => track.language));
-      for (const { language } of textSubtitleTracks(entry, item)) {
-        tracks++;
-        if (!plain.has(language) || (spliced && !spliced.has(language)))
-          missing.push({ mediaId: entry.mediaId, show: entry.showTitle, language, startsAt: new Date(entry.startsAtMs).toISOString(), cut: Boolean(cuts) });
+      if (entry.endsAtMs < Date.now()) continue;
+      for (const source of captionSources(entry)) {
+        const key = JSON.stringify([source.mediaPath, source.cuts]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        // Same choice as playout: the catalogue's tracks if it has this very file.
+        const known = media.get(source.mediaId);
+        const item = known && (known.mediaPath === source.mediaPath ? known : { ...known, mediaPath: source.mediaPath, subtitles: source.subtitles ?? known.subtitles });
+        const piece = { ...entry, mediaPath: source.mediaPath };
+        const ready = new Set((source.cuts ? preparedSplicedSubtitleTracks(piece, item, config, source.cuts) : preparedSubtitleTracks(piece, item, config)).map(track => track.language));
+        for (const { language } of textSubtitleTracks(piece, item)) {
+          tracks++;
+          if (!ready.has(language)) missing.push({ mediaId: source.mediaId, show: entry.showTitle, episode: item?.episodeTitle, language,
+            startsAt: new Date(entry.startsAtMs).toISOString(), cut: Boolean(source.cuts) });
+        }
       }
     }
     for (const item of missing) console.log(JSON.stringify(item));
-    console.log(JSON.stringify({ days: options.days, programmes: seen.size, tracks, missing: missing.length }));
+    console.log(JSON.stringify({ days: options.days, files: seen.size, tracks, missing: missing.length }));
     if (missing.length) process.exitCode = 1;
   } finally { db.close(); }
 });
