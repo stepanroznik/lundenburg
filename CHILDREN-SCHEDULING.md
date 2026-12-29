@@ -13,6 +13,12 @@ It rebuilds Nacht as well as daytime, correcting inherited clock drift. Use a ne
 dates, event count, elapsed time, validation and backup paths. Run long checks
 detached and verify startup once.
 
+To put lost SponsorBlock cuts back without replanning everything, run
+`node scripts/restore-sponsor-cuts.mjs [--days N]`. It regenerates only the blocks
+that would air a known sponsor segment. Without `--apply` it works on a copy of the
+database. Prepare the cut captions first: the planner leaves out programmes that
+lack them.
+
 Static logo cards have a five-second ceiling, including decoder recovery. The
 original ten-second handover films and audio remain intact. Whole programmes,
 finite animated idents and announced ad pods fit the hard profile clock. Night

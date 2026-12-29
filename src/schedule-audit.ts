@@ -5,6 +5,14 @@ import {ageEligible} from './children-policy.js';
 import {profileWindow} from './channels.js';
 import {isCatalogueMovie} from './catalogue.js';
 import {adAvailableAt} from './advertising/availability.js';
+import {sourceCuts} from './sponsor-timeline.js';
+
+/** Whether an entry shows any part of its sources that a known sponsor cut removes. */
+export function airsSponsorCut(entry:ScheduleEntry,byId:ReadonlyMap<string,MediaItem>):boolean {
+ const parts=entry.playoutPlan?.segments.flatMap(s=>s.type==='content'||s.type==='credits'?[{id:s.mediaId??entry.mediaId,path:s.mediaPath,from:s.fromMs??0,to:s.toMs??(s.fromMs??0)+s.durationMs}]:[])
+  ??[{id:entry.mediaId,path:entry.mediaPath,from:0,to:entry.durationMs}];
+ return parts.some(part=>{const m=byId.get(part.id);return m?.mediaPath===part.path && (sourceCuts(m)??[]).some(cut=>part.from<cut.endMs && part.to>cut.startMs);});
+}
 
 /** Read-only quality gates used before publication and by diagnostics. */
 export function auditSchedule(rows:ScheduleEntry[],media:MediaItem[],config:AppConfig) {
@@ -16,6 +24,7 @@ export function auditSchedule(rows:ScheduleEntry[],media:MediaItem[],config:AppC
  const count=(map:Map<string,Map<string,number>>,day:string,id:string)=>{const bucket=map.get(day)??new Map<string,number>();bucket.set(id,(bucket.get(id)??0)+1);map.set(day,bucket);return bucket.get(id)!;};
  for(const e of rows) {
   if(previous && previous.endsAtMs!==e.startsAtMs)errors.push(`Timeline gap or overlap: ${e.id}`);
+  if(airsSponsorCut(e,byId))errors.push(`Known sponsor segment would air: ${e.id}`);
   if(e.endsAtMs-e.startsAtMs!==e.durationMs)errors.push(`Incorrect duration: ${e.id}`);
   const window=config.station?.enabled?profileWindow(e.startsAtMs,config.station):undefined;
   if(window && (e.presentation?.profile!==window.profile || e.endsAtMs>window.endsAtMs))errors.push(`Profile boundary mismatch: ${e.id}`);
