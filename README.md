@@ -141,13 +141,20 @@ English and Slovak have stable PIDs and explicit language descriptors.
 HD display sets advertise DVB subtitling type `0x14` (HDTV), with matching
 composition/ancillary page IDs; software decoding alone is not a receiver test.
 Caption regions use 16-colour/4-bit encoding for receiver compatibility, with
-white glyphs, black outlines and transparency validated after decoding.
-Large or widely positioned ASS captions are split into cropped regions no larger
-than 256×64 pixels, avoiding oversized DVB objects and transparent pixel buffers.
-Text is rendered at 65% of the source font size (including inline size overrides),
-preserving cue timing and alignment; original subtitle files remain unchanged.
+white glyphs, black outlines and transparency validated after decoding. The 16
+entries are shades of the outline and letter edges, so that text looks smooth.
+Each block of text is one region. EN 300 743 forbids regions that share a scan
+line, and TVs may drop such a region, which once hid second lines. A display set
+stays well below the 64 KiB PES limit; preparation fails if one does not.
+All captions share one font (`assets/subtitles/fonts`, not an installed one), size
+and position (`src/subtitle-style.ts`), whatever
+the source file asks for. Words, line breaks, italics, times and top/bottom placement
+are kept; effects and drawings are not. Original subtitle files remain unchanged.
 Missing or unfinished caches do not appear on air. Caption display sets repeat once per
-second to support tuning and cold-start seeks; editorial content ranges seek
+second, unchanged and with the same version, to support tuning and cold-start seeks. A tiny
+"nothing changed" page fills the time between, blank stretches included, every
+250 ms: FFmpeg holds back live picture and sound until the next subtitle packet.
+Editorial content ranges seek
 the original subtitle timeline, while ads/intermissions have no inherited captions.
 
 ```bash
@@ -157,6 +164,11 @@ bash scripts/build-subtitle-renderer.sh
 npm run subtitles:prepare
 npm run subtitles:prepare -- --id MEDIA_ID
 npm run subtitles:prepare -- --weather-only
+# After a renderer change: reuse text the earlier renderer already extracted,
+# instead of reading every film again. Keep a copy of the old binary for this.
+npm run subtitles:prepare -- --days 3 --earlier-renderer /path/to/old/render
+# Before switching renderers (redeploy the content worker with them): exits 1 and lists what is still missing.
+npx tsx src/subtitles-cli.ts check --days 3
 ```
 
 Run preparation after new library ingest. Weather generation automatically
