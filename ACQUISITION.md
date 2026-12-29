@@ -24,17 +24,14 @@ policy below continues to apply to the children's library.
 
 ## Deployment and first run
 
-Acquisition release activation keeps the three newest SQLite deployment backups
-on the Pi. Older snapshots are copied to the mounted external drive at
-`/mnt/lkp-media/LKP/.backups/acquisition`, verified with SHA-256, and only then
-removed from the SD card. Existing archive files are never overwritten. The
-archive directory and snapshots must be private; a missing mount, failed copy,
-collision, or failed verification stops activation without deleting that source.
+Acquisition release activation keeps one SQLite backup on the media drive, in
+`.generated/lkp-schedule-backups/before-content-release.sqlite`. It is copied at a
+limited speed, because a fast copy to the system card stalls the broadcast.
+Backups made by earlier releases stay in `runtime/acquisition/backups`; the three
+newest are kept there and older ones belong in
+`/mnt/lkp-media/LKP/.backups/acquisition`.
 Run `node scripts/acquisition-backup-storage.mjs` to apply the same policy to
-existing snapshots. Before a new deployment backup, activation checks that the
-estimated database and WAL size, plus 64 MiB headroom, leaves at least 2 GiB
-available on the SD card. This is a guard for this backup operation, not a disk
-quota: other system and application writers can still consume the reserve.
+existing snapshots.
 Archived snapshots contain catalogue and schedule data; keep them private. If an
 older release's `ACTIVATION.json` points to a local backup that has been archived,
 look for the same filename in the external archive directory.
