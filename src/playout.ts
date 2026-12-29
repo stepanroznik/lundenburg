@@ -593,10 +593,16 @@ function prepareFifo(config: AppConfig): void {
   if (result.status !== 0) throw new Error(`Could not create transport FIFO: ${result.stderr}`);
 }
 
+/** GNU Radio runs one thread per block; pinning the process keeps them all off the encoder's cores. */
+export function transmitterCommand(config: Pick<AppConfig, 'broadcast'>): { command: string; args: string[] } {
+  return config.broadcast.cpuAffinity ? { command: 'taskset', args: ['--cpu-list', config.broadcast.cpuAffinity, 'python3'] } : { command: 'python3', args: [] };
+}
+
 function startRfPipeline(config: AppConfig, acknowledged: boolean, verbose: boolean): { sink: Writable; tsp: ChildProcess; transmitter: ChildProcess } {
   if (!acknowledged) throw new Error('RF transmission requires --i-understand-rf (and compliance with local spectrum rules)');
   prepareFifo(config);
-  const transmitter = spawnLogged('python3', [config.broadcast.transmitter, '--source', config.broadcast.fifo,
+  const modulator = transmitterCommand(config);
+  const transmitter = spawnLogged(modulator.command, [...modulator.args, config.broadcast.transmitter, '--source', config.broadcast.fifo,
     '--frequency', String(config.broadcast.frequencyHz), '--gain', String(config.broadcast.gainDb), '--amplitude', String(config.broadcast.amplitude),
     '--seconds', '0', '--i-understand-rf'], { stdio: ['ignore', 'inherit', verbose ? 'pipe' : 'inherit'] }, verbose);
   const tspArgs = ['--realtime', '-I', 'file', '-', '-P', 'continuity', '--fix', '-P', 'eitinject',
