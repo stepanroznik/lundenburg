@@ -60,6 +60,21 @@ export function liveLeaseOwner(lease:{owner:string;expires:number}|undefined,now
   const pid=lease&&/^(?:release-activation:)?(\d+)(?::|$)/.exec(lease.owner)?.[1];
   return Boolean(pid&&processAlive(Number(pid),Math.min(now,lease!.expires)));
 }
+/**
+ * Planning only reads until its last step, so a short moment in which the next
+ * programme is not ready yet must not throw away minutes of work.
+ */
+export function patientCheck(check:()=>void,graceMs=60_000):()=>void {
+  let busySince:number|undefined;
+  return ()=>{
+    try{check();busySince=undefined;}
+    catch(error){
+      if(!(error instanceof PlayoutBusy))throw error;
+      busySince??=Date.now();
+      if(Date.now()-busySince>=graceMs)throw error;
+    }
+  };
+}
 export class BroadcastGuard {
 
 

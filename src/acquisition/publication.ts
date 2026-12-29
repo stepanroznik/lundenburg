@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import type { AppConfig } from '../types.js';
-import { Deferred, failureCode } from './io.js';
+import { Deferred, failureCode, patientCheck } from './io.js';
 import type { AcquisitionConfig } from './model.js';
 
 export class PublicationFailure extends Deferred {
@@ -27,6 +27,7 @@ export function publicationFailureSummary(error:unknown):string {
 export async function publishSchedule(app:AppConfig,guardSeconds:number,check:()=>void,
   options:{stallMs?:number;timeoutMs?:number;workerUrl?:URL;policy?:AcquisitionConfig}={}):Promise<void> {
   check();
+  check=patientCheck(check);
   // The complete private-snapshot publisher took ~111s on the Pi at its 25%
   // quota. Allow variation while retaining an independent bounded watchdog.
   const timeoutMs=options.timeoutMs??600_000,stallMs=options.stallMs??300_000;
