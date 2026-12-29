@@ -127,11 +127,11 @@ export function repairSrt(source: string): string | undefined {
   const lines = source.split(/\r\n?|\n/), timing = /^\s*\d+:\d\d:\d\d[,.]\d+\s*-->/;
   let repaired = false;
   const kept = lines.filter((line, index) => {
-    if (!line || line.trim()) return true;
+    if (line.trim()) return true;
     let next = index + 1;
     while (next < lines.length && !lines[next]!.trim()) next++;
     if (next >= lines.length || timing.test(lines[next]!) || (/^\s*\d+\s*$/.test(lines[next]!) && timing.test(lines[next + 1] ?? ''))) return true;
-    repaired = true;
+    repaired ||= line !== ''; // FFmpeg copes with a truly empty line
     return false;
   });
   return repaired ? kept.join('\n') : undefined;
