@@ -157,12 +157,14 @@ export function buildFfmpegArgs(
       } else audioInputs.push(videoInputs.at(-1)!);
     }
     const splice = spliceSoughtFilters(spliceRanges, videoInputs, audioInputs);
-    filter = [...splice, filter.replace('[0:v:0]', '[spliceVideo]'), '[spliceAudio]apad=packet_size=512[spliceAudioPadded]'].join(';');
+    // The picture comes last: the coming-up strip continues from its [v].
+    filter = [...splice, '[spliceAudio]apad=packet_size=512[spliceAudioPadded]', filter.replace('[0:v:0]', '[spliceVideo]')].join(';');
     audioMap = '[spliceAudioPadded]';
   }
   if (comingUp && !intermission) {
     const strip = comingUpFilter(comingUp, config, nextInput, 'programme');
     args.push(...strip.inputs);
+    if (!filter.endsWith('[v]')) throw new Error('The coming-up strip needs the finished picture');
     filter = [filter.replace(/\[v\]$/, '[programme]'), ...strip.filters].join(';');
   }
   args.push('-filter_complex', filter, '-map', '[v]', '-map', audioMap);
