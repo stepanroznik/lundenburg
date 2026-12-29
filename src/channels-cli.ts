@@ -8,7 +8,7 @@ import { loadConfig } from './config.js';
 import { LkpDatabase } from './database.js';
 import { mediaPolicy, profileWindow, validateMediaPolicy } from './channels.js';
 import { stationAssets } from './channel-schedule.js';
-import { buildScheduleEntries, schedulePlanning, validateTimeline } from './schedule.js';
+import { buildScheduleEntries, schedulePlanning, spliceReadyCatalogue, validateTimeline } from './schedule.js';
 import { writeEpgAtomic } from './epg.js';
 import { readPlayoutStatus } from './playout-status.js';
 import { programmeBlocks } from './branding/identity.js';
@@ -91,7 +91,7 @@ export function registerChannels(program: Command): void {
       if (!Number.isInteger(options.days) || options.days < 1 || options.days > 31) throw new Error('Preview horizon must be 1–31 days');
       app.station!.enabled = true;
       const now = Date.now();
-      const rows = buildScheduleEntries(db.listMedia(), app.schedule.seed, now, now + options.days * 86400_000, 0, [], schedulePlanning(db, app));
+      const rows = buildScheduleEntries(spliceReadyCatalogue(db.listMedia(), app), app.schedule.seed, now, now + options.days * 86400_000, 0, [], schedulePlanning(db, app));
       if (validateTimeline(rows).length) throw new Error('Invalid preview timeline');
       const output = path.join(app.storage.runtimeDirectory, 'ln-schedule-preview.json');
       fs.writeFileSync(output, JSON.stringify(rows, null, 2)); console.log(output);
@@ -112,7 +112,7 @@ export function registerChannels(program: Command): void {
       }
       const boundary = db.nextAfter(protectedUntil); if (!boundary) throw new Error('No guarded future boundary');
       const prefix = db.listSchedule(bounds.firstMs, boundary.startsAtMs), future = db.listSchedule(boundary.startsAtMs, bounds.lastMs + 1);
-      const rows = buildScheduleEntries(db.listMedia(), app.schedule.seed, boundary.startsAtMs, bounds.lastMs, boundary.sequence, prefix,
+      const rows = buildScheduleEntries(spliceReadyCatalogue(db.listMedia(), app), app.schedule.seed, boundary.startsAtMs, bounds.lastMs, boundary.sequence, prefix,
         { ...schedulePlanning(db, app), reserved: future.filter(e => e.showId === 'lkp-weather') });
       if (validateTimeline([...prefix.slice(-1), ...rows]).length) throw new Error('Invalid combined station timeline');
       const backup = `${app.storage.database}.before-nacht-${Date.now()}.sqlite`; await db.db.backup(backup); fs.chmodSync(backup, 0o600);

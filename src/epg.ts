@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { DateTime } from 'luxon';
 import type { AppConfig, ScheduleEntry } from './types.js';
 import { durationClock } from './util.js';
@@ -45,26 +46,44 @@ function descriptionParts(value: string): string[] {
   return parts;
 }
 
+function eventXml(entry: ScheduleEntry, config: AppConfig): string {
+  // DVB has whole-second precision. Quantize both ends with the same rule,
+  // rather than rounding a duration independently and creating tiny holes.
+  const startsAtMs = Math.floor(entry.startsAtMs / 1000) * 1000;
+  const endsAtMs = Math.floor(entry.endsAtMs / 1000) * 1000;
+  const start = DateTime.fromMillis(startsAtMs, { zone: 'utc' }).toFormat('yyyy-LL-dd HH:mm:ss');
+  const id = entry.epgEventId ?? (entry.sequence % 65_535) + 1;
+  const description = eventDescription(entry);
+  const name = prefixBytes(eventName(entry), 200);
+  const shortText = prefixBytes(description, 244 - Buffer.byteLength(name, 'utf8'));
+  const parts = descriptionParts(description);
+  const genre = entry.presentation?.genre;
+  const content = genre === undefined ? '' : `\n      <content_descriptor><content content_nibble_level_1="${genre >> 4}" content_nibble_level_2="${genre & 15}" user_byte="0"/></content_descriptor>`;
+  const extended = description.length > shortText.length
+    ? parts.map((part, index) => `\n      <extended_event_descriptor language_code="${xml(config.epg.language)}" descriptor_number="${index}" last_descriptor_number="${parts.length - 1}">\n        <text>${xml(part)}</text>\n      </extended_event_descriptor>`).join('')
+    : '';
+  return `    <event event_id="${id}" start_time="${start}" duration="${durationClock(endsAtMs - startsAtMs)}" running_status="undefined">\n      <short_event_descriptor language_code="${xml(config.epg.language)}">\n        <event_name>${xml(name)}</event_name>\n        <text>${xml(shortText)}</text>\n      </short_event_descriptor>${extended}${content}\n    </event>`;
+}
+
+function document(events: string[], config: AppConfig): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<tsduck>\n  <EIT service_id="${config.channel.serviceId}" transport_stream_id="${config.channel.transportStreamId}" original_network_id="${config.channel.originalNetworkId}">\n${events.join('\n')}\n  </EIT>\n</tsduck>\n`;
+}
+
 export function generateEpgXml(entries: ScheduleEntry[], config: AppConfig): string {
-  const body = publicSchedule(entries).map((entry) => {
-    // DVB has whole-second precision. Quantize both ends with the same rule,
-    // rather than rounding a duration independently and creating tiny holes.
-    const startsAtMs = Math.floor(entry.startsAtMs / 1000) * 1000;
-    const endsAtMs = Math.floor(entry.endsAtMs / 1000) * 1000;
-    const start = DateTime.fromMillis(startsAtMs, { zone: 'utc' }).toFormat('yyyy-LL-dd HH:mm:ss');
-    const id = entry.epgEventId ?? (entry.sequence % 65_535) + 1;
-    const description = eventDescription(entry);
-    const name = prefixBytes(eventName(entry), 200);
-    const shortText = prefixBytes(description, 244 - Buffer.byteLength(name, 'utf8'));
-    const parts = descriptionParts(description);
-    const genre = entry.presentation?.genre;
-    const content = genre === undefined ? '' : `\n      <content_descriptor><content content_nibble_level_1="${genre >> 4}" content_nibble_level_2="${genre & 15}" user_byte="0"/></content_descriptor>`;
-    const extended = description.length > shortText.length
-      ? parts.map((part, index) => `\n      <extended_event_descriptor language_code="${xml(config.epg.language)}" descriptor_number="${index}" last_descriptor_number="${parts.length - 1}">\n        <text>${xml(part)}</text>\n      </extended_event_descriptor>`).join('')
-      : '';
-    return `    <event event_id="${id}" start_time="${start}" duration="${durationClock(endsAtMs - startsAtMs)}" running_status="undefined">\n      <short_event_descriptor language_code="${xml(config.epg.language)}">\n        <event_name>${xml(name)}</event_name>\n        <text>${xml(shortText)}</text>\n      </short_event_descriptor>${extended}${content}\n    </event>`;
-  }).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<tsduck>\n  <EIT service_id="${config.channel.serviceId}" transport_stream_id="${config.channel.transportStreamId}" original_network_id="${config.channel.originalNetworkId}">\n${body}\n  </EIT>\n</tsduck>\n`;
+  return document(publicSchedule(entries).map(entry => eventXml(entry, config)), config);
+}
+
+/** Writes the same guide in short steps, so that live transport keeps flowing meanwhile. */
+export async function writeEpgGradually(entries: ScheduleEntry[], config: AppConfig, stopped: () => boolean = () => false): Promise<void> {
+  const events: string[] = [];
+  for (const entry of publicSchedule(entries)) {
+    events.push(eventXml(entry, config));
+    if (events.length % 50 === 0) { await setImmediate(); if (stopped()) return; }
+  }
+  await fs.promises.mkdir(path.dirname(config.epg.output), { recursive: true });
+  const temporary = `${config.epg.output}.${process.pid}.gradual.tmp`;
+  await fs.promises.writeFile(temporary, document(events, config), 'utf8');
+  await fs.promises.rename(temporary, config.epg.output);
 }
 
 export function writeEpgAtomic(entries: ScheduleEntry[], config: AppConfig): void {

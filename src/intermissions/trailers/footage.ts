@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Deferred, execute } from '../../acquisition/io.js';
@@ -106,6 +107,26 @@ export interface Footage {
   mediaId: string;
   sourceStartMs: number;
   sourceDurationMs: number;
+}
+
+/**
+ * Reuse the reviewed clip of a show from `footage/<showId>.mp4`, so that a new
+ * time needs no new shot selection. It is already cropped. A new season takes
+ * fresh footage, and a missing, altered or too short clip is ignored.
+ */
+export function savedTrailerFootage(spec: TrailerSpec, directory: string, durationMs: number, publicDirectory: string): Footage | undefined {
+  if (spec.announcement?.season !== undefined || !/^[\p{L}\p{N}_-]+$/u.test(spec.showId)) return undefined;
+  const base = path.join(directory, spec.showId), copy = path.join(publicDirectory, 'footage.mp4');
+  try {
+    const note = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8')) as Footage & { showId: string; sha256: string };
+    if (note.showId !== spec.showId || !(note.sourceDurationMs >= durationMs)) return undefined;
+    fs.copyFileSync(`${base}.mp4`, copy);
+    if (createHash('sha256').update(fs.readFileSync(copy)).digest('hex') !== note.sha256) {
+      fs.rmSync(copy);
+      return undefined;
+    }
+    return { mediaId: note.mediaId, sourceStartMs: note.sourceStartMs, sourceDurationMs: note.sourceDurationMs };
+  } catch { return undefined; }
 }
 
 export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonly MediaItem[], durationMs: number, publicDirectory: string,

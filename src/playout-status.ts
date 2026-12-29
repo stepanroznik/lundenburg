@@ -21,6 +21,13 @@ export function writePlayoutStatus(file: string, status: PlayoutStatus): void {
   fs.renameSync(temporary, file);
 }
 
+/** The same file without waiting for the disk, which may be busy for seconds. */
+export async function writePlayoutStatusSoon(file: string, status: PlayoutStatus): Promise<void> {
+  const temporary = `${file}.${process.pid}.soon.tmp`;
+  await fs.promises.writeFile(temporary, `${JSON.stringify(status)}\n`, { mode: 0o640 });
+  await fs.promises.rename(temporary, file);
+}
+
 export function readPlayoutStatus(file: string, nowMs = Date.now()): (PlayoutStatus & { stale: boolean }) | null {
   try {
     const status = JSON.parse(fs.readFileSync(file, 'utf8')) as PlayoutStatus;

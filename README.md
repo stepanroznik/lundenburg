@@ -4,7 +4,7 @@ LKP uses its SQLite schedule as the reference television timeline. A cold start 
 
 The application is TypeScript. FFmpeg/ffprobe handle media. The same encoded H.264/MP2 transport stream can feed TSDuck/GNU Radio for DVB-T, a lightweight HLS relay for Internet viewing, or both. RF is never used by tests and requires an explicit acknowledgement. The configured and transmitter-level default gain is **16 dB**.
 
-The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 0, 1 and 3 (`video.cpuAffinity`). GNU Radio is pinned to cores 2 and 3 (`broadcast.cpuAffinity`). Weather rendering and content acquisition also run on cores 0–1, at idle CPU and I/O priority. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
+The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 1 and 3 (`video.cpuAffinity`). GNU Radio is pinned to cores 2 and 3 (`broadcast.cpuAffinity`); it cannot wait, so the encoder runs at a lower priority (`video.nice`). Everything else belongs on core 0: weather rendering, content acquisition, SSH logins, builds and tests. `sudo bash scripts/install-broadcast-cores.sh` makes the kernel enforce that through `broadcast.slice`; `--undo` turns it off. The same script installs the rewind: `scripts/rewind.sh "2026-12-29 18:50"` plays the schedule from that time and `scripts/rewind.sh off` returns to the live one, both without a password. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
 
 ## Documentation
 
@@ -427,10 +427,17 @@ Long-running dry-run omits `--once`.
   encoders.
 - **End of file.** A clean EOF advances immediately, without holding the final
   frame or reopening the same item.
-- **Timing recovery.** Early running can replace an upcoming short intermission
-  with a whole, season-appropriate longer published clip; late running can use a
-  shorter one. Programmes, ads and sketches are never cut for timing. If nothing
-  fits, the difference carries forward, possibly to a later intermission.
+- **Timing recovery.** The order of the schedule leads, not the clock. A late
+  programme plays to its end, and the next one starts at its beginning with the
+  encoder that is already waiting. Early running can replace an upcoming short
+  intermission with a whole, season-appropriate longer published clip; late
+  running can use a shorter one, shorten a gap, or leave out an ident that is no
+  longer than the delay. Programmes, ads and trailers are never cut for timing. If
+  nothing fits, the difference carries forward, also over the change between LKP
+  and LN (`src/continuity.ts`). Only from 60 seconds late does playout leave out
+  whole breaks, and if that is not enough, join the schedule at the clock, as it
+  does after a restart. A piece that still runs 60 seconds after its planned end,
+  or 10 seconds after the change of channel, is stopped.
 - **Stall detection.** If no transport leaves the process for 20 seconds, playout
   decides which side is stuck. A silent encoder (for example a read blocked on
   the media drive) is killed and recorded as a failed attempt, and playout
@@ -445,12 +452,16 @@ Long-running dry-run omits `--once`.
   judged by it, and it is inactive outside systemd.
 - **DVB-T clock drift.** The Pi paces the stream on its own clock, while the
   HackRF consumes it on its crystal, which can differ by tens of ppm. The
-  transmitter reads the FIFO into an elastic buffer, about 0.5 s by default
+  transmitter reads the FIFO into an elastic buffer, about 3 s by default
   (`--elastic-target-ms`), that the HackRF clock pulls from. It inserts null
   packets when the backlog runs low and removes input null packets when it
-  grows. Programme packets are never removed or rewritten. If input stops, null
-  packets keep a valid carrier on air and the buffer refills before content
-  resumes. Once a minute the transmitter logs `DVB-T elastic buffer` with its
+  grows, at most two a second. Programme packets are never removed or rewritten.
+  The buffer also hides pauses of playout: after one, playout sends up to 5 s
+  at 1.2 times real time, also into the next piece, and that refills the reserve.
+  If a pause is longer than the reserve, null packets keep a valid carrier on air
+  and content resumes once 0.25 s is buffered. Ten seconds after a start it drops
+  what piled up while the HackRF was opening (`settledPackets`). `lowestMs` is
+  the smallest reserve since the last report. Once a minute the transmitter logs `DVB-T elastic buffer` with its
   level and counters; an `underruns` increase is logged as a warning.
 
 ### Status and logs

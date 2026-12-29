@@ -87,7 +87,7 @@ class ElasticFifoSource(gr.sync_block):
 
 class Transmitter(gr.top_block):
     def __init__(self, source_path: str, frequency: float, gain: float, amplitude: float, seconds: float,
-                 elastic_target_ms: float = 500, sink=None):
+                 elastic_target_ms: float = 3000, sink=None):
         """`sink` replaces the HackRF for offline tests; production leaves it None."""
         super().__init__("Lundenburg Kids Premium DVB-T transmitter", catch_exceptions=True)
         if stat.S_ISFIFO(pathlib.Path(source_path).stat().st_mode):
@@ -150,7 +150,7 @@ def main() -> None:
     parser.add_argument("--gain", type=float, default=DEFAULT_TX_GAIN_DB, help=f"HackRF TX gain (service default: {DEFAULT_TX_GAIN_DB} dB)")
     parser.add_argument("--amplitude", type=float, default=0.8, help="complex sample multiplier")
     parser.add_argument("--seconds", type=float, default=0, help="RF duration; 0 means until interrupted")
-    parser.add_argument("--elastic-target-ms", type=float, default=500,
+    parser.add_argument("--elastic-target-ms", type=float, default=3000,
                         help="live FIFO backlog kept between playout and the modulator")
     parser.add_argument("--i-understand-rf", action="store_true", help="required acknowledgement")
     parser.add_argument("--check-source-only", action="store_true", help=argparse.SUPPRESS)
@@ -169,8 +169,8 @@ def main() -> None:
         parser.error(f"HackRF TX gain must be between 0 and {MAX_TX_GAIN_DB} dB")
     if not 0 < args.amplitude <= 1:
         parser.error("amplitude must be greater than 0 and no more than 1")
-    if not 50 <= args.elastic_target_ms <= 3000:
-        parser.error("elastic target must be between 50 and 3000 ms")
+    if not 50 <= args.elastic_target_ms <= 5000:
+        parser.error("elastic target must be between 50 and 5000 ms")
     if args.check_source_only:
         print(f"Transport stream source is valid: {args.source}")
         return

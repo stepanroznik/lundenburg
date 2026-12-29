@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
+import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, savedTrailerFootage, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
 import { introducedShows, trailerVoice } from '../src/intermissions/trailers/intros.js';
 import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
@@ -200,4 +201,21 @@ test('Czech and Slovak times are spoken in words, while the screen keeps digits'
   const spec = trailerSpec(target, slot, zone)!;
   assert.match(spec.line, /8:25\.$/);
   assert.equal(trailerSpeechAtoms(spec)[0].text, spec.line.slice(0, spec.timeAt - 1));
+});
+
+test('a saved clip is reused only when it is intact, long enough and not for a new season', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-trailer-clip-'));
+  try {
+    const spec = trailerSpec(target, slot, zone)!;
+    const out = path.join(dir, 'public');
+    fs.mkdirSync(out);
+    fs.writeFileSync(path.join(dir, `${spec.showId}.mp4`), 'clip');
+    fs.writeFileSync(path.join(dir, `${spec.showId}.json`), JSON.stringify({ showId: spec.showId, mediaId: 'm',
+      sourceStartMs: 1000, sourceDurationMs: 9234, sha256: createHash('sha256').update('clip').digest('hex') }));
+    assert.equal(savedTrailerFootage(spec, dir, 9234, out)?.mediaId, 'm');
+    assert.equal(savedTrailerFootage(spec, dir, 11_000, out), undefined);
+    assert.equal(savedTrailerFootage({ ...spec, announcement: { kind: 'new-season', season: 2 } }, dir, 9234, out), undefined);
+    fs.writeFileSync(path.join(dir, `${spec.showId}.mp4`), 'changed');
+    assert.equal(savedTrailerFootage(spec, dir, 9234, out), undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

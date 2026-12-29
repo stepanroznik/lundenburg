@@ -7,7 +7,7 @@ import type { ProgrammeMetadata } from './model.js';
 import { buildChildrenSchedule } from '../children-schedule.js';
 import { weatherBoundary } from './boundary.js';
 import { childrenSettings } from '../children-settings.js';
-import { preserveEpgIdentities, buildScheduleEntries, schedulePlanning, validateTimeline } from '../schedule.js';
+import { preserveEpgIdentities, buildScheduleEntries, schedulePlanning, spliceReadyCatalogue, validateTimeline } from '../schedule.js';
 
 // Insertion is explicit and transactional. Existing programmes are kept whole;
 // only future boundaries move. Ordinary append-only schedule generation is unchanged.
@@ -33,7 +33,7 @@ export function publishWeather(meta: ProgrammeMetadata, db: LkpDatabase, config:
     const retained=future.slice(window.length);
     const weather={...entry,presentation:{profile:'lkp' as const,kind:'programme' as const,block:'weather'}};
     const prefix=db.listSchedule(bounds.firstMs,boundary.startsAtMs);
-    const remainder=buildChildrenSchedule(db.listMedia(),config.schedule.seed,entry.endsAtMs,windowEnd,entry.sequence+1,[...prefix,weather],config,schedulePlanning(db,config));
+    const remainder=buildChildrenSchedule(spliceReadyCatalogue(db.listMedia(),config),config.schedule.seed,entry.endsAtMs,windowEnd,entry.sequence+1,[...prefix,weather],config,schedulePlanning(db,config));
     const rows:ScheduleEntry[]=[weather,...remainder];
     rows.push(...retained.map((e,i)=>({...e,sequence:entry.sequence+rows.length+i})));
     preserveEpgIdentities(rows,retained,prefix);
@@ -53,7 +53,7 @@ export function publishWeather(meta: ProgrammeMetadata, db: LkpDatabase, config:
     const prefix = db.listSchedule(bounds.firstMs, boundary.startsAtMs);
     const future = db.listSchedule(boundary.startsAtMs, bounds.lastMs + 1);
     const planning = { ...schedulePlanning(db, config), reserved: future.filter(e => e.showId === 'lkp-weather') };
-    const tail = buildScheduleEntries(db.listMedia(), config.schedule.seed, entry.endsAtMs, bounds.lastMs, entry.sequence + 1, [...prefix, entry], planning);
+    const tail = buildScheduleEntries(spliceReadyCatalogue(db.listMedia(), config), config.schedule.seed, entry.endsAtMs, bounds.lastMs, entry.sequence + 1, [...prefix, entry], planning);
     const errors = validateTimeline([entry, ...tail]);
     if (errors.length) throw new Error('Weather insertion would invalidate profile boundaries');
     db.db.transaction(() => {
