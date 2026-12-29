@@ -7,12 +7,11 @@ import { execute, reserve } from '../../acquisition/io.js';
 import { ffprobe } from '../../media.js';
 import type { AppConfig, MediaItem } from '../../types.js';
 import { loadWeatherConfig } from '../../weather/config.js';
-import type { SpeechAsset } from '../../weather/model.js';
 import { SpeechCache } from '../../weather/speech.js';
 import { chooseTrailerFootage } from './footage.js';
 import { maximumSlotMs, trailerFps, type TrailerSpec } from './plan.js';
 import { masterDigest, trailerPreviewDirectory, writeJsonAtomic } from './publication.js';
-import { trailerSpeechAtom } from './speech.js';
+import { joinTrailerSpeech, trailerSpeechAtoms, type TrailerSpeech } from './speech.js';
 import type { TrailerProps } from './Show.js';
 
 const publicSpeech = path.resolve('runtime/weather/public');
@@ -20,21 +19,17 @@ const leadFrames = 7;
 const logoFrames = 32;
 const stationReserveBytes = 100 * 1024 ** 3;
 
-export function fitTrailerSpeech(trailer: TrailerSpec, speech: SpeechAsset) {
-  const active = speech.cues.filter(cue => cue.end > cue.start && cue.value !== 'rest');
-  if (!speech.audio || !active.length) throw new Error('Trailer narration has no audio or aligned speech');
-  const trimFrom = Math.max(0, active[0]!.start - .055);
-  const trimTo = Math.min(speech.duration, active.at(-1)!.end + .11);
+export function fitTrailerSpeech(trailer: TrailerSpec, speech: TrailerSpeech) {
   const logoFrom = trailer.frames - logoFrames;
   const room = (logoFrom - leadFrames - 4) / trailerFps;
-  if (!(room > 0) || trimTo <= trimFrom) throw new Error('Invalid trailer speech timing');
-  const speed = Math.max(1, (trimTo - trimFrom) / room);
+  if (!(room > 0) || !(speech.duration > 0)) throw new Error('Invalid trailer speech timing');
+  const speed = Math.max(1, speech.duration / room);
   if (speed > 1.10) throw new Error('The complete spoken line is too long for this intermission; select a longer slot');
-  const cues = speech.cues.filter(cue => cue.end > trimFrom && cue.start < trimTo)
-    .map(cue => ({ ...cue, start: (Math.max(trimFrom, cue.start) - trimFrom) / speed, end: (Math.min(trimTo, cue.end) - trimFrom) / speed }));
-  const announcementFrame = leadFrames + Math.round((trimTo - trimFrom) / speed * trailerFps * 0.47);
+  const cues = speech.cues.map(cue => ({ ...cue, start: cue.start / speed, end: cue.end / speed }));
+  // The time label appears just after the presenter starts saying the time.
+  const announcementFrame = leadFrames + Math.round((speech.timeStart / speed + .35) * trailerFps);
   const props: TrailerProps = { trailer, leadFrames, logoFrom, announcementFrame, cues };
-  return { props, trimFrom, trimTo, speed };
+  return { props, parts: speech.parts, timeStart: speech.timeStart, speed };
 }
 
 /**
@@ -42,7 +37,7 @@ export function fitTrailerSpeech(trailer: TrailerSpec, speech: SpeechAsset) {
  * cannot contact a voice provider or read any source programme files.
  */
 export async function renderTrailerMedia(config: AppConfig, work: string, publicDirectory: string, props: TrailerProps,
-  speechPath: string, trim: Pick<ReturnType<typeof fitTrailerSpeech>, 'trimFrom' | 'trimTo' | 'speed'>,
+  speech: Pick<ReturnType<typeof fitTrailerSpeech>, 'parts' | 'timeStart' | 'speed'>,
   guard: () => void): Promise<number> {
   guard();
   const { trailer } = props;
@@ -79,9 +74,13 @@ export async function renderTrailerMedia(config: AppConfig, work: string, public
       finally { clearInterval(watcher); }
       if (interrupted) throw interrupted;
       const duration = trailer.frames / trailerFps;
-      const audioFilter = `atrim=start=${trim.trimFrom}:end=${trim.trimTo},asetpts=PTS-STARTPTS,atempo=${trim.speed},adelay=${Math.round(leadFrames / trailerFps * 1000)}:all=1,apad`;
-      await execute('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-i', muted, '-i', speechPath, '-map', '0:v:0', '-map', '1:a:0',
-        '-c:v', 'copy', '-af', audioFilter, '-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '192k',
+      const [lead, time] = speech.parts;
+      const cut = (part: typeof lead) => `atrim=start=${part.from}:end=${part.to},asetpts=PTS-STARTPTS,afade=t=in:d=0.02,areverse,afade=t=in:d=0.05,areverse`;
+      const audioFilter = `[1:a]${cut(lead)}[lead];[2:a]${cut(time)},adelay=${Math.round(speech.timeStart * 1000)}:all=1[time];` +
+        `[lead][time]amix=inputs=2:duration=longest:normalize=0,atempo=${speech.speed},adelay=${Math.round(leadFrames / trailerFps * 1000)}:all=1,apad[speech]`;
+      await execute('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-i', muted, '-i', path.join(publicSpeech, lead.audio), '-i', path.join(publicSpeech, time.audio),
+        '-filter_complex', audioFilter, '-map', '0:v:0', '-map', '[speech]',
+        '-c:v', 'copy', '-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '192k',
         '-t', duration.toFixed(5), '-movflags', '+faststart', output], guard, 40_000);
       fs.rmSync(muted);
     } finally { await browser.close({ silent: true }); }
@@ -110,7 +109,11 @@ export async function renderTrailer(config: AppConfig, trailer: TrailerSpec, cat
   guard();
   reserve(config.media.generatedRoot, 150 * 1024 ** 2, stationReserveBytes);
   const cache = new SpeechCache(loadWeatherConfig(), mode);
-  const cached = mode === 'cache' ? await cache.get(trailerSpeechAtom(trailer)) : undefined;
+  const speak = async (): Promise<TrailerSpeech> => {
+    const [lead, time] = trailerSpeechAtoms(trailer);
+    return joinTrailerSpeech(await cache.get(lead), await cache.get(time));
+  };
+  const cached = mode === 'cache' ? await speak() : undefined;
   if (cached) fitTrailerSpeech(trailer, cached);
   const parent = path.dirname(destination);
   fs.mkdirSync(parent, { recursive: true });
@@ -121,9 +124,9 @@ export async function renderTrailer(config: AppConfig, trailer: TrailerSpec, cat
     fs.mkdirSync(work);
     fs.copyFileSync(path.join(config.projectRoot, 'assets/weather/fonts/Fredoka.ttf'), path.join(publicDirectory, 'fonts/Fredoka.ttf'));
     const footage = await chooseTrailerFootage(trailer, catalogue, Math.ceil((trailer.frames - logoFrames + 7) * 1000 / trailerFps), publicDirectory, guard);
-    const speech = cached ?? await cache.get(trailerSpeechAtom(trailer));
+    const speech = cached ?? await speak();
     const fit = fitTrailerSpeech(trailer, speech);
-    const durationMs = await renderTrailerMedia(config, work, publicDirectory, fit.props, path.join(publicSpeech, speech.audio), fit, guard);
+    const durationMs = await renderTrailerMedia(config, work, publicDirectory, fit.props, fit, guard);
     const sha256 = await masterDigest(path.join(work, 'trailer.mp4'));
     writeJsonAtomic(path.join(work, 'review.json'), { id: trailer.id, trailer, footage, durationMs, sha256, preview: false });
     fs.renameSync(work, destination);

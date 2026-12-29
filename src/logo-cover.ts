@@ -80,6 +80,17 @@ export function sourceMark(entry: ScheduleEntry, media?: MediaItem): SourceMark 
   return undefined;
 }
 
+// ORF files also carry a KIDS logo in the top right corner, down to this row.
+const orfKidsBottom = 132;
+
+/** First clean row below the broadcaster's own marks, in the padded 1080-line picture. */
+export function sourceMarkBottom(media: MediaItem): number {
+  const mark = sourceMark({ mediaId: media.id, showId: media.showId } as ScheduleEntry, media);
+  const regions: Region[] = mark ? marks[mark].regions : [];
+  if (!regions.length) return 0;
+  return Math.max(mark?.startsWith('orf') ? orfKidsBottom : 0, ...regions.map(([, y, , h]) => y + h)) + 8;
+}
+
 // Sizes in 1920x1080 pixels. The patch is one round-cornered shape around the
 // logo and the source mark. It fades over `feather`, and when a long mark makes
 // it wide it grows taller as well, so it never reads as a stripe.
