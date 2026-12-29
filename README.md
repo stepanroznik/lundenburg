@@ -427,10 +427,17 @@ Long-running dry-run omits `--once`.
   encoders.
 - **End of file.** A clean EOF advances immediately, without holding the final
   frame or reopening the same item.
-- **Timing recovery.** Early running can replace an upcoming short intermission
-  with a whole, season-appropriate longer published clip; late running can use a
-  shorter one. Programmes, ads and sketches are never cut for timing. If nothing
-  fits, the difference carries forward, possibly to a later intermission.
+- **Timing recovery.** The order of the schedule leads, not the clock. A late
+  programme plays to its end, and the next one starts at its beginning with the
+  encoder that is already waiting. Early running can replace an upcoming short
+  intermission with a whole, season-appropriate longer published clip; late
+  running can use a shorter one, shorten a gap, or leave out an ident that is no
+  longer than the delay. Programmes, ads and trailers are never cut for timing. If
+  nothing fits, the difference carries forward, also over the change between LKP
+  and LN (`src/continuity.ts`). Only from 60 seconds late does playout leave out
+  whole breaks, and if that is not enough, join the schedule at the clock, as it
+  does after a restart. A piece that still runs 60 seconds after its planned end,
+  or 10 seconds after the change of channel, is stopped.
 - **Stall detection.** If no transport leaves the process for 20 seconds, playout
   decides which side is stuck. A silent encoder (for example a read blocked on
   the media drive) is killed and recorded as a failed attempt, and playout
