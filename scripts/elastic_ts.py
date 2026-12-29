@@ -10,8 +10,13 @@ keeps a small target backlog by inserting null packets when the backlog runs
 low and removing input null packets when it grows. Programme packets are never
 removed, reordered or changed. PCR values are not rewritten: average PCR
 arrival keeps following the content clock, and each adjustment moves arrival by
-one packet. When input stops entirely, null packets keep the carrier on air and
-the buffer refills to its target before content resumes.
+one packet, so adjustments stay far below what a TV would notice.
+
+The target is a reserve against pauses in playout. After a pause, playout sends
+what it owes faster than real time, which refills the reserve without touching
+the clock. If a pause outlasts the reserve, null packets keep the carrier on air
+and content resumes as soon as a little is buffered again. Waiting for the whole
+reserve would turn a short hiccup into a freeze as long as the reserve.
 
 The module has no GNU Radio dependency so it can be tested on any machine.
 """
@@ -40,13 +45,15 @@ def is_null(packet):
 class ElasticTransportBuffer:
     """Thread-safe packet backlog; one writer thread and one modulator reader."""
 
-    def __init__(self, packet_rate, target_seconds=0.5, max_seconds=4.0, deadband_seconds=0.05,
-                 correction_seconds=20.0, smoothing_seconds=5.0, max_adjust_per_second=300.0,
+    def __init__(self, packet_rate, target_seconds=3.0, max_seconds=6.0, deadband_seconds=0.05,
+                 correction_seconds=20.0, smoothing_seconds=5.0, max_adjust_per_second=2.0, resume_seconds=0.25,
                  clock=time.monotonic):
         if packet_rate <= 0 or not 0 < target_seconds < max_seconds:
             raise ValueError("invalid elastic buffer configuration")
         self.target = target_seconds * packet_rate
         self.maximum = max(int(max_seconds * packet_rate), int(self.target) + 1)
+        self.resume = min(self.target, resume_seconds * packet_rate)
+        self.started = False
         self.deadband = deadband_seconds * packet_rate
         self.correction_seconds = correction_seconds
         self.smoothing_seconds = smoothing_seconds
@@ -120,8 +127,8 @@ class ElasticTransportBuffer:
                 return None
             self._update_control(available)
             if not self.primed:
-                if available >= self.target or (self.closed and available):
-                    self.primed = True
+                if available >= (self.resume if self.started else self.target) or (self.closed and available):
+                    self.primed = self.started = True
                     self.level_estimate = float(available)
                     self.insert_budget = self.drop_budget = 0.0
                 else:
@@ -156,8 +163,8 @@ class ElasticTransportBuffer:
                 remaining -= count
             del self.data[:consumed * PACKET_SIZE]
             if remaining:
-                # True underrun: keep the carrier valid and rebuild the cushion
-                # before content resumes, instead of many tiny gaps.
+                # True underrun: keep the carrier valid and wait for a small
+                # cushion before content resumes, instead of many tiny gaps.
                 output += NULL_PACKET * remaining
                 self.stats["underrunPackets"] += remaining
                 self.stats["underruns"] += 1

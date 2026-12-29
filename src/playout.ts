@@ -22,7 +22,7 @@ import { locatePlayoutPosition } from './editorial.js';
 import { TransportPacer } from './transport.js';
 import { writePlayoutStatus, type PlayoutStatus } from './playout-status.js';
 import { EncoderStallError, OutputHeartbeat, OutputStallError, startSystemdWatchdog } from './playout-watchdog.js';
-import { afterDelay, lateHandoverMs, leaveOut, maxLateMs, onTimeMs, recoveryIntermission } from './continuity.js';
+import { afterDelay, lateHandoverMs, leaveOut, maxLateMs, onTimeMs, pieceStartMs, recoveryIntermission } from './continuity.js';
 import { readRotationLibrary, type RotationClip } from './intermissions/rotation.js';
 import { liveTrailers } from './intermissions/trailers/publication.js';
 import { comingUpFilter, comingUpForPiece, type ComingUpOverlay } from './coming-up.js';
@@ -274,6 +274,8 @@ interface PreparedEncoder {
 // bounded backpressure; no whole programmes are cached or rendered to disk.
 interface ContinuityState {
   leadMs: number;
+  /** When the transport of the last piece is due to end; unknown after a failure. */
+  transportEndsAtMs?: number | undefined;
   current?: { scheduleEntryId: string; title: string; actualStartMs: number;
     plannedStartMs: number; plannedOffsetMs: number; plannedDurationMs: number } | undefined;
 }
@@ -436,6 +438,7 @@ async function transcodeEntry(
   next: () => EncoderTarget | undefined, phase: ContinuityState,
 ): Promise<{ code: number | null; endedAtMs: number }> {
   const deadline = stopAtMs;
+  phase.transportEndsAtMs = undefined;
   const source = queue.acquire(target);
   const child = source.child;
   onChild(child);
@@ -491,6 +494,7 @@ async function transcodeEntry(
     }
     // EOF advances the sequence immediately; the immutable schedule is the
     // timing reference for later recovery, never a reason to reopen this item.
+    phase.transportEndsAtMs = pacer.endsAtMs;
     return { code, endedAtMs: Date.now() };
   } finally {
     clearInterval(timer); clearInterval(stallTimer);
@@ -508,7 +512,7 @@ async function transcodePlayout(
 ): Promise<{ code: number | null; endedAtMs: number }> {
   const plan = entry.playoutPlan;
   if (!plan) {
-    const runtimeEntry = { ...entry, startsAtMs: Date.now() - pastOffsetMs };
+    const runtimeEntry = { ...entry, startsAtMs: pieceStartMs(Date.now(), phase.transportEndsAtMs) - pastOffsetMs };
     const result = await transcodeEntry({ entry: runtimeEntry, media, seekMs: elapsedMs,
       outputOffsetMs: 0, animate, intermission: entry.showId === 'lkp-intermissions',
       ...(config.station?.enabled ? { limitMs: entry.durationMs - elapsedMs } : {}),
@@ -550,7 +554,7 @@ async function transcodePlayout(
     }
     const internal = segment.type !== 'content' && segment.type !== 'credits';
     const target: EncoderTarget = {
-      entry: { ...baseEntry, id: `${entry.id}:${index}`, startsAtMs: Date.now() - pastOffsetMs,
+      entry: { ...baseEntry, id: `${entry.id}:${index}`, startsAtMs: pieceStartMs(Date.now(), phase.transportEndsAtMs) - pastOffsetMs,
         endsAtMs: segmentEndMs, durationMs: fullSpanMs, mediaPath: segment.mediaPath,
         ...(internal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
       media: internal ? undefined : segment.type === 'content' && segment.subtitles && media ? { ...media, mediaPath: segment.mediaPath, subtitles: segment.subtitles } : media, seekMs: (internal ? 0 : segment.fromMs) + segmentElapsedMs,
@@ -657,7 +661,9 @@ function startRfPipeline(config: AppConfig, acknowledged: boolean, verbose: bool
     '--seconds', '0', '--i-understand-rf'], { stdio: ['ignore', 'inherit', verbose ? 'pipe' : 'inherit'] }, verbose);
   const tspArgs = ['--realtime', '-I', 'file', '-', '-P', 'continuity', '--fix', '-P', 'eitinject',
     '--files', config.epg.output, '--terrestrial', '--time', 'system', '--ts-id', String(config.channel.transportStreamId),
-    '-P', 'pcrbitrate', '-P', 'regulate', '-O', 'file', config.broadcast.fifo];
+    // No 'regulate': playout paces the stream itself. After a pause it sends
+    // faster, and that must reach the transmitter to refill its reserve.
+    '-P', 'pcrbitrate', '-O', 'file', config.broadcast.fifo];
   const tsp = spawnLogged('tsp', tspArgs, { stdio: ['pipe', 'inherit', verbose ? 'pipe' : 'inherit'] }, verbose);
   return { sink: tsp.stdin!, tsp, transmitter };
 }
