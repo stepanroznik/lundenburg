@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { LkpDatabase } from '../src/database.js';
 import { config, item } from './helpers.js';
-import { textSubtitleTracks, prepareSubtitle, preparedSubtitleTracks, prepareSplicedSubtitle, preparedSplicedSubtitleTracks } from '../src/subtitles.js';
+import { earlierCaptionText, subtitleCacheDirectory, textSubtitleTracks, prepareSubtitle, preparedSubtitleTracks, prepareSplicedSubtitle, preparedSplicedSubtitleTracks } from '../src/subtitles.js';
+import { normalizeAss } from '../src/subtitle-style.js';
 import { buildFfmpegArgs } from '../src/playout.js';
 import { buildScheduleEntries } from '../src/schedule.js';
 
@@ -62,6 +65,11 @@ test('actual DVB captions survive muxing, seeking and unchanged source video', {
     execFileSync(renderer, [path.resolve('test/fixtures/dvb-subtitles-wide.ass'), wide, '1920', '1080', '4000', 'deu']);
     const wideDecoded = JSON.parse(execFileSync(renderer, ['--verify', wide], { encoding: 'utf8' })) as { nonempty: number; whitePixels: number; maxDepth: number };
     assert.ok(wideDecoded.nonempty > 0 && wideDecoded.whitePixels > 100);
+    const layout = wideDecoded as unknown as { maxRegions: number; sharedRows: number };
+    assert.equal(layout.sharedRows, 0, 'TVs may drop a region beside another one');
+    assert.equal(layout.maxRegions, 2);
+    const times = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', wide], { encoding: 'utf8' }).trim().split('\n').map(parseFloat);
+    assert.ok(times.every((time, index) => !index || time - times[index - 1]! <= 0.2505), 'A longer wait for a subtitle packet holds back live picture and sound');
     assert.equal(wideDecoded.maxDepth, 4, 'Distant positioned ASS captions must fit DVB object/pixel limits');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -78,7 +86,7 @@ test('a conformed replacement inherits rendered embedded captions under its new 
     const track = media.subtitles[0]!, oldDir = subtitleCacheDirectory(media, track, app, oldStat);
     fs.mkdirSync(oldDir, { recursive: true });
     fs.writeFileSync(path.join(oldDir, 'subtitles.mkv'), 'bitmaps');
-    fs.writeFileSync(path.join(oldDir, 'ready.json'), JSON.stringify({ revision: 'dvb-libass-v1', path: path.join(oldDir, 'subtitles.mkv'), language: 'en', width: 1920, height: 1080 }));
+    fs.writeFileSync(path.join(oldDir, 'ready.json'), JSON.stringify({ revision: 'dvb-libass-v2', path: path.join(oldDir, 'subtitles.mkv'), language: 'en', width: 1920, height: 1080 }));
     assert.equal(preparedSubtitleTracks({ mediaPath: media.mediaPath } as never, media, app).length, 0);
     assert.equal(carryEmbeddedSubtitleCaches(media, oldStat, newStat, app), 1);
     const [prepared] = preparedSubtitleTracks({ mediaPath: media.mediaPath } as never, media, app);
@@ -104,7 +112,7 @@ test('cut-specific subtitle cache retimes cues and never replaces physical-clock
       commands.push([command, ...args]);
       if (command === 'ffmpeg') fs.writeFileSync(args.at(-1)!, '[Events]\nFormat: Layer, Start, End, Text\nDialogue: 0,0:00:05.00,0:00:06.00,After cut\n');
       else if (command === renderer && args[0] !== '--verify') {
-        assert.match(fs.readFileSync(args[0]!, 'utf8'), /0:00:03\.00,0:00:04\.00,After cut/);
+        assert.match(fs.readFileSync(args[0]!, 'utf8'), /0:00:03\.00,0:00:04\.00,Default,,0,0,0,,After cut/);
         assert.equal(args[4], '8000');
         fs.writeFileSync(args[1]!, 'bitmap');
       } else if (command === renderer) return JSON.stringify({ nonempty: 1, maxDepth: 4 });
@@ -136,5 +144,64 @@ test('real DVB renderer emits source-cut captions on the edited clock', { skip: 
       [{ startMs: 2000, endMs: 4000 }]);
     const data = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 's:0', '-show_packets', '-of', 'json', output], { encoding: 'utf8' })) as { packets: Array<{ pts_time: string }> };
     assert.ok(data.packets.some(packet => Math.abs(Number(packet.pts_time) - 3) < 0.1), 'caption should start at 3 s after cutting 2 s');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('captions from any source get one size, and effects become plain text', () => {
+  const ass = (resolution: number, size: number, events: string[]) => `[Script Info]\nPlayResY: ${resolution}\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, Italic, Alignment\nStyle: Default,Arial,${size},0,2\nStyle: Song,Fancy,${size * 2},-1,8\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n${events.join('\n')}\n`;
+  const dialogue = (result: string) => result.split('\n').filter(line => line.startsWith('Dialogue:'));
+  const line = 'Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\fs90\\b1}Hello, {\\i1}you{\\i0}\\Nthere';
+  assert.equal(normalizeAss(ass(288, 16, [line])), normalizeAss(ass(1080, 72, [line])), 'source size and canvas must not matter');
+  assert.deepEqual(dialogue(normalizeAss(ass(288, 16, [line]))), ['Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Hello, {\\i1}you{\\i0}\\Nthere']);
+  const effects = normalizeAss(ass(1080, 72, [
+    ...Array.from({ length: 50 }, (_, i) => `Dialogue: ${i % 2},0:00:0${1 + Math.floor(i * 4 / 100)}.${String(i * 4 % 100).padStart(2, '0')},0:00:0${1 + Math.floor((i + 1) * 4 / 100)}.${String((i + 1) * 4 % 100).padStart(2, '0')},Default,,0,0,0,,{\\pos(900,${100 + i})}SUGAR RUSH`),
+    'Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\p1}m 0 0 l 100 0 100 100{\\p0}',
+    'Dialogue: 0,0:00:05.00,0:00:06.00,Song,,0,0,0,,{\\k20}La {\\k20}la',
+    'Comment: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,note',
+  ]));
+  assert.deepEqual(dialogue(effects), [
+    'Dialogue: 0,0:00:01.00,0:00:03.00,Top,,0,0,0,,SUGAR RUSH',
+    'Dialogue: 0,0:00:05.00,0:00:06.00,Top,,0,0,0,,{\\i1}La la',
+  ]);
+});
+
+test('text extracted for an earlier renderer is reused without reading the film', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-earlier-subs-')), app = config(root);
+  try {
+    fs.mkdirSync(path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles'), { recursive: true });
+    fs.writeFileSync(path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles/render'), 'new renderer');
+    const old = path.join(root, 'old-render'); fs.writeFileSync(old, 'old renderer');
+    const media = { ...item('s', 1), mediaPath: path.join(root, 'episode.mkv') }; fs.writeFileSync(media.mediaPath, 'film');
+    const track = { language: 'en', kind: 'embedded' as const, codec: 'subrip', streamIndex: 2 };
+    assert.equal(earlierCaptionText(media, track, app, old), undefined);
+    const renderer = createHash('sha256').update('old renderer').digest('hex');
+    const directory = subtitleCacheDirectory(media, track, app, undefined, undefined, { revision: 'dvb-libass-v1', renderer });
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'source.ass'), 'text'); fs.writeFileSync(path.join(directory, 'ready.json'), '{}');
+    assert.equal(earlierCaptionText(media, track, app, old), path.join(directory, 'source.ass'));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the check before a renderer switch finds scheduled captions that are missing', { skip: !fs.existsSync(renderer), timeout: 120000 }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-subtitle-check-'));
+  try {
+    const settings = path.join(root, 'lkp.yaml');
+    fs.writeFileSync(settings, fs.readFileSync('config/lkp.yaml', 'utf8').replace(/^\s*mountPoint:.*$/m, ''));
+    const env = { ...process.env, LKP_CONFIG: settings, LKP_MEDIA_ROOT: root, LKP_GENERATED_MEDIA_ROOT: path.join(root, '.generated'), LKP_DATABASE: path.join(root, 'lkp.sqlite') };
+    const caption = (id: string) => { const file = path.join(root, `${id}.cs.srt`); fs.copyFileSync('test/fixtures/dvb-subtitles.srt', file); fs.writeFileSync(path.join(root, `${id}.mp4`), 'film'); return file; };
+    const media = ['soon', 'later'].map((id, index) => ({ ...item(id, 1, 7000), id, mediaPath: path.join(root, `${id}.mp4`), subtitles: [{ language: 'cs', kind: 'sidecar' as const, codec: 'srt', path: caption(id) }], index }));
+    const db = new LkpDatabase(env.LKP_DATABASE);
+    try {
+      db.replaceMedia(media);
+      db.insertSchedule(media.flatMap((one, index) => {
+        const start = Date.now() + 3600000 + index * 5 * 86400000;
+        return buildScheduleEntries([one], 's', start, start + 7000, index);
+      }));
+    } finally { db.close(); }
+    const cli = (...args: string[]) => { const run = spawnSync('npx', ['tsx', 'src/subtitles-cli.ts', ...args], { env, encoding: 'utf8' }); return { status: run.status, last: JSON.parse(run.stdout.trim().split('\n').at(-1) || '{}') as Record<string, unknown>, error: run.stderr }; };
+    assert.deepEqual([cli('check', '--days', '3').status, cli('check', '--days', '6').last.missing], [1, 2]);
+    const prepared = cli('prepare', '--days', '3');
+    assert.equal(prepared.last.prepared, 1, prepared.error);
+    assert.deepEqual([cli('check', '--days', '3').status, cli('check', '--days', '6').last.missing], [0, 1]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
