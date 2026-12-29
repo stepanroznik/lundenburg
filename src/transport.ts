@@ -26,6 +26,9 @@ export class TransportPacer extends Transform {
   /** When everything sent so far is due, on the wall clock that this piece started with. */
   get endsAtMs(): number { return this.startsAtMs + this.bytes * 8000 / this.bitrate; }
 
+  /** End here, although the encoder has not closed its output; it may have stopped inside a packet. */
+  finish(): void { this.remainder = Buffer.alloc(0); this.end(); }
+
   override _transform(chunk: Buffer, _encoding: BufferEncoding, callback: TransformCallback): void {
     const data = this.remainder.length ? Buffer.concat([this.remainder, chunk]) : chunk;
     const length = data.length - data.length % 188;
