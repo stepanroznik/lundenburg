@@ -9,9 +9,9 @@
  */
 /** Shipped with the repository, so that captions never depend on installed fonts. */
 export const captionFont = { directory: 'assets/subtitles/fonts', file: 'LKPSubtitles.ttf' };
-// Nunito Bold at 94 has lower-case letters as tall as Arial at 72, which is 47 of
+// Baloo 2 SemiBold at 112 has lower-case letters as tall as Arial at 72, which is 47 of
 // 1080 lines after the renderer's scale of 0.65.
-const fontSize = 94;
+const fontSize = 112;
 const minimumMs = 200;
 const maximumTogether = 2;
 
