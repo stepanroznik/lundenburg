@@ -8,7 +8,10 @@ import { test } from 'node:test';
 import { LkpDatabase } from '../src/database.js';
 import { config, item } from './helpers.js';
 import { earlierCaptionText, subtitleCacheDirectory, textSubtitleTracks, prepareSubtitle, preparedSubtitleTracks, prepareSplicedSubtitle, preparedSplicedSubtitleTracks } from '../src/subtitles.js';
-import { normalizeAss } from '../src/subtitle-style.js';
+import { prepareTeletextSubtitle } from '../src/teletext-subtitles.js';
+import { captionSources } from '../src/scheduled-captions.js';
+import { ttmlToSrt } from '../src/acquisition/subtitle-text.js';
+import { normalizeAss, repairSrt } from '../src/subtitle-style.js';
 import { buildFfmpegArgs } from '../src/playout.js';
 import { buildScheduleEntries } from '../src/schedule.js';
 
@@ -165,6 +168,16 @@ test('captions from any source get one size, and effects become plain text', () 
   ]);
 });
 
+test('a programme needs the captions of every file and edit in its plan', () => {
+  const media = item('a', 1, 7000), entry = buildScheduleEntries([media], 's', 0, 7000)[0]!;
+  assert.deepEqual(captionSources(entry), [{ mediaId: media.id, mediaPath: media.mediaPath }]);
+  const cuts = [{ startMs: 1000, endMs: 2000 }];
+  const content = (mediaId: string, fromMs: number, spliceCuts?: typeof cuts) => ({ type: 'content' as const, mediaId, mediaPath: `/${mediaId}.mp4`, fromMs, toMs: fromMs + 1000, durationMs: 1000, ...(spliceCuts ? { spliceCuts } : {}) });
+  const plan = { version: 1 as const, programmeEventId: 'p', sourceDurationMs: 4000, durationMs: 4000, warnings: [], segments: [
+    content('one', 0), { type: 'intermission' as const, mediaPath: '/break.mp4', durationMs: 1000, intermissionId: 'i' }, content('one', 1000), content('two', 0, cuts), content('two', 2000, cuts)] };
+  assert.deepEqual(captionSources({ ...entry, playoutPlan: plan }), [{ mediaId: 'one', mediaPath: '/one.mp4' }, { mediaId: 'two', mediaPath: '/two.mp4', cuts }]);
+});
+
 test('text extracted for an earlier renderer is reused without reading the film', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-earlier-subs-')), app = config(root);
   try {
@@ -189,19 +202,51 @@ test('the check before a renderer switch finds scheduled captions that are missi
     fs.writeFileSync(settings, fs.readFileSync('config/lkp.yaml', 'utf8').replace(/^\s*mountPoint:.*$/m, ''));
     const env = { ...process.env, LKP_CONFIG: settings, LKP_MEDIA_ROOT: root, LKP_GENERATED_MEDIA_ROOT: path.join(root, '.generated'), LKP_DATABASE: path.join(root, 'lkp.sqlite') };
     const caption = (id: string) => { const file = path.join(root, `${id}.cs.srt`); fs.copyFileSync('test/fixtures/dvb-subtitles.srt', file); fs.writeFileSync(path.join(root, `${id}.mp4`), 'film'); return file; };
-    const media = ['soon', 'later'].map((id, index) => ({ ...item(id, 1, 7000), id, mediaPath: path.join(root, `${id}.mp4`), subtitles: [{ language: 'cs', kind: 'sidecar' as const, codec: 'srt', path: caption(id) }], index }));
+    const media = ['soon', 'joined', 'later'].map((id, index) => ({ ...item(id, 1, 7000), id, mediaPath: path.join(root, `${id}.mp4`), subtitles: [{ language: 'cs', kind: 'sidecar' as const, codec: 'srt', path: caption(id) }], index }));
     const db = new LkpDatabase(env.LKP_DATABASE);
     try {
       db.replaceMedia(media);
-      db.insertSchedule(media.flatMap((one, index) => {
-        const start = Date.now() + 3600000 + index * 5 * 86400000;
-        return buildScheduleEntries([one], 's', start, start + 7000, index);
-      }));
+      const [soon, joined, later] = media as [typeof media[0], typeof media[0], typeof media[0]];
+      const at = (one: typeof soon, inDays: number, sequence: number) => { const start = Date.now() + 3600000 + inDays * 86400000; return buildScheduleEntries([one], 's', start, start + 7000, sequence)[0]!; };
+      const piece = (one: typeof soon) => ({ type: 'content' as const, mediaId: one.id, mediaPath: one.mediaPath, subtitles: one.subtitles, fromMs: 0, toMs: 7000, durationMs: 7000 });
+      // One programme that joins two episodes: only the first is its own media.
+      const first = at(soon, 0, 0);
+      db.insertSchedule([{ ...first, playoutPlan: { version: 1, programmeEventId: first.id, sourceDurationMs: 14000, durationMs: 14000, segments: [piece(soon), piece(joined)], warnings: [] } }, at(later, 5, 1)]);
     } finally { db.close(); }
     const cli = (...args: string[]) => { const run = spawnSync('npx', ['tsx', 'src/subtitles-cli.ts', ...args], { env, encoding: 'utf8' }); return { status: run.status, last: JSON.parse(run.stdout.trim().split('\n').at(-1) || '{}') as Record<string, unknown>, error: run.stderr }; };
-    assert.deepEqual([cli('check', '--days', '3').status, cli('check', '--days', '6').last.missing], [1, 2]);
+    assert.deepEqual([cli('check', '--days', '3').status, cli('check', '--days', '6').last.missing], [1, 3]);
     const prepared = cli('prepare', '--days', '3');
-    assert.equal(prepared.last.prepared, 1, prepared.error);
+    assert.equal(prepared.last.prepared, 2, prepared.error);
     assert.deepEqual([cli('check', '--days', '3').status, cli('check', '--days', '6').last.missing], [0, 1]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the second line survives a line of spaces between the two', async () => {
+  const cue = (gap: string) => `1\n00:00:01,000 --> 00:00:03,000\nKdyž má někdo u mě vystupovat,${gap}musí chodit líp než baletka.\n\n2\n00:00:04,000 --> 00:00:06,000\nDobře.\n`;
+  assert.equal(repairSrt(cue('\n')), undefined, 'a sound file keeps its identity');
+  assert.equal(repairSrt(cue('\n\n')), undefined, 'FFmpeg keeps both lines around an empty one');
+  assert.equal(repairSrt(cue('\n').replace('\n\n2', '\n  \n2')), undefined, 'a gap between captions is no gap inside one');
+  assert.equal(repairSrt(cue('\n   \n')), cue('\n'));
+  assert.equal(repairSrt(cue('\r\n \t\r\n')), cue('\n'));
+  // As stored for Rákosníček and Sesamstraße.
+  assert.equal(repairSrt(cue('\n    \n\n    ')), cue('\n    '));
+  const ttml = '<tt><body><div><p begin="00:00:01.000" end="00:00:03.000">\n  <span>eins</span>\n  <br/>\n  <span>zwei</span>\n</p></div></body></tt>';
+  assert.match(ttmlToSrt(ttml)!, /\neins\nzwei\n/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-second-line-')), app = config(root);
+  try {
+    fs.mkdirSync(app.media.root, { recursive: true });
+    fs.mkdirSync(path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles'), { recursive: true });
+    const fake = path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles/render'); fs.writeFileSync(fake, 'renderer');
+    const file = path.join(root, 'a.cs.srt'); fs.writeFileSync(file, cue('\n    \n\n    '));
+    const teletext = JSON.parse(fs.readFileSync(await prepareTeletextSubtitle({ mediaPath: path.join(root, 'a.mp4') }, { language: 'cs', kind: 'sidecar', codec: 'srt', path: file }, app, 7000), 'utf8')) as { cues: Array<{ text: string }> };
+    assert.deepEqual(teletext.cues.map(one => one.text), ['Když má někdo u mě vystupovat, musí chodit líp než baletka.', 'Dobře.']);
+    const lost = path.join(root, 'earlier.ass'); fs.writeFileSync(lost, 'text that already lost the second line');
+    let styled = '';
+    await assert.rejects(prepareSubtitle({ mediaPath: path.join(root, 'a.mp4') }, { language: 'cs', kind: 'sidecar', codec: 'srt', path: file }, app, 7000, async (command, args) => {
+      if (command === 'ffmpeg') execFileSync(command, args);
+      else { styled = fs.readFileSync(args[0]!, 'utf8'); throw new Error('stop here'); }
+      return '';
+    }, undefined, lost), /stop here/);
+    assert.match(styled, /Když má někdo u mě vystupovat,\\Nmusí chodit líp než baletka\./);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

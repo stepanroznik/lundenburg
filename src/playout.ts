@@ -114,6 +114,8 @@ export function buildFfmpegArgs(
     ? preparedSplicedSubtitleTracks(entry, media, config, spliceCuts!) : preparedSubtitleTracks(entry, media, config);
   if (spliceRanges?.length && (prepared.length !== expectedText.length || media?.subtitles.some(track => track.kind === 'dvb-bitmap' && track.syncStatus !== 'failed')))
     throw new Error('SponsorBlock source splice lacks safe prepared subtitles');
+  const unprepared = expectedText.filter(track => !prepared.some(ready => ready.language === track.language)).map(track => track.language);
+  if (unprepared.length) log('warn', 'Captions are not prepared; this programme goes out without them', { title: entry.showTitle, mediaPath: entry.mediaPath, languages: unprepared });
   const subtitleInput = intermission ? 1 : 2;
   const subtitleSeekMs = spliceRanges?.length ? retimePoint(seekMs, spliceCuts!) : seekMs;
   prepared.forEach(track => args.push('-ss', seconds(subtitleSeekMs), '-i', track.path!));

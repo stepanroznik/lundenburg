@@ -8,7 +8,7 @@ import { assertMediaStorage } from './media-storage.js';
 import { acquireWeatherLock } from './weather/lock.js';
 import { removedDuration, retimeAss, type SponsorCut } from './acquisition/sponsorblock.js';
 import { retainedTimeline } from './sponsor-timeline.js';
-import { captionFont, captionStyle, normalizeAss } from './subtitle-style.js';
+import { captionFont, captionStyle, normalizeAss, repairSrt } from './subtitle-style.js';
 
 const revision = 'dvb-libass-v2';
 export const dvbLanguage = (language: string): string => ({ cs: 'ces', de: 'deu', en: 'eng', sk: 'slk' })[language] ?? language;
@@ -50,15 +50,21 @@ export function textSubtitleTracks(entry: Pick<ScheduleEntry, 'mediaPath'>, medi
   return [...selected.values()];
 }
 
+export const repairedText = (track: SubtitleTrack): string | undefined =>
+  track.path && path.extname(track.path).toLowerCase() === '.srt' ? repairSrt(fs.readFileSync(track.path, 'utf8')) : undefined;
+
 type FileStat = { size: number; mtimeMs: number };
 export function subtitleCacheDirectory(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig, mediaStat?: FileStat, cuts?: readonly SponsorCut[],
     made: { revision: string; renderer: string; font?: string; style?: string } = { revision, renderer: rendererHash(config), font: fileHash(path.join(fontDirectory, captionFont.file)), style: captionStyle }): string {
   const input = track.path ?? entry.mediaPath;
   const stat = !track.path && mediaStat ? mediaStat : fs.statSync(input);
+  // Only repaired files get a new identity: all others stay valid.
+  const repaired = made.revision === revision && repairedText(track) !== undefined;
   const hash = createHash('sha256').update(JSON.stringify({ revision: made.revision, input, size: stat.size, modified: stat.mtimeMs,
     content: track.path ? createHash('sha256').update(fs.readFileSync(track.path)).digest('hex') : undefined,
     index: track.streamIndex, language: track.language, width: config.video.width, height: config.video.height,
     renderer: made.renderer, font: made.font, style: made.style,
+    ...(repaired ? { repairedText: 1 } : {}),
     ...(cuts ? { sourceCuts: cuts, cutRevision: 1 } : {}),
   })).digest('hex');
   return path.join(config.media.generatedRoot, 'lkp-subtitles', hash);
@@ -159,8 +165,11 @@ export async function prepareSubtitle(entry: Pick<ScheduleEntry, 'mediaPath'>, t
     const normalized = path.join(directory, 'source.ass');
     const partial = path.join(directory, 'subtitles.partial.mkv');
     const output = path.join(directory, 'subtitles.mkv');
-    if (captionText) fs.copyFileSync(captionText, normalized);
-    else await runCommand('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', track.path ?? entry.mediaPath,
+    // Text extracted earlier has already lost what the repair brings back.
+    const repaired = repairedText(track), input = repaired === undefined ? track.path ?? entry.mediaPath : path.join(directory, 'repaired.srt');
+    if (repaired !== undefined) fs.writeFileSync(input, repaired);
+    if (captionText && repaired === undefined) fs.copyFileSync(captionText, normalized);
+    else await runCommand('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', input,
       '-map', `0:${track.path ? 's:0' : track.streamIndex}`, '-c:s', 'ass', '-f', 'ass', normalized]);
     let captions = fs.readFileSync(normalized, 'utf8');
     if (cuts?.length) captions = retimeAss(captions, cuts);
