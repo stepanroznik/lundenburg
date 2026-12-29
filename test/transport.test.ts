@@ -51,3 +51,17 @@ test('a stuck internet relay loses transport but never holds the other output up
   assert.deepEqual(events, [true, false]);
   assert.deepEqual([received[0], received.at(-1)], [0, 200]);
 });
+
+test('a busy event loop does not keep the pacer from catching up', async () => {
+  const bytes = 188 * 64 * 100, packets = Buffer.alloc(bytes, 0xff);
+  for (let offset = 0; offset < bytes; offset += 188) { packets[offset] = 0x47; packets[offset + 1] = 0x1f; packets[offset + 3] = 0x10; }
+  // Two seconds of transport that is late, while other work takes 15 ms of every 25.
+  const busy = setInterval(() => { const until = performance.now() + 15; while (performance.now() < until) { /* other work */ } }, 25);
+  try {
+    const begun = performance.now(), pacer = new TransportPacer(bytes * 8000 / 2000, Date.now() - 10_000);
+    pacer.resume(); pacer.end(packets);
+    await finished(pacer);
+    const rate = 2000 / (performance.now() - begun);
+    assert.ok(rate > 1.1 && rate < 1.45, `caught up at ${rate.toFixed(2)} times real time`);
+  } finally { clearInterval(busy); }
+});

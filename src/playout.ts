@@ -648,16 +648,33 @@ function prepareFifo(config: AppConfig): void {
   if (result.status !== 0) throw new Error(`Could not create transport FIFO: ${result.stderr}`);
 }
 
+/**
+ * The configured cores that this process may use. A preview over SSH is held to
+ * core 0 (scripts/install-broadcast-cores.sh), where asking for others fails.
+ */
+export function usableCores(list: string | undefined, allowed = allowedCores()): string | undefined {
+  if (!list || !allowed) return list || undefined;
+  const cores = (value: string) => value.split(',').flatMap(part => { const [from, to = from] = part.split('-').map(Number); return Array.from({ length: to! - from! + 1 }, (_, index) => from! + index); });
+  const permitted = new Set(cores(allowed));
+  return cores(list).filter(core => permitted.has(core)).join(',') || undefined;
+}
+
+function allowedCores(): string | undefined {
+  try { return /^Cpus_allowed_list:\s*([0-9,-]+)$/m.exec(fs.readFileSync('/proc/self/status', 'utf8'))?.[1]; }
+  catch { return undefined; }
+}
+
 /** The transmitter cannot wait, so the encoder yields to it where they share a core. */
-export function encoderCommand(config: Pick<AppConfig, 'video'>, ffmpegArgs: string[]): { command: string; args: string[] } {
-  const { cpuAffinity, nice } = config.video;
+export function encoderCommand(config: Pick<AppConfig, 'video'>, ffmpegArgs: string[], allowed?: string): { command: string; args: string[] } {
+  const { nice } = config.video, cpuAffinity = usableCores(config.video.cpuAffinity, allowed);
   const [command, ...args] = [...(nice ? ['nice', '-n', String(nice)] : []), ...(cpuAffinity ? ['taskset', '--cpu-list', cpuAffinity] : []), 'ffmpeg', ...ffmpegArgs];
   return { command: command!, args };
 }
 
 /** GNU Radio runs one thread per block; pinning the process keeps them all off the encoder's cores. */
-export function transmitterCommand(config: Pick<AppConfig, 'broadcast'>): { command: string; args: string[] } {
-  return config.broadcast.cpuAffinity ? { command: 'taskset', args: ['--cpu-list', config.broadcast.cpuAffinity, 'python3'] } : { command: 'python3', args: [] };
+export function transmitterCommand(config: Pick<AppConfig, 'broadcast'>, allowed?: string): { command: string; args: string[] } {
+  const cores = usableCores(config.broadcast.cpuAffinity, allowed);
+  return cores ? { command: 'taskset', args: ['--cpu-list', cores, 'python3'] } : { command: 'python3', args: [] };
 }
 
 function startRfPipeline(config: AppConfig, acknowledged: boolean, verbose: boolean): { sink: Writable; tsp: ChildProcess; transmitter: ChildProcess } {

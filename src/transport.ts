@@ -11,7 +11,7 @@ export class TransportPacer extends Transform {
   private bytes = 0;
   private remainder = Buffer.alloc(0);
   private timer: NodeJS.Timeout | undefined;
-  private nextEmitMs = 0;
+  private nextEmitMs = performance.now();
   private readonly startsAtMonotonicMs: number;
 
   constructor(private readonly bitrate: number, private readonly startsAtMs: number,
@@ -50,7 +50,9 @@ export class TransportPacer extends Transform {
         }
         this.bytes += packets.length;
         offset += packets.length;
-        this.nextEmitMs = performance.now() + packets.length * 8000 / this.bitrate / catchUpRate;
+        // Count from the planned time, not from a late timer: on a busy machine the
+        // limit would otherwise fall below real time, and playout never catch up.
+        this.nextEmitMs = Math.max(this.nextEmitMs, performance.now() - 250) + packets.length * 8000 / this.bitrate / catchUpRate;
         this.push(packets);
         this.onEmit?.();
         next();
