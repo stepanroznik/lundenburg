@@ -9,7 +9,7 @@ import { LkpDatabase } from '../src/database.js';
 import { loadStationConfig, profileConfig } from '../src/channels.js';
 import { generateEpgXml } from '../src/epg.js';
 import { afterDelay, leaveOut, maxCatchUpMs, maxLateMs, onTimeMs, pieceStartMs } from '../src/continuity.js';
-import { refreshBroadcastEpg, runBroadcast, startSeekMs } from '../src/playout.js';
+import { refreshBroadcastEpg, runBroadcast, spliceSpan, startSeekMs } from '../src/playout.js';
 import { prepareLogo } from '../src/logo.js';
 import { config, item } from './helpers.js';
 import type { ScheduleEntry } from '../src/types.js';
@@ -176,6 +176,30 @@ test('a short pause at a change of programme is caught up gradually', { timeout:
     const times = (JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_packets', '-show_entries', 'packet=pts_time', '-of', 'json', output], { encoding: 'utf8' })) as { packets: Array<{ pts_time: string }> }).packets.map(p => Number(p.pts_time));
     const steps = times.slice(1).map((time, index) => time - times[index]!);
     assert.ok(Math.min(...steps) > 0 && Math.max(...steps) < 0.2, `steps from ${Math.min(...steps)} to ${Math.max(...steps)} s`);
+  } finally { process.env.PATH = originalPath; f.db.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a scrap after the last cut is left out, because it can lack a picture', () => {
+  const segments = (...ranges: Array<[number, number]>) => ranges.map(([fromMs, toMs]) => ({ type: 'content' as const, mediaId: 'm', mediaPath: '/m', fromMs, toMs, durationMs: toMs - fromMs, spliceSource: true, spliceCuts: [] })) as unknown as Parameters<typeof spliceSpan>[0];
+  assert.deepEqual(spliceSpan(segments([0, 458_600], [552_900, 937_600], [980_001, 980_008]), 0),
+    { end: 3, durationMs: 843_300, ranges: [{ fromMs: 0, toMs: 458_600 }, { fromMs: 552_900, toMs: 937_600 }] });
+  assert.deepEqual(spliceSpan(segments([0, 9000], [12_000, 12_400]), 0), { end: 2, durationMs: 9000, ranges: [{ fromMs: 0, toMs: 9000 }] }, 'still a cut programme, with its captions');
+  assert.equal(spliceSpan(segments([0, 736_000], [837_000, 852_000]), 0).ranges!.length, 2);
+});
+
+test('an encoder that does not exit at the end holds the next programme up only briefly', { timeout: 60_000 }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-no-exit-')), originalPath = process.env.PATH, f = fixture(root);
+  try {
+    f.db.insertSchedule([f.add('one', 3000), f.add('three', 4000), f.add('two', 2000), f.tail()]);
+    const wrapper = path.join(f.bin, 'ffmpeg'), script = fs.readFileSync(wrapper, 'utf8');
+    fs.writeFileSync(wrapper, script.replace(/^exec ('.*') "\$@"$/m, `case " $* " in *"/one.mp4 "*) $1 "$@"; exec sleep 60;; esac\nexec $1 "$@"`));
+    process.env.PATH = `${f.bin}:${originalPath}`;
+    const realStart = Date.now() + 500, shift = realStart - f.start;
+    await runBroadcast(f.db, f.app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output: path.join(root, 'out.ts'), maxSeconds: 10.5, pastOffsetMs: shift });
+    const [one, three] = f.db.listPlayback(f.start, f.start + 9000);
+    assert.deepEqual([one!.status, three!.status, three!.initialSeekMs], ['completed', 'completed', 0]);
+    const late = three!.actualStartMs - shift - three!.plannedStartMs;
+    assert.ok(late > 800 && late < 2200, `the next one started ${late} ms late`);
   } finally { process.env.PATH = originalPath; f.db.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 

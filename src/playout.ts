@@ -398,7 +398,9 @@ class EncoderQueue {
   }
 }
 
-function spliceSpan(segments: NonNullable<ScheduleEntry['playoutPlan']>['segments'], index: number, offsetMs = 0): { end: number; durationMs: number; ranges?: SpliceRange[] } {
+const minimumLastRangeMs = 1000;
+
+export function spliceSpan(segments: NonNullable<ScheduleEntry['playoutPlan']>['segments'], index: number, offsetMs = 0): { end: number; durationMs: number; ranges?: SpliceRange[] } {
   const first = segments[index]!;
   if ((first.type !== 'content' && first.type !== 'credits') || !first.spliceSource)
     return { end: index + 1, durationMs: first.durationMs - offsetMs };
@@ -409,8 +411,12 @@ function spliceSpan(segments: NonNullable<ScheduleEntry['playoutPlan']>['segment
     if ((next.type !== 'content' && next.type !== 'credits') || !next.spliceSource || next.mediaPath !== first.mediaPath || next.mediaId !== first.mediaId || JSON.stringify(next.spliceCuts) !== JSON.stringify(first.spliceCuts) || next.fromMs < ranges.at(-1)!.toMs) break;
     ranges.push({ fromMs: next.fromMs, toMs: next.toMs }); end++;
   }
+  // A cut near the end can leave a scrap of a few milliseconds, often with sound
+  // but no picture. FFmpeg then waits for that picture and never ends.
+  const joined = ranges.length > 1;
+  while (ranges.length > 1 && ranges.at(-1)!.toMs - ranges.at(-1)!.fromMs < minimumLastRangeMs) ranges.pop();
   const durationMs = ranges.reduce((sum, range) => sum + range.toMs - range.fromMs, 0);
-  return { end, durationMs, ...(ranges.length > 1 ? { ranges } : {}) };
+  return { end, durationMs, ...(joined ? { ranges } : {}) };
 }
 
 function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, animate: LogoMotion, bounded: boolean): EncoderTarget {
@@ -432,6 +438,10 @@ function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, 
     programme: entry, programmeOffsetMs: 0,
   };
 }
+
+/** A piece counts as complete this close to its planned length, once its encoder has been silent this long. */
+const endedToleranceMs = 1500;
+const endedSilenceMs = 1000;
 
 async function transcodeEntry(
   target: EncoderTarget, config: AppConfig, sinks: Writable[], stopAtMs: number, pastOffsetMs: number,
@@ -484,21 +494,35 @@ async function transcodeEntry(
     log('error', 'Playout stalled', { scheduleEntryId: target.entry.id, kind: stall.name, silentMs });
     queue.release(source); pacer.destroy(stall);
   }, 1000);
+  // An encoder that has sent the whole piece may still not exit, as in some
+  // programmes with sponsor cuts. The piece is over, so go on with the next one
+  // while the transmitter's reserve still covers the wait.
+  let complete = false;
+  const endTimer = setInterval(() => {
+    const silentMs = Date.now() - lastEmitMs, missingMs = nominalEndMs - pacer.endsAtMs;
+    if (queue.stopped || silentMs < endedSilenceMs || missingMs > endedToleranceMs || pacer.readableLength || source.transport.readableLength) return;
+    clearInterval(endTimer); clearInterval(stallTimer);
+    complete = true;
+    log('warn', 'Programme encoder did not exit at the end; going on', { scheduleEntryId: target.entry.id, silentMs, missingMs: Math.round(missingMs), stderr: source.stderr.trim().slice(-500) });
+    source.child.kill('SIGKILL');
+    source.transport.unpipe(pacer);
+    pacer.finish();
+  }, 100);
   try {
     const code = await source.done;
     try { await drained; }
     catch (error) { if (!stall && !queue.stopped && Date.now() < deadline) throw error; }
     if (stall) throw stall;
     const earlyByMs = deadline - Date.now();
-    if (!queue.stopped && code !== 0 && earlyByMs > 1000 && Date.now() < nominalEndMs - 1000) {
+    if (!queue.stopped && !complete && code !== 0 && earlyByMs > 1000 && Date.now() < nominalEndMs - 1000) {
       throw new Error(`FFmpeg exited ${Math.round(earlyByMs)} ms before boundary (code ${code}): ${source.stderr.trim()}`);
     }
     // EOF advances the sequence immediately; the immutable schedule is the
     // timing reference for later recovery, never a reason to reopen this item.
     phase.transportEndsAtMs = pacer.endsAtMs;
-    return { code, endedAtMs: Date.now() };
+    return { code: complete ? 0 : code, endedAtMs: Date.now() };
   } finally {
-    clearInterval(timer); clearInterval(stallTimer);
+    clearInterval(timer); clearInterval(stallTimer); clearInterval(endTimer);
     source.transport.unpipe(pacer);
     for (const sink of sinks) pacer.unpipe(sink);
     pacer.destroy(); queue.release(source); onChild(undefined);
