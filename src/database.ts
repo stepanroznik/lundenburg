@@ -304,6 +304,23 @@ export class LkpDatabase {
     })(entries);
   }
 
+  /**
+   * Replace the entries from `sequence` up to `retainedFrom` and keep the later
+   * ones in place. Writing the whole year again would lock the database for minutes.
+   */
+  replaceSchedule(sequence: number, rows: ScheduleEntry[], retainedFrom?: number): void {
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM schedule_entries WHERE sequence>=? AND sequence<?').run(sequence, retainedFrom ?? Number.MAX_SAFE_INTEGER);
+      const shift = retainedFrom === undefined ? 0 : sequence + rows.length - retainedFrom;
+      if (shift) {
+        // Through negative numbers, because every single row must stay unique.
+        this.db.prepare('UPDATE schedule_entries SET sequence=-(sequence+?) WHERE sequence>=?').run(shift, retainedFrom);
+        this.db.prepare('UPDATE schedule_entries SET sequence=-sequence WHERE sequence<0').run();
+      }
+      this.insertSchedule(rows);
+    })();
+  }
+
   clearSchedule(): void { this.db.prepare('DELETE FROM schedule_entries').run(); }
 
   currentAt(atMs: number): ScheduleEntry | undefined {
