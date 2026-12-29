@@ -164,7 +164,9 @@ npm run subtitles:prepare -- --id MEDIA_ID
 npm run subtitles:prepare -- --weather-only
 # After a renderer change: reuse text the earlier renderer already extracted,
 # instead of reading every film again. Keep a copy of the old binary for this.
-npm run subtitles:prepare -- --earlier-renderer /path/to/old/render
+npm run subtitles:prepare -- --days 3 --earlier-renderer /path/to/old/render
+# Before switching renderers: exits 1 and lists what is still missing.
+npx tsx src/subtitles-cli.ts check --days 3
 ```
 
 Run preparation after new library ingest. Weather generation automatically

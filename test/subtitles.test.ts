@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { LkpDatabase } from '../src/database.js';
 import { config, item } from './helpers.js';
 import { earlierCaptionText, subtitleCacheDirectory, textSubtitleTracks, prepareSubtitle, preparedSubtitleTracks, prepareSplicedSubtitle, preparedSplicedSubtitleTracks } from '../src/subtitles.js';
 import { normalizeAss } from '../src/subtitle-style.js';
@@ -178,5 +179,29 @@ test('text extracted for an earlier renderer is reused without reading the film'
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(path.join(directory, 'source.ass'), 'text'); fs.writeFileSync(path.join(directory, 'ready.json'), '{}');
     assert.equal(earlierCaptionText(media, track, app, old), path.join(directory, 'source.ass'));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the check before a renderer switch finds scheduled captions that are missing', { skip: !fs.existsSync(renderer), timeout: 120000 }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-subtitle-check-'));
+  try {
+    const settings = path.join(root, 'lkp.yaml');
+    fs.writeFileSync(settings, fs.readFileSync('config/lkp.yaml', 'utf8').replace(/^\s*mountPoint:.*$/m, ''));
+    const env = { ...process.env, LKP_CONFIG: settings, LKP_MEDIA_ROOT: root, LKP_GENERATED_MEDIA_ROOT: path.join(root, '.generated'), LKP_DATABASE: path.join(root, 'lkp.sqlite') };
+    const caption = (id: string) => { const file = path.join(root, `${id}.cs.srt`); fs.copyFileSync('test/fixtures/dvb-subtitles.srt', file); fs.writeFileSync(path.join(root, `${id}.mp4`), 'film'); return file; };
+    const media = ['soon', 'later'].map((id, index) => ({ ...item(id, 1, 7000), id, mediaPath: path.join(root, `${id}.mp4`), subtitles: [{ language: 'cs', kind: 'sidecar' as const, codec: 'srt', path: caption(id) }], index }));
+    const db = new LkpDatabase(env.LKP_DATABASE);
+    try {
+      db.replaceMedia(media);
+      db.insertSchedule(media.flatMap((one, index) => {
+        const start = Date.now() + 3600000 + index * 5 * 86400000;
+        return buildScheduleEntries([one], 's', start, start + 7000, index);
+      }));
+    } finally { db.close(); }
+    const cli = (...args: string[]) => { const run = spawnSync('npx', ['tsx', 'src/subtitles-cli.ts', ...args], { env, encoding: 'utf8' }); return { status: run.status, last: JSON.parse(run.stdout.trim().split('\n').at(-1) || '{}') as Record<string, unknown>, error: run.stderr }; };
+    assert.deepEqual([cli('check', '--days', '3').status, cli('check', '--days', '6').last.missing], [1, 2]);
+    const prepared = cli('prepare', '--days', '3');
+    assert.equal(prepared.last.prepared, 1, prepared.error);
+    assert.deepEqual([cli('check', '--days', '3').status, cli('check', '--days', '6').last.missing], [0, 1]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
