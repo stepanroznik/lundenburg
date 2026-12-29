@@ -3,11 +3,12 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { comingUpCards, comingUpCardX, comingUpEntries, comingUpForPiece, comingUpWindow, comingUpMotion,
   defaultComingUpConfig, validateComingUpConfig, wrapComingUpTitle } from '../src/coming-up.js';
 import { buildFfmpegArgs } from '../src/playout.js';
 import { LkpDatabase } from '../src/database.js';
+import { prepareLogo } from '../src/logo.js';
 import { config } from './helpers.js';
 import { comingUpTextWidth } from '../src/coming-up-font.js';
 import type { ScheduleEntry } from '../src/types.js';
@@ -139,5 +140,23 @@ test('real FFmpeg holds finite cards without ending or extending programme audio
       const background = rgb(time, 620);
       assert.ok(background[2]! < 100 && background[0]! < 80, `Panels should uncover the programme at ${time}s: ${background}`);
     }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the strip also works in a programme with sponsor cuts', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-cut-strip-')), c = config(root);
+  try {
+    c.projectRoot = process.cwd();
+    c.video = { ...c.video, width: 640, height: 360, cpuAffinity: '', preset: 'ultrafast' };
+    c.logo = { ...c.logo, path: path.resolve('assets/logo/lkp-logo.svg'), width: 60 };
+    const source = path.join(root, 'a.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=6', '-f', 'lavfi', '-i', 'sine=d=6', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', source]);
+    const entry = { ...programme(), mediaPath: source }, cuts = [{ startMs: 1000, endMs: 3000 }];
+    const strip = { cards: comingUpCards(Array.from({ length: 5 }, (_, index) => programme(index)), 640, 360), startSeconds: 0, durationSeconds: 20, top: 200 };
+    const args = buildFfmpegArgs(entry, undefined, 0, 4000, false, c, prepareLogo(c), 0, strip, [{ fromMs: 0, toMs: 1000 }, { fromMs: 3000, toMs: 6000 }], cuts);
+    const run = spawnSync('ffmpeg', [...args.slice(0, -1), '-y', path.join(root, 'out.ts')], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    const seconds = Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=duration', '-of', 'csv=p=0', path.join(root, 'out.ts')], { encoding: 'utf8' }).trim().split('\n')[0]);
+    assert.ok(Math.abs(seconds - 4) < 0.2, `${seconds} s`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
