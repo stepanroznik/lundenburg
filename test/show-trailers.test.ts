@@ -9,6 +9,7 @@ import { introducedShows, trailerVoice } from '../src/intermissions/trailers/int
 import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
 import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
+import { joinTrailerSpeech, spokenTime, trailerSpeechAtoms } from '../src/intermissions/trailers/speech.js';
 import { sourceMarkBottom } from '../src/logo-cover.js';
 import type { ScheduleEntry } from '../src/types.js';
 import { config, item } from './helpers.js';
@@ -93,10 +94,11 @@ test('shot selection excludes editorial ranges, slates and text, and narration m
   assert.equal(hasProgrammeText([still(['Die', 90], ['Sendung', 91], ['beginnt', 85])]), true);
   assert.equal(hasProgrammeText([still(['BIN', 85], ['au', 80]), still(['au', 82]), still(['SEEN', 62]), still(['??', 95])]), false);
   const spec = trailerSpec(target, slot, zone)!;
-  assert.equal(fitTrailerSpeech(spec, { key: 'valid', audio: 'valid.wav', duration: 5,
-    cues: [{ start: .1, end: 4.8, value: 'open' }] }).speed, 1);
-  assert.throws(() => fitTrailerSpeech(spec, { key: 'late', audio: 'late.wav', duration: 12,
-    cues: [{ start: .1, end: 11.9, value: 'open' }] }), /too long/);
+  const recording = (end: number) => ({ key: 'k', audio: 'k.wav', duration: end + .2, cues: [{ start: .1, end, value: 'open' as const }] });
+  const joined = joinTrailerSpeech(recording(4), recording(1.6));
+  assert.ok(Math.abs(joined.timeStart - 4.305) < .01 && joined.cues[1]!.start >= joined.timeStart);
+  assert.equal(fitTrailerSpeech(spec, joined).speed, 1);
+  assert.throws(() => fitTrailerSpeech(spec, joinTrailerSpeech(recording(9), recording(2))), /too long/);
 });
 
 test('later arrivals are announced for two weeks, while the initial library is not', () => {
@@ -181,4 +183,21 @@ test('presenters share the shows evenly and keep their own language', () => {
   assert.equal(trailerVoice('bluey', 'de')?.language, 'de');
   assert.equal(trailerVoice('anything', 'fr'), undefined);
   assert.equal(trailerVoice('anything'), undefined);
+});
+
+test('Czech and Slovak times are spoken in words, while the screen keeps digits', () => {
+  const say = (language: string, time: string) => spokenTime(trailerSpec({ ...target, showId: 'unknown', audioLanguage: language,
+    startsAtMs: Date.parse(`2026-12-12T${time}:00+01:00`) }, slot, zone)!);
+  assert.equal(say('cs', '19:00'), 'Dnes v devatenáct hodin.');
+  assert.equal(say('cs', '15:29'), 'Dnes v patnáct dvacet devět.');
+  assert.equal(say('cs', '12:54'), 'Dnes ve dvanáct padesát čtyři.');
+  assert.equal(say('cs', '14:05'), 'Dnes ve čtrnáct nula pět.');
+  assert.equal(say('cs', '09:12'), 'Dnes v devět dvanáct.');
+  assert.equal(say('sk', '13:00'), 'Dnes o trinástej hodine.');
+  assert.equal(say('sk', '07:30'), 'Dnes o siedmej tridsať.');
+  assert.equal(say('sk', '13:45'), 'Dnes o trinástej štyridsaťpäť.');
+  assert.equal(say('de', '18:50'), 'Heute um 18 Uhr 50.');
+  const spec = trailerSpec(target, slot, zone)!;
+  assert.match(spec.line, /8:25\.$/);
+  assert.equal(trailerSpeechAtoms(spec)[0].text, spec.line.slice(0, spec.timeAt - 1));
 });
