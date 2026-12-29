@@ -10,7 +10,7 @@ export class TransportPacer extends Transform {
   private timer: NodeJS.Timeout | undefined;
   private readonly startsAtMonotonicMs: number;
 
-  constructor(private readonly bitrate: number, startsAtMs: number,
+  constructor(private readonly bitrate: number, private readonly startsAtMs: number,
     private readonly continuity = new Map<number, number>(), private readonly timestampOffsetMs = 0,
     private readonly onEmit?: () => void, private readonly mux?: (packet: Buffer, elapsedMs: number) => void) {
     super({ highWaterMark: 188 * 64 });
@@ -18,6 +18,9 @@ export class TransportPacer extends Transform {
     // NTP or host clock corrections must never interrupt constant-rate output.
     this.startsAtMonotonicMs = performance.now() + startsAtMs - Date.now();
   }
+
+  /** When everything sent so far is due, on the wall clock that this piece started with. */
+  get endsAtMs(): number { return this.startsAtMs + this.bytes * 8000 / this.bitrate; }
 
   override _transform(chunk: Buffer, _encoding: BufferEncoding, callback: TransformCallback): void {
     const data = this.remainder.length ? Buffer.concat([this.remainder, chunk]) : chunk;

@@ -8,7 +8,7 @@ import { DateTime } from 'luxon';
 import { LkpDatabase } from '../src/database.js';
 import { loadStationConfig, profileConfig } from '../src/channels.js';
 import { generateEpgXml } from '../src/epg.js';
-import { afterDelay, leaveOut, maxLateMs, onTimeMs } from '../src/continuity.js';
+import { afterDelay, leaveOut, maxCatchUpMs, maxLateMs, onTimeMs, pieceStartMs } from '../src/continuity.js';
 import { refreshBroadcastEpg, runBroadcast, startSeekMs } from '../src/playout.js';
 import { prepareLogo } from '../src/logo.js';
 import { config, item } from './helpers.js';
@@ -18,6 +18,13 @@ test('only a restart or a very long delay skips into a programme', () => {
   assert.deepEqual([-20, 0, 300, 5000, maxLateMs - 1].map(late => startSeekMs(late, false)), [0, 0, 0, 0, 0]);
   assert.equal(startSeekMs(maxLateMs + 4300, false), maxLateMs + 4300);
   assert.deepEqual([-20, 300, 125_000].map(late => startSeekMs(late, true)), [0, 300, 125_000], 'a restart joins at the exact position');
+});
+
+test('the next piece continues the clock of the last one after a short pause', () => {
+  assert.equal(pieceStartMs(10_000, undefined), 10_000);
+  assert.equal(pieceStartMs(10_000, 9800.4), 9800);
+  assert.equal(pieceStartMs(10_000, 10_000 - maxCatchUpMs - 1), 10_000, 'a long pause stays a delay');
+  assert.equal(pieceStartMs(10_000, 10_300), 10_000, 'never ahead of the clock');
 });
 
 /** Entries one after another, as [id, kind, seconds]. */
@@ -98,7 +105,7 @@ function fixture(root: string, begin = '2026-10-16T21:00:00') {
     return { id: `entry-${name}`, sequence: sequence++, mediaId: from.id, showId: from.showId, showTitle: from.showTitle, episodeTitle: name, description: '', startsAtMs,
       endsAtMs: at, durationMs, mediaPath: files[name], subtitleLanguages: [], presentation: { profile: 'ln', kind: 'programme' }, ...extra };
   };
-  const station = (id: string, kind: 'ident' | 'handover', assetId: string): ScheduleEntry => ({ ...add('one', 1000), id, mediaId: `station-${assetId}`, showId: 'station-ln', mediaPath: files.ident, listingVisibility: 'hidden', presentation: { profile: 'ln', kind } });
+  const station = (id: string, kind: 'ident' | 'handover', assetId: string, durationMs = 1000): ScheduleEntry => ({ ...add('one', durationMs), id, mediaId: `station-${assetId}`, showId: 'station-ln', mediaPath: files.ident, listingVisibility: 'hidden', presentation: { profile: 'ln', kind } });
   const tail = (): ScheduleEntry => ({ ...add('one', Math.max(10 * 86_400_000, Date.now() + 3 * 86_400_000 - at)), id: 'tail', mediaId: 'station-continuity', showId: 'station-ln', mediaPath: files.ident, presentation: { profile: 'ln', kind: 'gap', loop: true } });
   /** The machine hangs after the first programme: everything after it is late. */
   const hangAfterFirst = (ms: number) => {
@@ -135,12 +142,12 @@ test('a programme that follows a little late starts at its beginning, with the e
 test('a late programme ends uncut, the next starts at its beginning, and idents make up the time', { timeout: 60_000 }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-late-')), originalPath = process.env.PATH, f = fixture(root);
   try {
-    f.db.insertSchedule([f.add('one', 3000), f.add('two', 2000), f.station('ident-1', 'ident', 'ident'), f.station('ident-2', 'ident', 'ident'), f.station('ident-3', 'ident', 'ident'), f.add('three', 4000), f.tail()]);
-    f.hangAfterFirst(3000);
+    f.db.insertSchedule([f.add('one', 3000), f.add('two', 2000), f.station('ident-1', 'ident', 'ident', 2000), f.station('ident-2', 'ident', 'ident', 2000), f.station('ident-3', 'ident', 'ident', 2000), f.add('three', 4000), f.tail()]);
+    f.hangAfterFirst(maxCatchUpMs + 1000);
     process.env.PATH = `${f.bin}:${originalPath}`;
     const realStart = Date.now() + 500, shift = realStart - f.start;
-    await runBroadcast(f.db, f.app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output: path.join(root, 'out.ts'), maxSeconds: 13, pastOffsetMs: shift });
-    const aired = f.db.listPlayback(f.start, f.start + 12_000).filter(a => a.scheduleEntryId !== 'tail');
+    await runBroadcast(f.db, f.app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output: path.join(root, 'out.ts'), maxSeconds: 16, pastOffsetMs: shift });
+    const aired = f.db.listPlayback(f.start, f.start + 15_000).filter(a => a.scheduleEntryId !== 'tail');
     const named = (id: string) => aired.find(a => a.scheduleEntryId === `entry-${id}`)!, late = (id: string) => named(id).actualStartMs - shift - named(id).plannedStartMs;
     assert.ok(named('two').actualEndMs! - shift - named('two').plannedEndMs > 2500, 'the late programme must play to its end');
     assert.ok(late('two') > 2500, `carried forward, was ${late('two')} ms`);
@@ -151,6 +158,25 @@ test('a late programme ends uncut, the next starts at its beginning, and idents 
   } finally { process.env.PATH = originalPath; f.db.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a short pause at a change of programme is caught up at once', { timeout: 60_000 }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-catch-up-')), originalPath = process.env.PATH, f = fixture(root);
+  try {
+    f.db.insertSchedule([f.add('one', 3000), f.add('three', 4000), f.add('two', 2000), f.tail()]);
+    f.hangAfterFirst(1500);
+    process.env.PATH = `${f.bin}:${originalPath}`;
+    const realStart = Date.now() + 500, shift = realStart - f.start, output = path.join(root, 'out.ts');
+    await runBroadcast(f.db, f.app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output, maxSeconds: 10.5, pastOffsetMs: shift });
+    const [, three, two] = f.db.listPlayback(f.start, f.start + 9000);
+    assert.deepEqual([three!.initialSeekMs, two!.initialSeekMs], [0, 0]);
+    assert.ok(three!.actualStartMs - shift - three!.plannedStartMs > 1400, 'the pause must be there for this test');
+    assert.ok(Math.abs(three!.actualEndMs! - shift - three!.plannedEndMs) < 400, `ended ${three!.actualEndMs! - shift - three!.plannedEndMs} ms late`);
+    // The TV sees one steady clock: no step at the pause.
+    const times = (JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_packets', '-show_entries', 'packet=pts_time', '-of', 'json', output], { encoding: 'utf8' })) as { packets: Array<{ pts_time: string }> }).packets.map(p => Number(p.pts_time));
+    const steps = times.slice(1).map((time, index) => time - times[index]!);
+    assert.ok(Math.min(...steps) > 0 && Math.max(...steps) < 0.2, `steps from ${Math.min(...steps)} to ${Math.max(...steps)} s`);
+  } finally { process.env.PATH = originalPath; f.db.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('the last programme before the other channel is not cut either', { timeout: 60_000 }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-handover-')), originalPath = process.env.PATH, f = fixture(root, '2026-10-16T19:59:55');
   try {
@@ -158,10 +184,10 @@ test('the last programme before the other channel is not cut either', { timeout:
     f.db.upsertMedia(kids);
     const child = (index: number, durationMs: number): ScheduleEntry => ({ ...f.add('one', durationMs), id: `kids-${index}`, mediaId: kids[index]!.id, showId: 'kids', mediaPath: kids[index]!.mediaPath, presentation: { profile: 'lkp', kind: 'programme' } });
     f.db.insertSchedule([child(0, 2000), child(1, 3000), f.station('dusk', 'handover', 'evening'), f.add('two', 2000), f.tail()]);
-    f.hangAfterFirst(3000);
+    f.hangAfterFirst(maxCatchUpMs + 1000);
     process.env.PATH = `${f.bin}:${originalPath}`;
     const realStart = Date.now() + 500, shift = realStart - f.start;
-    await runBroadcast(f.db, f.app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output: path.join(root, 'out.ts'), maxSeconds: 13, pastOffsetMs: shift });
+    await runBroadcast(f.db, f.app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output: path.join(root, 'out.ts'), maxSeconds: 16, pastOffsetMs: shift });
     const aired = f.db.listPlayback(f.start, f.start + 8000).slice(0, 4);
     assert.deepEqual(aired.slice(1).map(a => [a.scheduleEntryId, a.initialSeekMs, a.status]), [['kids-1', 0, 'completed'], ['dusk', 0, 'completed'], ['entry-two', 0, 'completed']]);
     assert.ok(aired[1]!.actualEndMs! - shift - aired[1]!.plannedEndMs > 2500, 'the last children\'s programme plays to its end');

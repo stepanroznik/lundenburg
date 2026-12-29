@@ -9,6 +9,18 @@ export const maxLateMs = 60_000;
 /** The other channel may wait this long for the last piece to end. */
 export const lateHandoverMs = 10_000;
 
+/** After a pause, transport up to this far behind is sent faster than real time. */
+export const maxCatchUpMs = 5000;
+
+/**
+ * The next piece continues the clock of the last one. Starting it at the actual
+ * time would make a pause permanent, and each one would empty the transmitter's
+ * reserve a little more.
+ */
+export function pieceStartMs(nowMs: number, lastEndsAtMs: number | undefined): number {
+  return lastEndsAtMs !== undefined && lastEndsAtMs < nowMs && nowMs - lastEndsAtMs <= maxCatchUpMs ? Math.round(lastEndsAtMs) : nowMs;
+}
+
 /** Leave a break out only if that brings playout onto the clock, not ahead of it. */
 export function leaveOut(durationMs: number, lateMs: number): boolean {
   return lateMs >= onTimeMs && durationMs <= lateMs + onTimeMs;

@@ -452,12 +452,14 @@ Long-running dry-run omits `--once`.
   judged by it, and it is inactive outside systemd.
 - **DVB-T clock drift.** The Pi paces the stream on its own clock, while the
   HackRF consumes it on its crystal, which can differ by tens of ppm. The
-  transmitter reads the FIFO into an elastic buffer, about 0.5 s by default
+  transmitter reads the FIFO into an elastic buffer, about 3 s by default
   (`--elastic-target-ms`), that the HackRF clock pulls from. It inserts null
   packets when the backlog runs low and removes input null packets when it
-  grows. Programme packets are never removed or rewritten. If input stops, null
-  packets keep a valid carrier on air and the buffer refills before content
-  resumes. Once a minute the transmitter logs `DVB-T elastic buffer` with its
+  grows, at most two a second. Programme packets are never removed or rewritten.
+  The buffer also hides pauses of playout: after one, playout sends up to 5 s
+  faster than real time, also into the next piece, and that refills the reserve.
+  If a pause is longer than the reserve, null packets keep a valid carrier on air
+  and content resumes once 0.25 s is buffered. Once a minute the transmitter logs `DVB-T elastic buffer` with its
   level and counters; an `underruns` increase is logged as a warning.
 
 ### Status and logs

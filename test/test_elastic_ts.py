@@ -100,13 +100,81 @@ class ElasticTransportBufferTest(unittest.TestCase):
         self.assertGreater(stats["dropped"], 0)
         self.assertEqual(stats["inserted"], 0)
 
+    def playout(self, events, seconds, burst=1.3, step=0.02):
+        """Playout on a fixed clock: after a pause it sends what it owes at `burst` times real time.
+
+        `events` are (at, duration) pauses. Returns freezes and the slowest and
+        fastest programme clock a TV sees, over one second, outside freezes.
+        """
+        clock = Clock()
+        buffer = elastic.ElasticTransportBuffer(RATE, clock=clock)
+        source = Source()
+        owed_in = owed_out = 0.0
+        freezes, silent, levels, output, played = [], 0, [], [], False
+        for _ in range(int(seconds / step)):
+            clock.now += step
+            owed_in += RATE * step
+            owed_out += RATE * step
+            if not any(at <= clock.now < at + length for at, length in events):
+                send = min(int(owed_in), int(RATE * step * burst) + 1)
+                buffer.write(source.packets(send))
+                owed_in -= send
+            adjusted = buffer.stats["inserted"] - buffer.stats["dropped"]
+            waiting = buffer.stats["primingPackets"] + buffer.stats["underrunPackets"]
+            count = int(owed_out)
+            data = buffer.read(count)
+            owed_out -= count
+            if buffer.stats["primingPackets"] + buffer.stats["underrunPackets"] > waiting:
+                silent += step if played else 0
+            else:
+                played = True
+                if silent:
+                    freezes.append(round(silent, 2))
+                silent = 0
+            output.append(buffer.stats["inserted"] - buffer.stats["dropped"] - adjusted)
+            levels.append(buffer.level_packets() / RATE)
+        window = int(1 / step)
+        rates = [sum(output[i:i + window]) / RATE for i in range(0, len(output) - window, window)]
+        return freezes, levels, max(abs(rate) for rate in rates), buffer.snapshot()
+
+    def test_pauses_shorter_than_the_reserve_are_invisible(self):
+        for length in (0.5, 1, 2):
+            freezes, levels, clock_error, stats = self.playout([(30, length)], 90)
+            self.assertEqual((freezes, stats["underruns"]), ([], 0), length)
+            self.assertAlmostEqual(levels[-1], 3, delta=0.15)
+            self.assertLess(clock_error, 0.001, "the programme clock must stay steady while the reserve refills")
+
+    def test_a_pause_longer_than_the_reserve_freezes_only_for_the_rest(self):
+        freezes, levels, clock_error, stats = self.playout([(30, 4)], 90)
+        self.assertEqual(stats["underruns"], 1)
+        self.assertEqual(len(freezes), 1)
+        self.assertLess(freezes[0], 1.4)
+        self.assertLess(clock_error, 0.001)
+        self.assertGreater(levels[-1], 2.8, "the reserve is back")
+
+    def test_many_joins_do_not_wear_the_reserve_down(self):
+        joins = [(20 + 30 * number, 0.2) for number in range(100)]
+        freezes, levels, _, stats = self.playout(joins, 3060)
+        self.assertEqual((freezes, stats["underruns"]), ([], 0))
+        self.assertGreater(min(levels[len(levels) // 2:]), 2.6)
+
+    def test_a_hiccup_right_after_an_underrun_does_not_wait_for_the_whole_reserve(self):
+        clock = Clock()
+        buffer = elastic.ElasticTransportBuffer(RATE, clock=clock)
+        source = Source()
+        simulate(buffer, clock, source, RATE, RATE, 10)
+        simulate(buffer, clock, source, 0, RATE, 3.5)
+        before = buffer.snapshot()["primingPackets"]
+        simulate(buffer, clock, source, RATE, RATE, 10)
+        self.assertLess((buffer.snapshot()["primingPackets"] - before) / RATE, 0.3)
+
     def test_stall_pads_with_nulls_then_refills_before_content_resumes(self):
         clock = Clock()
         buffer = elastic.ElasticTransportBuffer(RATE, clock=clock)
         source = Source()
         simulate(buffer, clock, source, RATE, RATE, 30)
         before = buffer.snapshot()["primingPackets"]
-        stalled, _ = simulate(buffer, clock, source, 0, RATE, 2)
+        stalled, _ = simulate(buffer, clock, source, 0, RATE, 4)
         self.assertGreater(buffer.snapshot()["underruns"], 0)
         self.assertEqual(len(stalled) % elastic.PACKET_SIZE, 0)
         output, _ = simulate(buffer, clock, source, RATE, RATE, 60)
