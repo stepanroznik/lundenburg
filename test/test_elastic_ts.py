@@ -137,6 +137,29 @@ class ElasticTransportBufferTest(unittest.TestCase):
         rates = [sum(output[i:i + window]) / RATE for i in range(0, len(output) - window, window)]
         return freezes, levels, max(abs(rate) for rate in rates), buffer.snapshot()
 
+    def test_a_slow_transmitter_start_settles_at_the_target(self):
+        for opening in (0, 4, 9):
+            clock = Clock()
+            buffer = elastic.ElasticTransportBuffer(RATE, clock=clock)
+            source = Source()
+            # The modulator fills its own buffers, then waits for the HackRF.
+            buffer.read(1000)
+            for _ in range(int((3.5 + opening) / 0.02)):
+                clock.now += 0.02
+                buffer.write(source.packets(int(RATE * 0.02)), timeout=0)
+                if clock.now > 3.2:
+                    if not buffer.primed:
+                        buffer.read(1)
+            self.assertLessEqual(buffer.level_packets(), buffer.maximum + 1)
+            output, levels = simulate(buffer, clock, source, RATE, RATE, 60)
+            stats = buffer.snapshot()
+            self.assertAlmostEqual(levels[-1] / RATE, 3, delta=0.3, msg=opening)
+            self.assertEqual(stats["underruns"], 0)
+            numbers = programme_numbers(output)
+            jumps = [index for index in range(1, len(numbers)) if numbers[index] != numbers[index - 1] + 1]
+            self.assertLessEqual(len(jumps), 1)
+            self.assertTrue(all(index < 11 * RATE for index in jumps), "only shortly after the start")
+
     def test_pauses_shorter_than_the_reserve_are_invisible(self):
         for length in (0.5, 1, 2):
             freezes, levels, clock_error, stats = self.playout([(30, length)], 90)
@@ -151,6 +174,34 @@ class ElasticTransportBufferTest(unittest.TestCase):
         self.assertLess(freezes[0], 1.4)
         self.assertLess(clock_error, 0.001)
         self.assertGreater(levels[-1], 2.8, "the reserve is back")
+
+    def test_long_pauses_do_not_add_up(self):
+        one = self.playout([(30, 4)], 90)[1][-1]
+        freezes, levels, clock_error, stats = self.playout([(30, 4), (200, 4), (400, 4)], 600)
+        self.assertLess(freezes[0], 1.4)
+        self.assertLess(sum(freezes[1:]), 0.3, "the larger reserve hides nearly all of the next ones")
+        self.assertLess(max(levels), one + 0.1)
+        self.assertLess(clock_error, 0.001)
+
+    def test_the_surplus_is_cut_at_a_full_picture(self):
+        clock = Clock()
+        buffer = elastic.ElasticTransportBuffer(RATE, clock=clock)
+        key = bytes([0x47, 0x41, 0x00, 0x30, 7, 0x50]) + bytes(6) + b"\x00\x00\x01\xe0" + bytes(172)
+        self.assertEqual(len(key), elastic.PACKET_SIZE)
+        self.assertTrue(elastic.starts_picture(key))
+        self.assertFalse(elastic.starts_picture(programme_packet(1)))
+        gop = int(2 * RATE)
+        stream = b"".join(key if number % gop == 0 else programme_packet(number) for number in range(int(9 * RATE)))
+        buffer.write(stream)
+        buffer.read(100)
+        clock.now += 11
+        first = buffer.read(1)
+        self.assertTrue(elastic.starts_picture(first), "the picture starts at once")
+        level = buffer.snapshot()
+        self.assertGreaterEqual(level["levelMs"], 2990)
+        self.assertLess(level["levelMs"], 5010)
+        self.assertLessEqual(level["lowestMs"], level["levelMs"])
+        self.assertEqual(buffer.snapshot()["settledPackets"], level["settledPackets"])
 
     def test_many_joins_do_not_wear_the_reserve_down(self):
         joins = [(20 + 30 * number, 0.2) for number in range(100)]
