@@ -3,12 +3,12 @@
 // Without --apply everything runs on a copy of the database.
 // Usage: node scripts/restore-sponsor-cuts.mjs [--days N] [--apply]
 import fs from 'node:fs';
-import path from 'node:path';
 import {loadConfig} from '../dist/src/config.js';
 import {LkpDatabase} from '../dist/src/database.js';
 import {rebuildFutureSchedule,spliceReadyCatalogue} from '../dist/src/schedule.js';
 import {airsSponsorCut} from '../dist/src/schedule-audit.js';
 import {withAuditedSponsorTimelines} from '../dist/src/sponsor-timeline.js';
+import {backupSchedule} from '../dist/src/schedule-backup.js';
 import {writeEpgAtomic} from '../dist/src/epg.js';
 
 const apply=process.argv.includes('--apply'),daysAt=process.argv.indexOf('--days');
@@ -16,9 +16,9 @@ const days=daysAt<0?undefined:Number(process.argv[daysAt+1]);
 if(days!==undefined&&!(days>0))throw new Error('--days needs a positive number');
 const config=loadConfig(),began=Date.now();
 const log=(phase,extra={})=>console.log(JSON.stringify({phase,elapsedSeconds:Math.round((Date.now()-began)/1000),...extra}));
-const copy=path.join(config.storage.runtimeDirectory,`schedule-before-sponsor-cuts-${began}.sqlite`);
+let copy;
 const live=new LkpDatabase(config.storage.database,{readonly:true});
-try{await live.db.backup(copy);fs.chmodSync(copy,0o600);}finally{live.close();}
+try{copy=await backupSchedule(live,config,`before-sponsor-cuts-${began}.sqlite`);}finally{live.close();}
 const db=new LkpDatabase(apply?config.storage.database:copy);
 try{
  const known=withAuditedSponsorTimelines(db.listMedia(),config),byId=new Map(known.map(m=>[m.id,m]));

@@ -14,6 +14,7 @@ import {auditSchedule} from '../dist/src/schedule-audit.js';
 import {withAuditedSponsorTimelines} from '../dist/src/sponsor-timeline.js';
 import {ageEligible} from '../dist/src/children-policy.js';
 import {eligibleFor} from '../dist/src/channels.js';
+import {backupSchedule} from '../dist/src/schedule-backup.js';
 import {writeEpgAtomic} from '../dist/src/epg.js';
 
 const apply=process.argv.includes('--apply');
@@ -59,9 +60,7 @@ try{
  report('validated',summary);
  if(apply){
   if(start<Date.now()+60_000)throw new Error('Planning boundary expired; rerun safely');
-  const backup=reportFile.replace(/\.json$/, '')+'.before.sqlite';
-  if(fs.existsSync(backup))throw new Error('Backup path already exists; use a new report filename');
-  await db.db.backup(backup);fs.chmodSync(backup,0o600);db.close();
+  const backup=await backupSchedule(db,config,path.basename(reportFile,'.json')+'.before.sqlite');db.close();
   db=new LkpDatabase(config.storage.database);childrenSettings(db,config);
   report('applying',{...summary,backup});
   db.db.transaction(()=>{
