@@ -8,7 +8,7 @@ import { assertMediaStorage } from './media-storage.js';
 import { acquireWeatherLock } from './weather/lock.js';
 import { removedDuration, retimeAss, type SponsorCut } from './acquisition/sponsorblock.js';
 import { retainedTimeline } from './sponsor-timeline.js';
-import { captionFont, normalizeAss } from './subtitle-style.js';
+import { captionFont, captionStyle, normalizeAss } from './subtitle-style.js';
 
 const revision = 'dvb-libass-v2';
 export const dvbLanguage = (language: string): string => ({ cs: 'ces', de: 'deu', en: 'eng', sk: 'slk' })[language] ?? language;
@@ -52,13 +52,13 @@ export function textSubtitleTracks(entry: Pick<ScheduleEntry, 'mediaPath'>, medi
 
 type FileStat = { size: number; mtimeMs: number };
 export function subtitleCacheDirectory(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig, mediaStat?: FileStat, cuts?: readonly SponsorCut[],
-    made: { revision: string; renderer: string; font?: string } = { revision, renderer: rendererHash(config), font: fileHash(path.join(fontDirectory, captionFont.file)) }): string {
+    made: { revision: string; renderer: string; font?: string; style?: string } = { revision, renderer: rendererHash(config), font: fileHash(path.join(fontDirectory, captionFont.file)), style: captionStyle }): string {
   const input = track.path ?? entry.mediaPath;
   const stat = !track.path && mediaStat ? mediaStat : fs.statSync(input);
   const hash = createHash('sha256').update(JSON.stringify({ revision: made.revision, input, size: stat.size, modified: stat.mtimeMs,
     content: track.path ? createHash('sha256').update(fs.readFileSync(track.path)).digest('hex') : undefined,
     index: track.streamIndex, language: track.language, width: config.video.width, height: config.video.height,
-    renderer: made.renderer, font: made.font,
+    renderer: made.renderer, font: made.font, style: made.style,
     ...(cuts ? { sourceCuts: cuts, cutRevision: 1 } : {}),
   })).digest('hex');
   return path.join(config.media.generatedRoot, 'lkp-subtitles', hash);

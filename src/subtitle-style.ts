@@ -12,6 +12,7 @@ export const captionFont = { directory: 'assets/subtitles/fonts', file: 'LKPSubt
 // Baloo 2 SemiBold at 112 has lower-case letters as tall as Arial at 72, which is 47 of
 // 1080 lines after the renderer's scale of 0.65.
 const fontSize = 112;
+const letterSpacing = 2; // keeps the outlines of neighbouring letters apart
 const minimumMs = 200;
 const maximumTogether = 2;
 
@@ -24,12 +25,15 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,LKP Subtitles,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,2,96,96,54,1
-Style: Top,LKP Subtitles,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,8,96,96,54,1
+Style: Default,LKP Subtitles,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,${letterSpacing},0,1,4,0,2,96,96,54,1
+Style: Top,LKP Subtitles,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,${letterSpacing},0,1,4,0,8,96,96,54,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
+
+/** Part of every prepared file's identity: a new look must not reuse old files. */
+export const captionStyle = header;
 
 interface Cue { from: number; to: number; top: boolean; positioned: boolean; text: string }
 
