@@ -117,3 +117,22 @@ export function normalizeAss(source: string): string {
 
 /** SSA numbers: 1-3 bottom, 5-7 top, 9-11 middle. */
 function legacyAlignment(value: number): number { return value >= 9 ? value - 5 : value >= 5 ? value + 2 : value; }
+
+/**
+ * Some broadcasters put a line holding only spaces between the two lines of a
+ * caption. FFmpeg ends the caption there and loses the second line. Returns the
+ * text without such lines, or undefined when there are none.
+ */
+export function repairSrt(source: string): string | undefined {
+  const lines = source.split(/\r\n?|\n/), timing = /^\s*\d+:\d\d:\d\d[,.]\d+\s*-->/;
+  let repaired = false;
+  const kept = lines.filter((line, index) => {
+    if (!line || line.trim()) return true;
+    let next = index + 1;
+    while (next < lines.length && !lines[next]!.trim()) next++;
+    if (next >= lines.length || timing.test(lines[next]!) || (/^\s*\d+\s*$/.test(lines[next]!) && timing.test(lines[next + 1] ?? ''))) return true;
+    repaired = true;
+    return false;
+  });
+  return repaired ? kept.join('\n') : undefined;
+}

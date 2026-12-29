@@ -111,7 +111,7 @@ export function ttmlToSrt(xml: string): string | undefined {
         const key = entity.slice(1, -1);
         if (key.startsWith('#')) return String.fromCodePoint(key[1]?.toLowerCase() === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1)));
         return ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' } as Record<string, string>)[key] ?? entity;
-      }).trim();
+      }).split('\n').map(line => line.trim()).filter(Boolean).join('\n');
     if (text) entries.push(`${entries.length + 1}\n${stamp(start)} --> ${stamp(end ? time(end) : start + time(duration!))}\n${text}\n`);
   }
   if (!entries.length) throw new Error('No TTML paragraphs');

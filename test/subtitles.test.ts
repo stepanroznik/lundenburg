@@ -8,8 +8,10 @@ import { test } from 'node:test';
 import { LkpDatabase } from '../src/database.js';
 import { config, item } from './helpers.js';
 import { earlierCaptionText, subtitleCacheDirectory, textSubtitleTracks, prepareSubtitle, preparedSubtitleTracks, prepareSplicedSubtitle, preparedSplicedSubtitleTracks } from '../src/subtitles.js';
+import { prepareTeletextSubtitle } from '../src/teletext-subtitles.js';
 import { captionSources } from '../src/scheduled-captions.js';
-import { normalizeAss } from '../src/subtitle-style.js';
+import { ttmlToSrt } from '../src/acquisition/subtitle-text.js';
+import { normalizeAss, repairSrt } from '../src/subtitle-style.js';
 import { buildFfmpegArgs } from '../src/playout.js';
 import { buildScheduleEntries } from '../src/schedule.js';
 
@@ -216,5 +218,33 @@ test('the check before a renderer switch finds scheduled captions that are missi
     const prepared = cli('prepare', '--days', '3');
     assert.equal(prepared.last.prepared, 2, prepared.error);
     assert.deepEqual([cli('check', '--days', '3').status, cli('check', '--days', '6').last.missing], [0, 1]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the second line survives a line of spaces between the two', async () => {
+  const cue = (gap: string) => `1\n00:00:01,000 --> 00:00:03,000\nKdyž má někdo u mě vystupovat,${gap}musí chodit líp než baletka.\n\n2\n00:00:04,000 --> 00:00:06,000\nDobře.\n`;
+  assert.equal(repairSrt(cue('\n')), undefined, 'a sound file keeps its identity');
+  assert.equal(repairSrt(cue('\n\n')), undefined, 'FFmpeg keeps both lines around an empty one');
+  assert.equal(repairSrt(cue('\n').replace('\n\n2', '\n  \n2')), undefined, 'a gap between captions is no gap inside one');
+  assert.equal(repairSrt(cue('\n   \n')), cue('\n'));
+  assert.equal(repairSrt(cue('\r\n \t\r\n')), cue('\n'));
+  const ttml = '<tt><body><div><p begin="00:00:01.000" end="00:00:03.000">\n  <span>eins</span>\n  <br/>\n  <span>zwei</span>\n</p></div></body></tt>';
+  assert.match(ttmlToSrt(ttml)!, /\neins\nzwei\n/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-second-line-')), app = config(root);
+  try {
+    fs.mkdirSync(app.media.root, { recursive: true });
+    fs.mkdirSync(path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles'), { recursive: true });
+    const fake = path.join(app.storage.runtimeDirectory, 'tools/dvb-subtitles/render'); fs.writeFileSync(fake, 'renderer');
+    const file = path.join(root, 'a.cs.srt'); fs.writeFileSync(file, cue('\n   \n'));
+    const teletext = JSON.parse(fs.readFileSync(await prepareTeletextSubtitle({ mediaPath: path.join(root, 'a.mp4') }, { language: 'cs', kind: 'sidecar', codec: 'srt', path: file }, app, 7000), 'utf8')) as { cues: Array<{ text: string }> };
+    assert.deepEqual(teletext.cues.map(one => one.text), ['Když má někdo u mě vystupovat, musí chodit líp než baletka.', 'Dobře.']);
+    const lost = path.join(root, 'earlier.ass'); fs.writeFileSync(lost, 'text that already lost the second line');
+    let styled = '';
+    await assert.rejects(prepareSubtitle({ mediaPath: path.join(root, 'a.mp4') }, { language: 'cs', kind: 'sidecar', codec: 'srt', path: file }, app, 7000, async (command, args) => {
+      if (command === 'ffmpeg') execFileSync(command, args);
+      else { styled = fs.readFileSync(args[0]!, 'utf8'); throw new Error('stop here'); }
+      return '';
+    }, undefined, lost), /stop here/);
+    assert.match(styled, /Když má někdo u mě vystupovat,\\Nmusí chodit líp než baletka\./);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
