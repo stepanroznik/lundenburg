@@ -8,9 +8,9 @@ import { ffprobe } from '../../media.js';
 import type { AppConfig, MediaItem } from '../../types.js';
 import { loadWeatherConfig } from '../../weather/config.js';
 import { SpeechCache } from '../../weather/speech.js';
-import { chooseTrailerFootage } from './footage.js';
+import { chooseTrailerFootage, savedTrailerFootage } from './footage.js';
 import { maximumSlotMs, trailerFps, type TrailerSpec } from './plan.js';
-import { masterDigest, trailerPreviewDirectory, writeJsonAtomic } from './publication.js';
+import { masterDigest, trailerPreviewDirectory, trailerRoot, writeJsonAtomic } from './publication.js';
 import { joinTrailerSpeech, trailerSpeechAtoms, type TrailerSpeech } from './speech.js';
 import type { TrailerProps } from './Show.js';
 
@@ -123,7 +123,9 @@ export async function renderTrailer(config: AppConfig, trailer: TrailerSpec, cat
     fs.mkdirSync(path.join(publicDirectory, 'fonts'), { recursive: true });
     fs.mkdirSync(work);
     fs.copyFileSync(path.join(config.projectRoot, 'assets/weather/fonts/Fredoka.ttf'), path.join(publicDirectory, 'fonts/Fredoka.ttf'));
-    const footage = await chooseTrailerFootage(trailer, catalogue, Math.ceil((trailer.frames - logoFrames + 7) * 1000 / trailerFps), publicDirectory, guard);
+    const clipMs = Math.ceil((trailer.frames - logoFrames + 7) * 1000 / trailerFps);
+    const footage = savedTrailerFootage(trailer, path.join(trailerRoot(config), 'footage'), clipMs, publicDirectory)
+      ?? await chooseTrailerFootage(trailer, catalogue, clipMs, publicDirectory, guard);
     const speech = cached ?? await speak();
     const fit = fitTrailerSpeech(trailer, speech);
     const durationMs = await renderTrailerMedia(config, work, publicDirectory, fit.props, fit, guard);

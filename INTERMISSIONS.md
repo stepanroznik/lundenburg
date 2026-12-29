@@ -198,6 +198,10 @@ Install the freely available `tesseract-ocr` package for the renderer.
 in those languages. English OCR data is the fallback. Chromium, FFmpeg and the
 existing speech cache are shared with regular intermissions.
 
+A reviewed clip kept as `trailers/footage/<showId>.mp4`, with its source and
+SHA-256 in `<showId>.json`, is used again when only the time changes. It needs no
+text check, so Tesseract is only needed for a show without a saved clip.
+
 ```bash
 npm run trailers -- plan
 npm run trailers -- render TRAILER_ID
