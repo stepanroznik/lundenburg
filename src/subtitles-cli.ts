@@ -1,13 +1,13 @@
 import { Command } from 'commander';
 import { loadConfig } from './config.js';
 import { LkpDatabase } from './database.js';
-import { prepareSubtitle, prepareSplicedSubtitle, sourceSubtitleCuts, textSubtitleTracks } from './subtitles.js';
+import { earlierCaptionText, prepareSubtitle, prepareSplicedSubtitle, sourceSubtitleCuts, textSubtitleTracks } from './subtitles.js';
 import { withAuditedSponsorTimelines } from './sponsor-timeline.js';
 import { prepareTeletextSubtitle } from './teletext-subtitles.js';
 import type { ScheduleEntry } from './types.js';
 
 const program = new Command().name('lkp-subtitles');
-program.command('prepare').option('--id <media-id>', 'prepare one catalogue asset').option('--weather-only', 'prepare published weather tracks first').action(async (options: { id?: string; weatherOnly?: boolean }) => {
+program.command('prepare').option('--id <media-id>', 'prepare one catalogue asset').option('--weather-only', 'prepare published weather tracks first').option('--earlier-renderer <file>', 'reuse caption text extracted with this earlier renderer').action(async (options: { id?: string; weatherOnly?: boolean; earlierRenderer?: string }) => {
   const config = loadConfig(), db = new LkpDatabase(config.storage.database);
   let prepared = 0, failed = 0;
   try {
@@ -31,9 +31,10 @@ program.command('prepare').option('--id <media-id>', 'prepare one catalogue asse
         console.error(JSON.stringify({ mediaId: entry.mediaId, language: track.language, status: 'failed', format: 'teletext', error: error instanceof Error ? error.message : String(error) }));
       }
       try {
-        const output = await prepareSubtitle(entry, track, config, duration);
+        const text = options.earlierRenderer ? earlierCaptionText(entry, track, config, options.earlierRenderer) : undefined;
+        const output = await prepareSubtitle(entry, track, config, duration, undefined, undefined, text);
         const cuts = sourceSubtitleCuts(media);
-        if (cuts) await prepareSplicedSubtitle(entry, track, config, duration, cuts);
+        if (cuts) await prepareSplicedSubtitle(entry, track, config, duration, cuts, undefined, text);
         console.log(JSON.stringify({ mediaId: entry.mediaId, language: track.language, output, status: 'ready' }));
         prepared++;
       } catch (error) {
