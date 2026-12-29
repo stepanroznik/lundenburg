@@ -1,5 +1,46 @@
 import { rotationClipAt } from './intermissions/rotation.js';
 import type { RotationClip } from './intermissions/rotation.js';
+import type { ScheduleEntry } from './types.js';
+
+/** This much from the clock is on time: a programme may simply start then. */
+export const onTimeMs = 1000;
+/** Later than this, whole breaks go first; only then playout jumps into a programme. */
+export const maxLateMs = 60_000;
+/** The other channel may wait this long for the last piece to end. */
+export const lateHandoverMs = 10_000;
+
+/** Leave a break out only if that brings playout onto the clock, not ahead of it. */
+export function leaveOut(durationMs: number, lateMs: number): boolean {
+  return lateMs >= onTimeMs && durationMs <= lateMs + onTimeMs;
+}
+
+const announced = (entry: ScheduleEntry) => ['trailer', 'christmas'].includes(entry.presentation?.block ?? '');
+const isIdent = (entry: ScheduleEntry) => (entry.showId === 'lkp-intermissions' || ['ident', 'intro', 'outro'].includes(entry.presentation?.kind ?? '')) && !announced(entry);
+const isBreak = (entry: ScheduleEntry) => isIdent(entry) || entry.presentation?.kind === 'gap' || ['lkp-advertising', 'lkp-intermissions'].includes(entry.showId);
+
+/**
+ * What follows when playout is `lateMs` behind the clock. Programmes, films and
+ * ads are never cut for timing: the delay carries forward until a gap can be
+ * shorter or an ident left out. `shorter` says whether a shorter clip will
+ * replace the ident instead.
+ */
+export function afterDelay(entry: ScheduleEntry | undefined, lateMs: number, following: (entry: ScheduleEntry) => ScheduleEntry | undefined,
+  shorter: (entry: ScheduleEntry, lateMs: number) => boolean = () => false): { entry: ScheduleEntry | undefined; leftOut: ScheduleEntry[] } {
+  const leftOut: ScheduleEntry[] = [];
+  while (entry && lateMs > 0) {
+    if (entry.presentation?.kind === 'gap' && !leaveOut(entry.durationMs, lateMs) && lateMs < entry.durationMs)
+      return { entry: { ...entry, startsAtMs: entry.startsAtMs + lateMs, durationMs: entry.durationMs - lateMs }, leftOut };
+    const skip = lateMs >= maxLateMs ? isBreak(entry) : (isIdent(entry) || entry.presentation?.kind === 'gap') &&
+      leaveOut(entry.durationMs, lateMs) && !shorter(entry, lateMs);
+    if (!skip) break;
+    const next = following(entry);
+    if (!next) break;
+    leftOut.push(entry);
+    lateMs -= next.startsAtMs - entry.startsAtMs;
+    entry = next;
+  }
+  return { entry, leftOut };
+}
 
 // Recover timing with whole published clips, never by cutting content. Choose
 // a longer clip when early, a shorter one when late; carry any remainder.

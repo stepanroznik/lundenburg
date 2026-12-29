@@ -6,9 +6,10 @@ import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:chi
 import { createHash, randomUUID } from 'node:crypto';
 import { PassThrough, type Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
+import { setImmediate } from 'node:timers/promises';
 import type { AppConfig, MediaItem, OutputMode, ScheduleEntry } from './types.js';
 import { LkpDatabase } from './database.js';
-import { writeEpgAtomic } from './epg.js';
+import { writeEpgAtomic, writeEpgGradually } from './epg.js';
 import { refreshChildrenAge } from './children-settings.js';
 import { playableRecovery, recoveryState } from './runtime-recovery.js';
 import { ensureSchedule, readBumpers } from './schedule.js';
@@ -21,7 +22,7 @@ import { locatePlayoutPosition } from './editorial.js';
 import { TransportPacer } from './transport.js';
 import { writePlayoutStatus, type PlayoutStatus } from './playout-status.js';
 import { EncoderStallError, OutputHeartbeat, OutputStallError, startSystemdWatchdog } from './playout-watchdog.js';
-import { recoveryIntermission } from './continuity.js';
+import { afterDelay, lateHandoverMs, leaveOut, maxLateMs, onTimeMs, recoveryIntermission } from './continuity.js';
 import { readRotationLibrary, type RotationClip } from './intermissions/rotation.js';
 import { liveTrailers } from './intermissions/trailers/publication.js';
 import { comingUpFilter, comingUpForPiece, type ComingUpOverlay } from './coming-up.js';
@@ -187,7 +188,9 @@ export function buildFfmpegArgs(
   if (Number.isFinite(remainingMs)) args.push('-t', seconds(remainingMs));
   if (config.video.codec === 'libx264') args.push('-tune', 'zerolatency');
   const subtitles = [...bitmapTracks, ...prepared];
-  if (subtitles.length) args.push('-c:s', 'copy');
+  // By default FFmpeg copies the captions before the seek point too. The stream then
+  // starts up to five seconds early with nothing in it, and the piece ends that late.
+  if (subtitles.length) args.push('-c:s', 'copy', '-copypriorss:s', '0');
   subtitles.forEach((track, index) => args.push(`-metadata:s:s:${index}`, `language=${dvbLanguage(track.language)}`, `-disposition:s:${index}`, '0'));
   args.push(
     '-metadata', `service_name=${config.channel.name}`, '-metadata', `service_provider=${config.channel.provider}`,
@@ -241,6 +244,14 @@ interface EncoderTarget {
   spliceCuts?: SponsorCut[];
 }
 
+/**
+ * A late programme still starts at its beginning, with the encoder that is
+ * already waiting. Only a restart or a very long delay joins it at the clock.
+ */
+export function startSeekMs(lateMs: number, first: boolean): number {
+  return lateMs > 0 && (first || lateMs >= maxLateMs) ? lateMs : 0;
+}
+
 /** A prepared encoder is reusable only for the exact same source interval. */
 export function preparedRangeMatches(
   prepared: { seekMs: number; limitMs?: number; spliceRanges?: SpliceRange[]; spliceCuts?: SponsorCut[] }, target: { seekMs: number; limitMs?: number; spliceRanges?: SpliceRange[]; spliceCuts?: SponsorCut[] },
@@ -250,6 +261,8 @@ export function preparedRangeMatches(
 
 interface PreparedEncoder {
   target: EncoderTarget;
+  /** What was asked for; a recovery clip may play instead. */
+  requested: EncoderTarget;
   child: ChildProcess;
   done: Promise<number | null>;
   stderr: string;
@@ -274,7 +287,7 @@ class EncoderQueue {
   private nachtLogo: PreparedLogo | undefined;
 
   constructor(private readonly config: AppConfig, private readonly logo: PreparedLogo,
-    private readonly verbose: boolean, private readonly clips: RotationClip[], private readonly db: LkpDatabase,
+    private readonly verbose: boolean, readonly clips: RotationClip[], private readonly db: LkpDatabase,
     readonly outputStallMs = defaultOutputStallMs, readonly teletext?: TeletextService) {
     this.nachtLogo = config.station?.enabled ? prepareLogo(profileConfig(config, 'ln'), true) : undefined;
   }
@@ -304,7 +317,7 @@ class EncoderQueue {
     let teletextSubtitles = this.teletext && target.entry.listingVisibility !== 'hidden'
       ? readTeletextSubtitle(target.entry, target.media, targetConfig) : undefined;
     if (target.spliceRanges) teletextSubtitles = spliceTeletextSubtitles(teletextSubtitles, target.spliceRanges);
-    const source: PreparedEncoder = { target, child, done: waitFor(child), stderr: '', transport, teletextSubtitles };
+    const source: PreparedEncoder = { target, requested: target, child, done: waitFor(child), stderr: '', transport, teletextSubtitles };
     // Preparation errors are reported when the scheduled item is acquired.
     void source.done.catch(() => {});
     child.stderr!.on('data', (chunk: Buffer) => { source.stderr = (source.stderr + chunk.toString()).slice(-8192); });
@@ -323,6 +336,7 @@ class EncoderQueue {
 
   prepare(target: EncoderTarget | undefined, leadMs: number): void {
     if (this.stopped || !target) return;
+    const requested = target;
     if (target.intermission && !['christmas', 'trailer'].includes(target.programme?.presentation?.block ?? '') && (!this.config.station?.enabled || target.entry.presentation?.profile === 'lkp')) {
       const clip = recoveryIntermission(this.clips, target.entry.durationMs, leadMs, target.entry.startsAtMs);
       if (clip) {
@@ -330,12 +344,13 @@ class EncoderQueue {
           scheduleEntryId: target.entry.id, clipId: clip.id, leadMs,
           plannedDurationMs: target.entry.durationMs, replacementDurationMs: clip.durationMs,
         });
-        target = { ...target, entry: { ...target.entry, mediaPath: clip.mediaPath,
+        target = { ...target, limitMs: clip.durationMs, entry: { ...target.entry, mediaPath: clip.mediaPath,
           episodeTitle: clip.title, durationMs: clip.durationMs, endsAtMs: target.entry.startsAtMs + clip.durationMs } };
       }
     }
     this.discard(this.prepared);
     this.prepared = this.launch(target);
+    this.prepared.requested = requested;
   }
 
   nextStatus(): PlayoutStatus['next'] {
@@ -348,12 +363,10 @@ class EncoderQueue {
   acquire(target: EncoderTarget): PreparedEncoder {
     const candidate = this.prepared;
     this.prepared = undefined;
-    // Match source identity and source seek, not the obsolete planned output
-    // start. A prepared recovery intermission may intentionally use another clip.
-    const scheduleBound = [candidate?.target.programme?.presentation?.block, target.programme?.presentation?.block].includes('trailer');
-    const same = candidate && candidate.target.entry.id === target.entry.id &&
-      (candidate.target.entry.mediaPath === target.entry.mediaPath || target.intermission && !scheduleBound) &&
-      preparedRangeMatches(candidate.target, target);
+    // Match what was asked for, not the obsolete planned output start. A
+    // prepared recovery intermission intentionally plays another clip.
+    const same = candidate && candidate.requested.entry.id === target.entry.id &&
+      candidate.requested.entry.mediaPath === target.entry.mediaPath && preparedRangeMatches(candidate.requested, target);
     if (!same) this.discard(candidate);
     this.active = same ? candidate : this.launch(target);
     return this.active;
@@ -397,9 +410,10 @@ function spliceSpan(segments: NonNullable<ScheduleEntry['playoutPlan']>['segment
   return { end, durationMs, ...(ranges.length > 1 ? { ranges } : {}) };
 }
 
-function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, animate: LogoMotion): EncoderTarget {
+function firstEncoderTarget(entry: ScheduleEntry, media: MediaItem | undefined, animate: LogoMotion, bounded: boolean): EncoderTarget {
   const plan = entry.playoutPlan;
-  if (!plan) return { entry, media, seekMs: 0, outputOffsetMs: 0, animate, intermission: entry.showId === 'lkp-intermissions', programme: entry, programmeOffsetMs: 0 };
+  if (!plan) return { entry, media, seekMs: 0, outputOffsetMs: 0, animate, intermission: entry.showId === 'lkp-intermissions',
+    ...(bounded ? { limitMs: entry.durationMs } : {}), programme: entry, programmeOffsetMs: 0 };
   const segment = plan.segments[0]!;
   const span = spliceSpan(plan.segments, 0);
   const internal = segment.type !== 'content' && segment.type !== 'credits';
@@ -431,6 +445,7 @@ async function transcodeEntry(
     plannedStartMs: target.plannedStartsAtMs ?? target.entry.startsAtMs,
     plannedOffsetMs: target.plannedOffsetMs ?? 0, plannedDurationMs: target.entry.durationMs };
   const actualClockMs = target.entry.startsAtMs + target.outputOffsetMs;
+  const nominalEndMs = actualClockMs + pastOffsetMs + (target.limitMs ?? Number.POSITIVE_INFINITY);
   const sourceClockMs = source.target.entry.startsAtMs + source.target.outputOffsetMs;
   const timestampOffsetMs = (actualClockMs % 86_400_000) - (sourceClockMs % 86_400_000);
   let lastEmitMs = Date.now();
@@ -445,9 +460,11 @@ async function transcodeEntry(
   // Always hold the next source from the start of the current piece. Unexpected
   // early EOF must not beat a timer tied to the nominal programme boundary.
   queue.prepare(next(), phase.leadMs);
-  const timer = Number.isFinite(deadline) ? setInterval(() => {
-    if (Date.now() >= deadline) { clearInterval(timer); queue.release(source); pacer.destroy(); }
-  }, 10) : undefined;
+  // A stopped queue has cut the source off without an end, so nothing else would
+  // finish the pacer: the process then outlived systemd's stop timeout.
+  const timer = setInterval(() => {
+    if (queue.stopped || Date.now() >= deadline) { clearInterval(timer); queue.release(source); pacer.destroy(); }
+  }, 10);
   // Liveness: a hung encoder (e.g. a stalled USB read) would otherwise leave the
   // channel silent until the scheduled boundary. Data held in the pacer means
   // the outputs stopped consuming instead; restarting the encoder cannot fix that.
@@ -469,7 +486,7 @@ async function transcodeEntry(
     catch (error) { if (!stall && !queue.stopped && Date.now() < deadline) throw error; }
     if (stall) throw stall;
     const earlyByMs = deadline - Date.now();
-    if (!queue.stopped && code !== 0 && earlyByMs > 1000) {
+    if (!queue.stopped && code !== 0 && earlyByMs > 1000 && Date.now() < nominalEndMs - 1000) {
       throw new Error(`FFmpeg exited ${Math.round(earlyByMs)} ms before boundary (code ${code}): ${source.stderr.trim()}`);
     }
     // EOF advances the sequence immediately; the immutable schedule is the
@@ -505,6 +522,7 @@ async function transcodePlayout(
   const { playoutPlan: _plan, ...baseEntry } = entry;
   let cumulativeMs = plan.segments.slice(0, position.segmentIndex).reduce((sum, segment) => sum + segment.durationMs, 0);
   let last = { code: 0 as number | null, endedAtMs: Date.now() };
+  const leftOut = new Set<number>();
   for (let index = position.segmentIndex; index < plan.segments.length;) {
     if (queue.stopped || Date.now() >= stopAtMs) return last;
     const segment = plan.segments[index]!;
@@ -524,6 +542,12 @@ async function transcodePlayout(
       index = span.end;
       continue;
     }
+    if (leftOut.has(index)) {
+      log('info', 'Ident left out to make up time', { scheduleEntryId: entry.id, intermissionId: segment.type === 'intermission' ? segment.intermissionId : undefined });
+      cumulativeMs += segment.durationMs;
+      index = span.end;
+      continue;
+    }
     const internal = segment.type !== 'content' && segment.type !== 'credits';
     const target: EncoderTarget = {
       entry: { ...baseEntry, id: `${entry.id}:${index}`, startsAtMs: Date.now() - pastOffsetMs,
@@ -538,21 +562,29 @@ async function transcodePlayout(
       programme: entry, programmeOffsetMs: cumulativeMs + segmentElapsedMs,
     };
     const nextSegment = (): EncoderTarget | undefined => {
-      const following = plan.segments[span.end];
+      let followingIndex = span.end, startsAtMs = segmentEndMs;
+      const current = phase.current!, lateMs = current.actualStartMs - pastOffsetMs - current.plannedStartMs - current.plannedOffsetMs;
+      const ident = plan.segments[followingIndex];
+      // An ident between two episodes can make up a delay; the episodes cannot.
+      if (config.station?.enabled && ident?.type === 'intermission' && followingIndex + 1 < plan.segments.length && leaveOut(ident.durationMs, lateMs)) {
+        leftOut.add(followingIndex);
+        followingIndex++; startsAtMs += ident.durationMs;
+      }
+      const following = plan.segments[followingIndex];
       if (!following) return nextProgramme();
-      const followingSpan = spliceSpan(plan.segments, span.end);
+      const followingSpan = spliceSpan(plan.segments, followingIndex);
       const followingInternal = following.type !== 'content' && following.type !== 'credits';
       return {
-        entry: { ...baseEntry, id: `${entry.id}:${span.end}`, startsAtMs: segmentEndMs,
-          endsAtMs: segmentEndMs + followingSpan.durationMs, durationMs: followingSpan.durationMs,
+        entry: { ...baseEntry, id: `${entry.id}:${followingIndex}`, startsAtMs,
+          endsAtMs: startsAtMs + followingSpan.durationMs, durationMs: followingSpan.durationMs,
           mediaPath: following.mediaPath,
           ...(followingInternal ? { showId: 'lkp-internal', listingVisibility: 'hidden' as const } : {}) },
         media: followingInternal ? undefined : following.type === 'content' && following.subtitles && media ? { ...media, mediaPath: following.mediaPath, subtitles: following.subtitles } : media,
         sourceMediaId: followingInternal ? undefined : following.mediaId,
-        seekMs: followingInternal ? 0 : following.fromMs, outputOffsetMs: 0, animate: episodeMotion(plan.segments, span.end),
+        seekMs: followingInternal ? 0 : following.fromMs, outputOffsetMs: 0, animate: episodeMotion(plan.segments, followingIndex),
         limitMs: followingSpan.durationMs, ...(followingSpan.ranges ? { spliceRanges: followingSpan.ranges, ...((following.type === 'content' || following.type === 'credits') && following.spliceCuts ? { spliceCuts: following.spliceCuts } : {}) } : {}),
         intermission: following.type === 'intermission',
-        programme: entry, programmeOffsetMs: cumulativeMs + fullSpanMs,
+        programme: entry, programmeOffsetMs: startsAtMs - entry.startsAtMs,
       };
     };
     last = await transcodeEntry(target, config, sinks, stopAtMs, pastOffsetMs, onChild, queue, nextSegment, phase);
@@ -580,6 +612,22 @@ function writeBroadcastEpg(db: LkpDatabase, config: AppConfig, realNowMs: number
   const scheduleNowMs = scheduleTimeForBroadcast(realNowMs, pastOffsetMs);
   const entries = db.listSchedule(scheduleNowMs - 86_400_000, scheduleNowMs + config.schedule.epgDays * 86_400_000);
   writeEpgAtomic(shiftScheduleForBroadcast(entries, pastOffsetMs), config);
+}
+
+let guideRefresh: Promise<void> | undefined;
+/** The same guide as writeBroadcastEpg, without holding up the transport. */
+export function refreshBroadcastEpg(db: LkpDatabase, config: AppConfig, pastOffsetMs: number, stopped: () => boolean = () => false): Promise<void> {
+  return guideRefresh ??= (async () => {
+    const from = scheduleTimeForBroadcast(Date.now(), pastOffsetMs) - 86_400_000, dayMs = 86_400_000;
+    const entries = new Map<string, ScheduleEntry>();
+    for (let day = 0; day <= config.schedule.epgDays; day++) {
+      if (stopped()) return;
+      for (const entry of db.listSchedule(from + day * dayMs, from + (day + 1) * dayMs)) entries.set(entry.id, entry);
+      await setImmediate();
+    }
+    await writeEpgGradually(shiftScheduleForBroadcast([...entries.values()], pastOffsetMs), config, stopped);
+  })().catch(error => log('warn', 'Guide update failed; keeping the last one', { error: String(error) }))
+    .finally(() => { guideRefresh = undefined; });
 }
 
 function prepareFifo(config: AppConfig): void {
@@ -745,9 +793,13 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
     monitors.push(() => clearInterval(timer));
   }
 
+  // An output that goes away while its last bytes are written must not crash the process.
+  for (const sink of sinks) sink.on('error', error => failOutput(new Error(`Broadcast output failed: ${error.message}`)));
+
   const stop = (): void => { stopping = true; encoderQueue.stop(); stopChild(currentFfmpeg); stopChild(tsp); stopChild(transmitter); stopChild(internetRelay); };
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   let first = true;
+  let guideTimer: NodeJS.Timeout | undefined;
   let cursor: ScheduleEntry | undefined, aired: ScheduleEntry | undefined;
   const completedProfileEntries = new Set<string>();
   const phase: ContinuityState = { leadMs: 0 };
@@ -771,6 +823,10 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   const trailerFor = liveTrailers(config, db, target => fs.existsSync(target.mediaPath) &&
     (!config.station?.enabled || channelEntryAllowed(target, mediaById.get(target.mediaId), config.station, target.startsAtMs, config.children, mediaById)));
   const recover=(entry:ScheduleEntry,from:number,until:number)=>playableRecovery(entry,from,until,[...mediaById.values()],config,fallbackState,readRotationLibrary(config),db.listAds(),readBumpers(config));
+  const following = (entry: ScheduleEntry) => db.currentAt(entry.endsAtMs) ?? db.nextAfter(entry.endsAtMs);
+  const follow = (entry: ScheduleEntry, lateMs: number) => ({ lateMs, ...afterDelay(entry, lateMs, following,
+    (ident, late) => ident.presentation?.profile !== 'ln' && ident.showId === 'lkp-intermissions' && Boolean(recoveryIntermission(encoderQueue.clips, ident.durationMs, -late, ident.startsAtMs))) });
+  let planned: ({ after: string } & ReturnType<typeof follow>) | undefined;
   const statusTimer = setInterval(() => publishStatus(), 1000);
   publishStatus();
   try {
@@ -783,11 +839,26 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
         const updated = loadStationConfig(config.projectRoot);
         if (updated?.enabled && ((updated.activateAtMs ?? 0) <= scheduleNowMs || cursor?.presentation)) config.station = updated;
       }
-      let entry = (config.station?.enabled ? db.currentAt(scheduleNowMs) : cursor) ?? db.currentAt(scheduleNowMs) ?? db.nextAfter(scheduleNowMs);
+      if (config.station?.enabled && cursor) {
+        // The order of the schedule leads, not the clock. Keep what was prepared
+        // for this delay; decide again only if the last piece took much longer.
+        const lateMs = scheduleNowMs - cursor.startsAtMs;
+        const choice = planned?.after === cursor.id && Math.abs(planned.lateMs - lateMs) < onTimeMs ? planned : follow(cursor, lateMs);
+        for (const left of choice.leftOut) log('info', 'Break left out to make up time', { scheduleEntryId: left.id, durationMs: left.durationMs, lateMs });
+        cursor = choice.entry;
+        if (cursor && scheduleNowMs - cursor.startsAtMs >= maxLateMs) {
+          log('warn', 'Playout is far behind the schedule; joining it at the clock', { lateMs: scheduleNowMs - cursor.startsAtMs });
+          cursor = undefined;
+        }
+      }
+      planned = undefined;
+      let entry = cursor ?? db.currentAt(scheduleNowMs) ?? db.nextAfter(scheduleNowMs);
+      // Channel, season and age rules hold for the time that was scheduled.
+      const ruleMs = entry && cursor && !first ? entry.startsAtMs : scheduleNowMs;
       if (entry) entry = onAir(entry);
       let committedProfileEntryId = entry?.id;
       if (entry && committedProfileEntryId && config.station?.enabled && completedProfileEntries.has(committedProfileEntryId)) {
-        const window = profileWindow(scheduleNowMs, config.station), end = Math.min(entry.endsAtMs, window.endsAtMs);
+        const window = profileWindow(ruleMs, config.station), end = Math.min(entry.endsAtMs, window.endsAtMs);
         if (end - scheduleNowMs <= 80) {
           await heartbeat.idle(waitUntil(end + pastOffsetMs, () => stopping));
           continue;
@@ -803,16 +874,17 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
         if (!mediaById.has(entry.mediaId) || entry.playoutPlan?.assembly?.sources.some(s=>!mediaById.has(s.mediaId))) {
           for (const found of db.listMedia(false)) mediaById.set(found.id,found);
         }
-        if (!channelEntryAllowed(entry, mediaById.get(entry.mediaId), config.station, scheduleNowMs, config.children, mediaById) || !fs.existsSync(entry.mediaPath)) {
-          const window = profileWindow(scheduleNowMs, config.station), asset = stationAssets(config).get(window.profile === 'ln' ? 'continuity' : 'day-continuity')!;
+        if (!channelEntryAllowed(entry, mediaById.get(entry.mediaId), config.station, ruleMs, config.children, mediaById) || !fs.existsSync(entry.mediaPath)) {
+          const window = profileWindow(ruleMs, config.station), asset = stationAssets(config).get(window.profile === 'ln' ? 'continuity' : 'day-continuity')!;
           const end = Math.min(entry.endsAtMs, window.endsAtMs);
+          if (end - scheduleNowMs <= 80 && cursor) { cursor = following(entry); continue; }
           entry = { ...entry, id: `${entry.id}:profile-fallback`, mediaId: `station-${window.profile}`, showId: `station-${window.profile}`,
             showTitle: config.station.profiles[window.profile].name, episodeTitle: 'Eine kleine Pause', description: 'Das Programm geht gleich weiter.',
             startsAtMs: scheduleNowMs, endsAtMs: end, durationMs: end - scheduleNowMs, mediaPath: asset.path, listingVisibility: 'hidden',
             presentation: { profile: window.profile, kind: 'gap', loop: true } };
         }
       }
-      if (config.station?.enabled && cursor && cursor.startsAtMs > scheduleNowMs + 80) {
+      if (config.station?.enabled && cursor && cursor.startsAtMs > scheduleNowMs + onTimeMs) {
         const profile = profileWindow(scheduleNowMs, config.station).profile;
         const assets = stationAssets(config), asset = assets.get(profile === 'ln' ? 'continuity' : 'day-continuity')!;
         entry = { ...cursor, id: `${cursor.id}:clock-recovery`, startsAtMs: scheduleNowMs, endsAtMs: cursor.startsAtMs,
@@ -827,8 +899,8 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       if (stopping || Date.now() >= serviceDeadline) break;
       const actualStartMs = Date.now();
       const actualScheduleStartMs = scheduleTimeForBroadcast(actualStartMs, pastOffsetMs);
-      if (!pastOffsetMs) entry = trailerFor(entry, actualScheduleStartMs);
-      const seekMs = first || config.station?.enabled ? Math.max(0, actualScheduleStartMs - entry.startsAtMs) : 0;
+      if (!pastOffsetMs) entry = trailerFor(entry, first ? actualScheduleStartMs : Math.min(actualScheduleStartMs, entry.startsAtMs));
+      const seekMs = first || config.station?.enabled ? startSeekMs(actualScheduleStartMs - entry.startsAtMs, first) : 0;
       const coldStartResume = first && seekMs > 1000;
       const eventId = randomUUID();
       db.startPlayback({
@@ -836,24 +908,35 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
         actualStartMs, initialSeekMs: seekMs, coldStartResume, status: 'started',
       });
       log('info', 'Programme playout started', { scheduleEntryId: entry.id, title: `${entry.showTitle}: ${entry.episodeTitle}`, seekMs, coldStartResume });
+      // The guide takes the Pi hundreds of milliseconds. Write it once the new
+      // programme runs, in small steps, and never between two programmes.
+      clearTimeout(guideTimer);
+      if (!first) guideTimer = setTimeout(() => void refreshBroadcastEpg(db, config, epgOffsetMs, () => stopping), 2000);
       try {
-        const deadline = config.station?.enabled ? Math.min(serviceDeadline, entry.endsAtMs + pastOffsetMs,
-          profileWindow(actualScheduleStartMs, config.station).endsAtMs + pastOffsetMs) : serviceDeadline;
+        const profileEndMs = config.station?.enabled ? profileWindow(seekMs ? actualScheduleStartMs : Math.min(actualScheduleStartMs, entry.startsAtMs), config.station).endsAtMs + pastOffsetMs : Number.POSITIVE_INFINITY;
+        const boundaryMs = config.station?.enabled ? Math.min(serviceDeadline, entry.endsAtMs + pastOffsetMs, profileEndMs) : serviceDeadline;
+        // A guard against endless pieces, not a cut: whatever starts late ends late.
+        const deadline = config.station?.enabled ? Math.min(serviceDeadline, entry.endsAtMs + pastOffsetMs + maxLateMs, profileEndMs + lateHandoverMs) : serviceDeadline;
         const nextProgramme = () => {
           if (options.once) return undefined;
-          const nextEntry = db.currentAt(entry.endsAtMs) ?? db.nextAfter(entry.endsAtMs);
+          let nextEntry = following(entry);
+          if (nextEntry && config.station?.enabled && phase.current) {
+            const { actualStartMs, plannedStartMs, plannedOffsetMs } = phase.current;
+            planned = { after: nextEntry.id, ...follow(nextEntry, actualStartMs - pastOffsetMs - plannedStartMs - plannedOffsetMs) };
+            nextEntry = planned.entry;
+          }
           if (!nextEntry) return undefined;
           const next = onAir(nextEntry);
-          const prepared = pastOffsetMs ? next : trailerFor(next, Date.now());
-          return firstEncoderTarget(prepared, mediaById.get(prepared.mediaId), programmeMotion(entry, prepared));
+          const prepared = pastOffsetMs ? next : trailerFor(next, Math.min(Date.now(), next.startsAtMs));
+          return firstEncoderTarget(prepared, mediaById.get(prepared.mediaId), programmeMotion(entry, prepared), Boolean(config.station?.enabled));
         };
         const result = await transcodePlayout(entry, mediaById.get(entry.mediaId), seekMs, !first && seekMs < 1000 && programmeMotion(aired, entry), config, sinks, deadline, pastOffsetMs, (child) => { currentFfmpeg = child; }, encoderQueue, nextProgramme, phase);
-        if (config.station?.enabled && !stopping && Date.now() < deadline - 80) {
+        if (config.station?.enabled && !stopping && Date.now() < boundaryMs - onTimeMs) {
           // EOF recovery stays on this profile until its committed boundary.
           // It never reopens a completed programme or carries night content into daytime.
           const profile = profileWindow(scheduleTimeForBroadcast(Date.now(), pastOffsetMs), config.station).profile;
           const assets = stationAssets(config), asset = assets.get(profile === 'ln' ? 'continuity' : 'day-continuity') ?? assets.get('ident')!;
-          const start = scheduleTimeForBroadcast(Date.now(), pastOffsetMs), duration = deadline - Date.now();
+          const start = scheduleTimeForBroadcast(Date.now(), pastOffsetMs), duration = boundaryMs - Date.now();
           const filler: ScheduleEntry = { ...entry, id: `${entry.id}:recovery`, mediaId: `station-${profile}`, showId: `station-${profile}`,
             startsAtMs: start, endsAtMs: start + duration, durationMs: duration, mediaPath: asset.path,
             listingVisibility: 'hidden', presentation: { profile, kind: 'gap', loop: true } };
@@ -905,7 +988,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
           }
         }
       }
-      cursor = db.currentAt(entry.endsAtMs) ?? db.nextAfter(entry.endsAtMs);
+      cursor = following(entry);
       if (!cursor && !options.once) throw new Error('Schedule has no next item');
       phase.current = undefined;
       publishStatus();
@@ -913,12 +996,11 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       first = false;
       if (options.once) break;
       if (Date.now() >= serviceDeadline) break;
-      writeBroadcastEpg(db, config, Date.now(), epgOffsetMs);
     }
   } finally {
     stopping = true;
     for (const stopMonitor of monitors) stopMonitor();
-    clearInterval(statusTimer);
+    clearInterval(statusTimer); clearTimeout(guideTimer);
     phase.current = undefined;
     publishStatus('stopped');
     encoderQueue.stop();
