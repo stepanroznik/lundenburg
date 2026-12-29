@@ -7,7 +7,11 @@
  * second and is more than some TVs can take. Keep only what a caption needs:
  * words, line breaks, italics, times, and whether it belongs at the top.
  */
-const fontSize = 72; // the renderer scales this by 0.65, to 47 of 1080 lines
+/** Shipped with the repository, so that captions never depend on installed fonts. */
+export const captionFont = { directory: 'assets/subtitles/fonts', file: 'LKPSubtitles.ttf' };
+// Nunito Bold at 94 has lower-case letters as tall as Arial at 72, which is 47 of
+// 1080 lines after the renderer's scale of 0.65.
+const fontSize = 94;
 const minimumMs = 200;
 const maximumTogether = 2;
 
@@ -20,8 +24,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Arial,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,2,96,96,54,1
-Style: Top,Arial,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,8,96,96,54,1
+Style: Default,LKP Subtitles,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,2,96,96,54,1
+Style: Top,LKP Subtitles,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,8,96,96,54,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

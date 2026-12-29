@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import type { AppConfig, MediaItem, ScheduleEntry, SubtitleTrack } from './types.js';
 import { assertMediaStorage } from './media-storage.js';
 import { acquireWeatherLock } from './weather/lock.js';
 import { removedDuration, retimeAss, type SponsorCut } from './acquisition/sponsorblock.js';
 import { retainedTimeline } from './sponsor-timeline.js';
-import { normalizeAss } from './subtitle-style.js';
+import { captionFont, normalizeAss } from './subtitle-style.js';
 
 const revision = 'dvb-libass-v2';
 export const dvbLanguage = (language: string): string => ({ cs: 'ces', de: 'deu', en: 'eng', sk: 'slk' })[language] ?? language;
@@ -22,8 +23,11 @@ export function sourceSubtitleCuts(media: MediaItem | undefined): readonly Spons
 interface Prepared { revision: string; path: string; language: string; width: number; height: number }
 const rendererHashes = new Map<string, { modified: number; hash: string }>();
 function rendererPath(config: AppConfig): string { return path.join(config.storage.runtimeDirectory, 'tools/dvb-subtitles/render'); }
-function rendererHash(config: AppConfig): string {
-  const file = rendererPath(config), modified = fs.statSync(file).mtimeMs;
+const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const fontDirectory = path.join(sourceRoot.endsWith(`${path.sep}dist`) ? path.dirname(sourceRoot) : sourceRoot, captionFont.directory);
+const rendererHash = (config: AppConfig): string => fileHash(rendererPath(config));
+function fileHash(file: string): string {
+  const modified = fs.statSync(file).mtimeMs;
   const cached = rendererHashes.get(file);
   if (cached?.modified === modified) return cached.hash;
   const hash = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -48,13 +52,13 @@ export function textSubtitleTracks(entry: Pick<ScheduleEntry, 'mediaPath'>, medi
 
 type FileStat = { size: number; mtimeMs: number };
 export function subtitleCacheDirectory(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig, mediaStat?: FileStat, cuts?: readonly SponsorCut[],
-    made = { revision, renderer: rendererHash(config) }): string {
+    made: { revision: string; renderer: string; font?: string } = { revision, renderer: rendererHash(config), font: fileHash(path.join(fontDirectory, captionFont.file)) }): string {
   const input = track.path ?? entry.mediaPath;
   const stat = !track.path && mediaStat ? mediaStat : fs.statSync(input);
   const hash = createHash('sha256').update(JSON.stringify({ revision: made.revision, input, size: stat.size, modified: stat.mtimeMs,
     content: track.path ? createHash('sha256').update(fs.readFileSync(track.path)).digest('hex') : undefined,
     index: track.streamIndex, language: track.language, width: config.video.width, height: config.video.height,
-    renderer: made.renderer,
+    renderer: made.renderer, font: made.font,
     ...(cuts ? { sourceCuts: cuts, cutRevision: 1 } : {}),
   })).digest('hex');
   return path.join(config.media.generatedRoot, 'lkp-subtitles', hash);
@@ -162,7 +166,7 @@ export async function prepareSubtitle(entry: Pick<ScheduleEntry, 'mediaPath'>, t
     if (cuts?.length) captions = retimeAss(captions, cuts);
     const styled = path.join(directory, 'styled.ass');
     fs.writeFileSync(styled, normalizeAss(captions));
-    await runCommand(renderer, [styled, partial, String(config.video.width), String(config.video.height), String(Math.round(sourceDurationMs - (cuts ? removedDuration(cuts) : 0))), dvbLanguage(track.language)]);
+    await runCommand(renderer, [styled, partial, String(config.video.width), String(config.video.height), String(Math.round(sourceDurationMs - (cuts ? removedDuration(cuts) : 0))), dvbLanguage(track.language), fontDirectory]);
     // Decode the actual bitmap payload before exposing this cache to playout.
     const verified = JSON.parse(await runCommand(renderer, ['--verify', partial])) as { nonempty: number; maxDepth: number; sharedRows?: number; maxBytes?: number };
     if (!verified.nonempty) throw new Error('DVB renderer produced no visible captions');

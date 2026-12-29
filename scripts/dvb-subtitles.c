@@ -267,11 +267,12 @@ static int verify(const char *file) {
 }
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--verify")) return verify(argv[2]);
-    if (argc != 7) { fprintf(stderr, "usage: render input.ass output.mkv width height duration-ms iso639-language\n"); return 2; }
+    if (argc != 7 && argc != 8) { fprintf(stderr, "usage: render input.ass output.mkv width height duration-ms iso639-language [fonts-directory]\n"); return 2; }
     int width = atoi(argv[3]), height = atoi(argv[4]);
     int64_t duration = strtoll(argv[5], NULL, 10);
     if (width < 1 || width > 4096 || height < 1 || height > 2160 || duration < 1 || duration > 24 * 3600000LL) return 2;
     ASS_Library *library = ass_library_init();
+    if (argc == 8) ass_set_fonts_dir(library, argv[7]);
     ASS_Renderer *renderer = ass_renderer_init(library);
     ass_set_frame_size(renderer, width, height);
     ass_set_storage_size(renderer, width, height);

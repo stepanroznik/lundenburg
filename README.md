@@ -146,7 +146,8 @@ entries are shades of the outline and letter edges, so that text looks smooth.
 Each block of text is one region. EN 300 743 forbids regions that share a scan
 line, and TVs may drop such a region, which once hid second lines. A display set
 stays well below the 64 KiB PES limit; preparation fails if one does not.
-All captions share one font, size and position (`src/subtitle-style.ts`), whatever
+All captions share one font (`assets/subtitles/fonts`, not an installed one), size
+and position (`src/subtitle-style.ts`), whatever
 the source file asks for. Words, line breaks, italics, times and top/bottom placement
 are kept; effects and drawings are not. Original subtitle files remain unchanged.
 Missing or unfinished caches do not appear on air. Caption display sets repeat once per
@@ -166,7 +167,7 @@ npm run subtitles:prepare -- --weather-only
 # After a renderer change: reuse text the earlier renderer already extracted,
 # instead of reading every film again. Keep a copy of the old binary for this.
 npm run subtitles:prepare -- --days 3 --earlier-renderer /path/to/old/render
-# Before switching renderers: exits 1 and lists what is still missing.
+# Before switching renderers (redeploy the content worker with them): exits 1 and lists what is still missing.
 npx tsx src/subtitles-cli.ts check --days 3
 ```
 
