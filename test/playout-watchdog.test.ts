@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { LkpDatabase } from '../src/database.js';
 import { hlsPlaylistStale, runBroadcast } from '../src/playout.js';
 import { OutputHeartbeat, startSystemdWatchdog } from '../src/playout-watchdog.js';
+import { loadConfig } from '../src/config.js';
 import { config, item } from './helpers.js';
 
 const ffmpegAvailable = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -128,4 +129,10 @@ test('the modulator is pinned to its own cores when configured', () => {
   assert.deepEqual(transmitterCommand(c, '0-3'), { command: 'python3', args: [] });
   c.broadcast.cpuAffinity = '2,3';
   assert.deepEqual(transmitterCommand(c, '0-3'), { command: 'taskset', args: ['--cpu-list', '2,3', 'python3'] });
+});
+
+test('nothing between playout and the outputs lies on the system card', () => {
+  const live = loadConfig(path.resolve('config/lkp.yaml'));
+  assert.match(live.broadcast.fifo, /^\/dev\/shm\//);
+  assert.match(live.internet.hlsDirectory, /^\/dev\/shm\//);
 });

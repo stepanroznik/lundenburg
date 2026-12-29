@@ -73,7 +73,9 @@ broadcast:
   frequencyHz: 634000000
   gainDb: 16
   amplitude: 0.8
-  fifo: ./runtime/lkp.ts
+  # In memory, never on the system card: every write to a pipe also updates its
+  # time there, and that waits for seconds while the card is busy.
+  fifo: /dev/shm/lkp-broadcast.ts
   transmitter: ./scripts/transmit.py
   cpuAffinity: 2,3
 
