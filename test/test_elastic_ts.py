@@ -100,7 +100,7 @@ class ElasticTransportBufferTest(unittest.TestCase):
         self.assertGreater(stats["dropped"], 0)
         self.assertEqual(stats["inserted"], 0)
 
-    def playout(self, events, seconds, burst=1.3, step=0.02):
+    def playout(self, events, seconds, burst=1.2, step=0.02):
         """Playout on a fixed clock: after a pause it sends what it owes at `burst` times real time.
 
         `events` are (at, duration) pauses. Returns freezes and the slowest and

@@ -1,0 +1,9 @@
+# The broadcast and its web player. scripts/install-broadcast-cores.sh keeps
+# everything else (system.slice, user.slice) on core 0, so cores 1-3 are theirs.
+[Unit]
+Description=Lundenburg broadcast
+Before=slices.target
+
+[Slice]
+CPUWeight=1000
+IOWeight=1000

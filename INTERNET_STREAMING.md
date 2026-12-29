@@ -24,7 +24,7 @@ systemd restarts `lkp.service`, which also clears the HLS window.
 
 ```text
 lkp.service (playout)                                lkp-internet.service       Tailscale
- FFmpeg per programme ─► pacer ─► FFmpeg HLS relay ─► runtime/internet/hls ─► Node player ─► Funnel ─► viewers
+ FFmpeg per programme ─► pacer ─► FFmpeg HLS relay ─► /dev/shm/lkp-hls ─► Node player ─► Funnel ─► viewers
  H.264 + MP2 MPEG-TS              copy H.264,          master.m3u8              127.0.0.1:8080   public HTTPS
                                   MP2 → AAC 128k       stream.m3u8, segments
 ```
@@ -270,7 +270,7 @@ neither alone shows a stream fault. Logs use the system journal's retention.
    few seconds old:
 
    ```bash
-   ls -lt --time-style=+%T runtime/internet/hls | head -4
+   ls -lt --time-style=+%T /dev/shm/lkp-hls | head -4
    ```
 
 4. **Did delivery or the client stall?**
@@ -300,8 +300,8 @@ neither alone shows a stream fault. Logs use the system journal's retention.
    and that it has space. Slow SD-card writes can delay segment publication.
 
    ```bash
-   findmnt -T runtime/internet/hls
-   df -h runtime/internet/hls
+   findmnt -T /dev/shm/lkp-hls
+   df -h /dev/shm/lkp-hls
    ```
 
 7. **Network.**

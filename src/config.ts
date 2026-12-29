@@ -78,6 +78,7 @@ export function loadConfig(explicitPath?: string): AppConfig {
       decoderThreads: video.decoderThreads === undefined ? 2 : numberValue(video, 'decoderThreads'),
       filterThreads: video.filterThreads === undefined ? 1 : numberValue(video, 'filterThreads'),
       encoderThreads: numberValue(video, 'encoderThreads'), cpuAffinity: stringValue(video, 'cpuAffinity'),
+      ...(video.nice === undefined ? {} : { nice: numberValue(video, 'nice') }),
       audioBitrate: stringValue(video, 'audioBitrate'),
       muxRate: numberValue(video, 'muxRate'),
     },
@@ -159,6 +160,7 @@ export function loadConfig(explicitPath?: string): AppConfig {
   if (!Number.isInteger(result.internet.playlistSegments) || result.internet.playlistSegments < 3 || result.internet.playlistSegments > 30) throw new Error('internet.playlistSegments must be between 3 and 30');
   if (!Number.isInteger(result.video.encoderThreads) || result.video.encoderThreads < 1) throw new Error('video.encoderThreads must be a positive integer');
   if (!/^[0-9,-]+$/.test(result.video.cpuAffinity)) throw new Error('video.cpuAffinity must be a CPU list such as 0,1');
+  if (result.video.nice !== undefined && !(Number.isInteger(result.video.nice) && result.video.nice >= 0 && result.video.nice <= 19)) throw new Error('video.nice must be between 0 and 19');
   if (result.broadcast.cpuAffinity !== undefined && !/^[0-9,-]+$/.test(result.broadcast.cpuAffinity)) throw new Error('broadcast.cpuAffinity must be a CPU list such as 2,3');
   for (const key of ['decoderThreads', 'filterThreads'] as const) {
     if (!Number.isInteger(result.video[key]) || result.video[key] < 1) throw new Error(`video.${key} must be a positive integer`);
