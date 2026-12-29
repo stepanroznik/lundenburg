@@ -4,7 +4,7 @@ LKP uses its SQLite schedule as the reference television timeline. A cold start 
 
 The application is TypeScript. FFmpeg/ffprobe handle media. The same encoded H.264/MP2 transport stream can feed TSDuck/GNU Radio for DVB-T, a lightweight HLS relay for Internet viewing, or both. RF is never used by tests and requires an explicit acknowledgement. The configured and transmitter-level default gain is **16 dB**.
 
-The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 0, 1 and 3 (`video.cpuAffinity`). GNU Radio is pinned to cores 2 and 3 (`broadcast.cpuAffinity`). Weather rendering and content acquisition also run on cores 0–1, at idle CPU and I/O priority. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
+The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 1 and 3 (`video.cpuAffinity`). GNU Radio is pinned to cores 2 and 3 (`broadcast.cpuAffinity`); it cannot wait, so the encoder runs at a lower priority (`video.nice`). Everything else belongs on core 0: weather rendering, content acquisition, SSH logins, builds and tests. `sudo bash scripts/install-broadcast-cores.sh` makes the kernel enforce that through `broadcast.slice`; `--undo` turns it off. The same script installs the rewind: `scripts/rewind.sh "2026-12-29 18:50"` plays the schedule from that time and `scripts/rewind.sh off` returns to the live one, both without a password. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
 
 ## Documentation
 
@@ -457,7 +457,7 @@ Long-running dry-run omits `--once`.
   packets when the backlog runs low and removes input null packets when it
   grows, at most two a second. Programme packets are never removed or rewritten.
   The buffer also hides pauses of playout: after one, playout sends up to 5 s
-  faster than real time, also into the next piece, and that refills the reserve.
+  at 1.2 times real time, also into the next piece, and that refills the reserve.
   If a pause is longer than the reserve, null packets keep a valid carrier on air
   and content resumes once 0.25 s is buffered. Ten seconds after a start it drops
   what piled up while the HackRF was opening (`settledPackets`). `lowestMs` is

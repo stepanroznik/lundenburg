@@ -19,8 +19,8 @@ import { channelEntryAllowed, loadStationConfig, profileConfig, profileWindow } 
 import { adAvailableAt } from './advertising/availability.js';
 import { stationAssets } from './channel-schedule.js';
 import { locatePlayoutPosition } from './editorial.js';
-import { TransportPacer } from './transport.js';
-import { writePlayoutStatus, type PlayoutStatus } from './playout-status.js';
+import { DetachedOutput, TransportPacer } from './transport.js';
+import { writePlayoutStatus, writePlayoutStatusSoon, type PlayoutStatus } from './playout-status.js';
 import { EncoderStallError, OutputHeartbeat, OutputStallError, startSystemdWatchdog } from './playout-watchdog.js';
 import { afterDelay, lateHandoverMs, leaveOut, maxLateMs, onTimeMs, pieceStartMs, recoveryIntermission } from './continuity.js';
 import { readRotationLibrary, type RotationClip } from './intermissions/rotation.js';
@@ -314,8 +314,7 @@ class EncoderQueue {
       () => this.db.nextPublicEntries(programme.endsAtMs), this.config);
     const ffmpegArgs = buildFfmpegArgs(target.entry, target.media, target.seekMs, durationMs,
       target.animate, targetConfig, target.entry.presentation?.profile === 'ln' ? this.nachtLogo ?? this.logo : this.logo, target.outputOffsetMs, comingUp, target.spliceRanges, target.spliceCuts);
-    const command = this.config.video.cpuAffinity ? 'taskset' : 'ffmpeg';
-    const args = this.config.video.cpuAffinity ? ['--cpu-list', this.config.video.cpuAffinity, 'ffmpeg', ...ffmpegArgs] : ffmpegArgs;
+    const { command, args } = encoderCommand(this.config, ffmpegArgs);
     const child = spawnLogged(command, args, { stdio: ['ignore', 'pipe', 'pipe'] }, this.verbose);
     const transport = new PassThrough({ highWaterMark: 188 * 64 });
     let teletextSubtitles = this.teletext && target.entry.listingVisibility !== 'hidden'
@@ -649,9 +648,33 @@ function prepareFifo(config: AppConfig): void {
   if (result.status !== 0) throw new Error(`Could not create transport FIFO: ${result.stderr}`);
 }
 
+/**
+ * The configured cores that this process may use. A preview over SSH is held to
+ * core 0 (scripts/install-broadcast-cores.sh), where asking for others fails.
+ */
+export function usableCores(list: string | undefined, allowed = allowedCores()): string | undefined {
+  if (!list || !allowed) return list || undefined;
+  const cores = (value: string) => value.split(',').flatMap(part => { const [from, to = from] = part.split('-').map(Number); return Array.from({ length: to! - from! + 1 }, (_, index) => from! + index); });
+  const permitted = new Set(cores(allowed));
+  return cores(list).filter(core => permitted.has(core)).join(',') || undefined;
+}
+
+function allowedCores(): string | undefined {
+  try { return /^Cpus_allowed_list:\s*([0-9,-]+)$/m.exec(fs.readFileSync('/proc/self/status', 'utf8'))?.[1]; }
+  catch { return undefined; }
+}
+
+/** The transmitter cannot wait, so the encoder yields to it where they share a core. */
+export function encoderCommand(config: Pick<AppConfig, 'video'>, ffmpegArgs: string[], allowed?: string): { command: string; args: string[] } {
+  const { nice } = config.video, cpuAffinity = usableCores(config.video.cpuAffinity, allowed);
+  const [command, ...args] = [...(nice ? ['nice', '-n', String(nice)] : []), ...(cpuAffinity ? ['taskset', '--cpu-list', cpuAffinity] : []), 'ffmpeg', ...ffmpegArgs];
+  return { command: command!, args };
+}
+
 /** GNU Radio runs one thread per block; pinning the process keeps them all off the encoder's cores. */
-export function transmitterCommand(config: Pick<AppConfig, 'broadcast'>): { command: string; args: string[] } {
-  return config.broadcast.cpuAffinity ? { command: 'taskset', args: ['--cpu-list', config.broadcast.cpuAffinity, 'python3'] } : { command: 'python3', args: [] };
+export function transmitterCommand(config: Pick<AppConfig, 'broadcast'>, allowed?: string): { command: string; args: string[] } {
+  const cores = usableCores(config.broadcast.cpuAffinity, allowed);
+  return cores ? { command: 'taskset', args: ['--cpu-list', cores, 'python3'] } : { command: 'python3', args: [] };
 }
 
 function startRfPipeline(config: AppConfig, acknowledged: boolean, verbose: boolean): { sink: Writable; tsp: ChildProcess; transmitter: ChildProcess } {
@@ -693,7 +716,7 @@ export function internetFfmpegArgs(config: AppConfig): string[] {
 }
 
 function startInternetPipeline(config: AppConfig): { sink: Writable; relay: ChildProcess } {
-  fs.mkdirSync(config.internet.hlsDirectory, { recursive: true });
+  fs.mkdirSync(config.internet.hlsDirectory, { recursive: true, mode: 0o700 });
   for (const name of fs.readdirSync(config.internet.hlsDirectory)) {
     if (/^((?:master|stream)\.m3u8|segment-\d+\.ts)(\.tmp)?$/.test(name)) fs.unlinkSync(path.join(config.internet.hlsDirectory, name));
   }
@@ -730,6 +753,11 @@ function watchHlsPlaylist(config: AppConfig, heartbeat: OutputHeartbeat, fail: (
 export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: BroadcastOptions): Promise<void> {
   if (config.station?.enabled && (config.station.activateAtMs ?? 0) > Date.now()) config.station = { ...config.station, enabled: false };
   const pastOffsetMs = options.pastOffsetMs ?? 0;
+  // Playout writes two small rows per programme. Waiting for the card each time
+  // would stop the transport; a power cut may cost the last rows of the log.
+  db.db.pragma('synchronous = NORMAL');
+  // Leave folding the log into the database to the other programs that use it.
+  db.db.pragma('wal_autocheckpoint = 0');
   if (!Number.isSafeInteger(pastOffsetMs)) throw new Error('pastOffsetMs must be a non-negative safe integer');
   const epgOffsetMs = options.dryRun ? 0 : pastOffsetMs;
   const logo = prepareLogo(config, true);
@@ -779,7 +807,8 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
     }
     if (mode === 'internet' || mode === 'both') {
       const pipeline = startInternetPipeline(config);
-      internetRelay = pipeline.relay; sinks.push(pipeline.sink);
+      internetRelay = pipeline.relay;
+      sinks.push(new DetachedOutput(pipeline.sink, skipping => log('warn', skipping ? 'Internet stream cannot keep up; skipping transport' : 'Internet stream keeps up again')));
       watch(internetRelay, 'Internet HLS relay');
       monitors.push(watchHlsPlaylist(config, heartbeat, failOutput));
       log('info', 'Internet HLS output started', { directory: config.internet.hlsDirectory, videoCodec: 'copy', audioCodec: 'aac' });
@@ -812,18 +841,22 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   const completedProfileEntries = new Set<string>();
   const phase: ContinuityState = { leadMs: 0 };
   const statusFile = path.join(config.storage.runtimeDirectory, options.dryRun ? 'playout-preview-status.json' : 'playout-status.json');
+  fs.mkdirSync(path.dirname(statusFile), { recursive: true });
+  let statusWrite: Promise<void> | undefined;
   const publishStatus = (state: PlayoutStatus['state'] = 'running'): void => {
     const current = phase.current;
     const updatedAtMs = Date.now();
     const elapsedMs = current ? Math.max(0, updatedAtMs - current.actualStartMs) : 0;
     const leadMs = current ? current.plannedStartMs + Math.min(current.plannedDurationMs,
       current.plannedOffsetMs + elapsedMs) - scheduleTimeForBroadcast(updatedAtMs, pastOffsetMs) : phase.leadMs;
-    writePlayoutStatus(statusFile, { version: 1, state, updatedAtMs, pid: process.pid,
+    const status: PlayoutStatus = { version: 1, state, updatedAtMs, pid: process.pid,
       capabilities: ['channel-profiles-v1'],
       leadMs, driftMs: -leadMs, direction: Math.abs(leadMs) < 250 ? 'on-time' : leadMs > 0 ? 'ahead' : 'behind',
       current: current ? { scheduleEntryId: current.scheduleEntryId, title: current.title,
         actualStartMs: current.actualStartMs, plannedStartMs: current.plannedStartMs } : null,
-      next: state === 'running' ? encoderQueue.nextStatus() : null });
+      next: state === 'running' ? encoderQueue.nextStatus() : null };
+    if (state !== 'running') { writePlayoutStatus(statusFile, status); return; }
+    statusWrite ??= writePlayoutStatusSoon(statusFile, status).catch(() => {}).finally(() => { statusWrite = undefined; });
   };
   const fallbackState=recoveryState();
   const onAir = (entry: ScheduleEntry) => presentedBreaks(entry, config.channel.timezone,
@@ -1010,6 +1043,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
     for (const stopMonitor of monitors) stopMonitor();
     clearInterval(statusTimer); clearTimeout(guideTimer);
     phase.current = undefined;
+    await statusWrite;
     publishStatus('stopped');
     encoderQueue.stop();
     for (const sink of sinks) sink.end();

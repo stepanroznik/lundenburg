@@ -168,7 +168,7 @@ export interface AppConfig {
   schedule: { horizonDays: number; extendWhenBelowDays: number; epgDays: number; seed: string; spokenLanguageTargets?: { de: number; en: number; cs: number } };
   video: {
     width: number; height: number; fps: number; bitrate: string; codec: string;
-    preset: string; decoderThreads: number; filterThreads: number; encoderThreads: number; cpuAffinity: string; audioBitrate: string; muxRate: number;
+    preset: string; decoderThreads: number; filterThreads: number; encoderThreads: number; cpuAffinity: string; nice?: number; audioBitrate: string; muxRate: number;
   };
   logo: {
     path: string; width: number; left: number; top: number; opacity: number;

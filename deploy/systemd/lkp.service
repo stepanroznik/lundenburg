@@ -5,6 +5,7 @@ Wants=network.target
 
 [Service]
 Type=simple
+Slice=broadcast.slice
 User=lundenburg
 Group=lundenburg
 WorkingDirectory=/home/lundenburg/lundenburg

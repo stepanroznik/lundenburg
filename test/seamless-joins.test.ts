@@ -158,7 +158,7 @@ test('a late programme ends uncut, the next starts at its beginning, and idents 
   } finally { process.env.PATH = originalPath; f.db.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('a short pause at a change of programme is caught up at once', { timeout: 60_000 }, async () => {
+test('a short pause at a change of programme is caught up gradually', { timeout: 60_000 }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-catch-up-')), originalPath = process.env.PATH, f = fixture(root);
   try {
     f.db.insertSchedule([f.add('one', 3000), f.add('three', 4000), f.add('two', 2000), f.tail()]);
@@ -169,7 +169,9 @@ test('a short pause at a change of programme is caught up at once', { timeout: 6
     const [, three, two] = f.db.listPlayback(f.start, f.start + 9000);
     assert.deepEqual([three!.initialSeekMs, two!.initialSeekMs], [0, 0]);
     assert.ok(three!.actualStartMs - shift - three!.plannedStartMs > 1400, 'the pause must be there for this test');
-    assert.ok(Math.abs(three!.actualEndMs! - shift - three!.plannedEndMs) < 400, `ended ${three!.actualEndMs! - shift - three!.plannedEndMs} ms late`);
+    // At most 1.2 times real time, so that the encoder never starves the transmitter.
+    const late = [three!, two!].map(piece => piece.actualEndMs! - shift - piece.plannedEndMs);
+    assert.ok(late[0]! < 1100 && late[1]! < late[0]! - 200, `ended ${late.join(' and ')} ms late`);
     // The TV sees one steady clock: no step at the pause.
     const times = (JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_packets', '-show_entries', 'packet=pts_time', '-of', 'json', output], { encoding: 'utf8' })) as { packets: Array<{ pts_time: string }> }).packets.map(p => Number(p.pts_time));
     const steps = times.slice(1).map((time, index) => time - times[index]!);

@@ -36,7 +36,7 @@ export interface ConformSettings {
 
 export type ConformClass = 'film' | 'decimate' | 'upscale' | 'convert';
 export const defaultConformSettings: ConformSettings = {
-  include: ['film'], cpuList: '2,3', threads: 2, preset: 'veryfast', tune: 'fastdecode', crf: 20, maxrate: '8M', bufsize: '16M',
+  include: ['film'], cpuList: '0', threads: 2, preset: 'veryfast', tune: 'fastdecode', crf: 20, maxrate: '8M', bufsize: '16M',
   maxTemperatureC: 76, resumeTemperatureC: 70, keepOriginals: true, reserveBytes: 40 * 1024 ** 3,
 };
 

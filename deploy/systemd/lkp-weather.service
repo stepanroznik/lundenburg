@@ -18,10 +18,10 @@ Nice=19
 CPUSchedulingPolicy=idle
 CPUWeight=1
 CPUQuota=100%
-# Playout uses cores 0-1; reserve cores 2-3 for GNU Radio/HackRF.
+# Cores 1-3 belong to the broadcast (broadcast.slice).
 # SCHED_IDLE makes rendering yield to normal-priority playout on 0-1.
-CPUAffinity=0 1
-AllowedCPUs=0-1
+CPUAffinity=0
+AllowedCPUs=0
 IOWeight=1
 IOSchedulingClass=idle
 MemoryHigh=768M

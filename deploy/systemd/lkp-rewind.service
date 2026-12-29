@@ -1,0 +1,24 @@
+# Plays the stored schedule from an earlier (or later) time instead of the live
+# one. Start it with scripts/rewind.sh. It takes over from lkp.service, and
+# starting lkp.service ends it. A crash or 12 hours also return to the live schedule.
+[Unit]
+Description=Lundenburg Kids Premium rewind
+Conflicts=lkp.service
+After=lkp.service local-fs.target
+OnFailure=lkp.service
+
+[Service]
+Type=simple
+Slice=broadcast.slice
+User=lundenburg
+Group=lundenburg
+WorkingDirectory=/home/lundenburg/lundenburg
+Environment=NODE_ENV=production
+EnvironmentFile=-/etc/lkp.env
+ExecStart=/bin/bash scripts/rewind.sh --play
+RuntimeMaxSec=12h
+NotifyAccess=all
+WatchdogSignal=SIGTERM
+TimeoutStopSec=20
+KillMode=control-group
+NoNewPrivileges=true
