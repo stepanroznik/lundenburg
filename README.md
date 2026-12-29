@@ -459,7 +459,9 @@ Long-running dry-run omits `--once`.
   The buffer also hides pauses of playout: after one, playout sends up to 5 s
   faster than real time, also into the next piece, and that refills the reserve.
   If a pause is longer than the reserve, null packets keep a valid carrier on air
-  and content resumes once 0.25 s is buffered. Once a minute the transmitter logs `DVB-T elastic buffer` with its
+  and content resumes once 0.25 s is buffered. Ten seconds after a start it drops
+  what piled up while the HackRF was opening (`settledPackets`). `lowestMs` is
+  the smallest reserve since the last report. Once a minute the transmitter logs `DVB-T elastic buffer` with its
   level and counters; an `underruns` increase is logged as a warning.
 
 ### Status and logs
