@@ -209,8 +209,8 @@ playout and systemd sections before touching delivery. The essentials:
   the broadcast raster"). Never bypass its verification or on-air guard; a file
   whose catalogue `technical.conform` is set has already been replaced.
 - DVB-T freezes without skipping are usually the live encoder missing real time:
-  cores 0–1 saturated during upscaled/high-frame-rate sources, with the
-  unpinned GNU Radio process sharing them. Check per-core load and feed stalls
+  its cores (0, 1 and 3) are saturated or slowed by background jobs. GNU Radio
+  is pinned to cores 2 and 3. Check per-core load and feed stalls
   into `tsp` before blaming RF.
 - Diagnosing lag: follow the troubleshooting steps in INTERNET_STREAMING.md
   (playout status, segment freshness, `HLS delivery health` and

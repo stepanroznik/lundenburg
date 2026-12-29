@@ -2,12 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Deferred, execute } from '../../acquisition/io.js';
 import { isCatalogueMovie, sourceEpisodeNumbers } from '../../catalogue.js';
-import { logoTreatment, sourceMark } from '../../logo-cover.js';
-import type { AppConfig, MediaItem, ScheduleEntry } from '../../types.js';
-import { trailerLanguage, type TrailerSpec } from './plan.js';
+import { sourceMarkBottom } from '../../logo-cover.js';
+import type { MediaItem } from '../../types.js';
+import { normalizeLanguage } from '../../util.js';
+import { trailerVoice } from './intros.js';
+import type { TrailerSpec } from './plan.js';
 
 const sampleRate = 2;
 const samplePixels = 160 * 90;
+const padded = 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1';
 
 export function trailerClipStarts(media: MediaItem, durationMs: number): number[] {
   const first = Math.max(6_000, Math.round(media.durationMs * 0.12));
@@ -21,21 +24,25 @@ export function trailerClipStarts(media: MediaItem, durationMs: number): number[
       start >= (marker.endMs ?? (marker.kind === 'intro' || marker.kind === 'recap' ? marker.startMs + 90_000 : media.durationMs)) + 750));
 }
 
-/** Scale to the broadcast raster and blur away the source broadcaster's logo, as playout does. */
-export function trailerPicture(media: MediaItem, config: Pick<AppConfig, 'video' | 'logo'>): string {
-  const { width, height } = config.video;
-  const fit = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
-  const mark = sourceMark({ mediaId: media.id, showId: media.showId } as ScheduleEntry, media);
-  if (!mark) return fit;
-  const logo = { width: config.logo.width, height: Math.round(config.logo.width / 2) };
-  return `${fit},${logoTreatment(mark, config.video, logo, media).filters}`;
-}
-
-export function hasProgrammeText(tsv: string): boolean {
-  const words = tsv.trim().split('\n').slice(1).map(line => line.split('\t'))
-    .filter(cells => cells[0] === '5' && /[\p{L}\p{N}]{2,}/u.test(cells[11] ?? ''));
-  return words.some(cells => Number(cells[10]) >= 60 && /[\p{L}\p{N}]{3,}/u.test(cells[11] ?? '')) ||
-    words.filter(cells => Number(cells[10]) >= 45).length >= 2;
+/**
+ * Decide from the OCR of consecutive stills whether a shot shows text. Drawn
+ * textures produce a different random word in each still, while real text stays
+ * readable. Several clear words in one still count as well.
+ */
+export function hasProgrammeText(stills: readonly string[]): boolean {
+  const seen = new Map<string, number>();
+  for (const tsv of stills) {
+    const words = tsv.trim().split('\n').slice(1).map(line => line.split('\t'))
+      .filter(cells => cells[0] === '5' && Number(cells[10]) >= 60)
+      .map(cells => (cells[11] ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')).filter(word => word.length >= 3);
+    if (words.length >= 3) return true;
+    for (const word of new Set(words)) {
+      const count = (seen.get(word) ?? 0) + 1;
+      if (count >= 2) return true;
+      seen.set(word, count);
+    }
+  }
+  return false;
 }
 
 export function suitableFrames(samples: Buffer): boolean {
@@ -61,6 +68,40 @@ export function suitableFrames(samples: Buffer): boolean {
   return moving && motion.filter(change => change > 34).length <= 1;
 }
 
+/**
+ * Width of flat, motionless bars at both picture sides, as a fraction of the
+ * picture width. Rows with the broadcaster's logo are skipped, as it can sit on a bar.
+ */
+export function sideBars(samples: Buffer, markBottom = 0): number {
+  const width = 160, height = 90, frames = Math.floor(samples.byteLength / samplePixels);
+  const flat = (x: number, edge: number) => {
+    for (let y = Math.ceil(markBottom * height / 1080); y < height; y++) {
+      const reference = samples[y * width + edge]!;
+      for (let frame = 0; frame < frames; frame++) {
+        if (Math.abs(samples[frame * samplePixels + y * width + x]! - reference) > 8) return false;
+      }
+    }
+    return true;
+  };
+  let left = 0, right = 0;
+  while (left < width / 2 && flat(left, 0)) left++;
+  while (right < width / 2 && flat(width - 1 - right, width - 1)) right++;
+  // Real bars are symmetric. A plain wall or sky at one side is not a bar.
+  if (Math.min(left, right) < 6 || Math.abs(left - right) > 3 || Math.max(left, right) > width * .3) return 0;
+  return (Math.max(left, right) + 3) / width;
+}
+
+/**
+ * The largest 16:9 crop of the padded 1920x1080 picture without side bars and
+ * without the broadcaster's logo, which always sits in a top corner.
+ */
+export function cleanCrop(bars: number, markBottom: number): { x: number; y: number; width: number; height: number } {
+  const even = (value: number) => 2 * Math.floor(value / 2);
+  const height = even(Math.min((1920 - 2 * bars * 1920) * 9 / 16, 1080 - markBottom));
+  const width = even(height * 16 / 9);
+  return { x: even((1920 - width) / 2), y: Math.min(1080 - height, 2 * Math.ceil(Math.max(markBottom, (1080 - height) / 2) / 2)), width, height };
+}
+
 export interface Footage {
   mediaId: string;
   sourceStartMs: number;
@@ -68,13 +109,11 @@ export interface Footage {
 }
 
 export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonly MediaItem[], durationMs: number, publicDirectory: string,
-  config: Pick<AppConfig, 'video' | 'logo'>, guard: (file?: string) => void): Promise<Footage> {
+  guard: (file?: string) => void): Promise<Footage> {
   const installed = (await execute('tesseract', ['--list-langs'], guard, 5_000)).split(/\r?\n/);
-  const language = { de: 'deu', cs: 'ces', sk: 'slk', en: 'eng' }[spec.language];
-  if (!installed.includes(language) && !installed.includes('eng')) throw new Error('Tesseract needs the relevant language or English OCR data');
   const sources = catalogue.filter(media => media.showId === spec.showId && media.enabled && !isCatalogueMovie(media) &&
     (spec.announcement?.season === undefined || sourceEpisodeNumbers(media).season === spec.announcement.season) &&
-    trailerLanguage(media.audioLanguage ?? media.defaultLanguage) === spec.language && fs.existsSync(media.mediaPath)).sort((a, b) => {
+    trailerVoice(media.showId, media.audioLanguage ?? media.defaultLanguage)?.language === spec.language && fs.existsSync(media.mediaPath)).sort((a, b) => {
     const left = sourceEpisodeNumbers(a), right = sourceEpisodeNumbers(b);
     return (left.season ?? 999) - (right.season ?? 999) || (left.episode ?? a.episode ?? 9999) - (right.episode ?? b.episode ?? 9999) ||
       a.id.localeCompare(b.id);
@@ -84,6 +123,9 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
   let deferred: Deferred | undefined;
   try {
     for (const media of sources.slice(0, 5)) {
+      // On-screen text follows the show's own language, not the presenter's.
+      const language = { de: 'deu', cs: 'ces', sk: 'slk' }[normalizeLanguage(media.audioLanguage ?? media.defaultLanguage) ?? ''] ?? 'eng';
+      if (!installed.includes(language) && !installed.includes('eng')) throw new Error('Tesseract needs the relevant language or English OCR data');
       const protect = () => guard(media.mediaPath);
       try {
         for (const start of trailerClipStarts(media, durationMs)) {
@@ -92,20 +134,24 @@ export async function chooseTrailerFootage(spec: TrailerSpec, catalogue: readonl
           const video = ['-ss', (start / 1000).toFixed(3), '-i', media.mediaPath, '-t', (durationMs / 1000).toFixed(3),
             '-map', '0:V:0', '-an', '-sn', '-dn'];
           const raw = path.join(samples, 'scenes.gray');
-          await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},scale=160:90,format=gray`, '-threads', '1', '-f', 'rawvideo', raw], protect, 45_000);
-          if (!suitableFrames(fs.readFileSync(raw))) continue;
+          await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},${padded},scale=160:90,format=gray`, '-threads', '1', '-f', 'rawvideo', raw], protect, 45_000);
+          const sampled = fs.readFileSync(raw);
+          if (!suitableFrames(sampled)) continue;
+          const markBottom = sourceMarkBottom(media);
+          const crop = cleanCrop(sideBars(sampled, markBottom), markBottom);
+          const framing = `${padded},crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`;
           const stills = fs.mkdtempSync(path.join(samples, 'ocr-'));
           try {
-            await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `${trailerPicture(media, config)},fps=${sampleRate},scale=960:-2`, '-threads', '1', path.join(stills, '%03d.png')], protect, 45_000);
-            let text = false;
-            for (const still of fs.readdirSync(stills)) {
+            await execute('ffmpeg', [...sourceArgs, ...video, '-vf', `fps=${sampleRate},${framing},scale=960:-2`, '-threads', '1', path.join(stills, '%03d.png')], protect, 45_000);
+            const read: string[] = [];
+            for (const still of fs.readdirSync(stills).sort()) {
               const tsv = await execute('tesseract', [path.join(stills, still), 'stdout', '-l', installed.includes(language) ? language : 'eng', '--psm', '11', 'tsv'], protect, 15_000);
-              if (hasProgrammeText(tsv)) { text = true; break; }
+              read.push(tsv);
             }
-            if (text) continue;
+            if (hasProgrammeText(read)) continue;
           } finally { fs.rmSync(stills, { force: true, recursive: true }); }
           await execute('ffmpeg', [...sourceArgs, ...video, '-vf',
-            `${trailerPicture(media, config)},scale=1280:720,setsar=1,fps=30,format=yuv420p`,
+            `${framing},scale=1280:720,setsar=1,fps=30,format=yuv420p`,
             '-c:v', 'libx264', '-threads', '2', '-preset', 'fast', '-crf', '17', '-movflags', '+faststart',
             path.join(publicDirectory, 'footage.mp4')], protect, 60_000);
           const after = fs.statSync(media.mediaPath);

@@ -36,7 +36,8 @@ video:
   decoderThreads: 2
   filterThreads: 1
   encoderThreads: 2
-  cpuAffinity: 0,1
+  # Core 2 is left to the modulator, which shares core 3 (broadcast.cpuAffinity).
+  cpuAffinity: 0,1,3
   audioBitrate: 192k
   muxRate: 4976471
 
@@ -72,6 +73,7 @@ broadcast:
   amplitude: 0.8
   fifo: ./runtime/lkp.ts
   transmitter: ./scripts/transmit.py
+  cpuAffinity: 2,3
 
 internet:
   # Loopback is deliberate: Tailscale Funnel supplies public HTTPS.
