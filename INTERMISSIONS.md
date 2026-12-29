@@ -175,7 +175,10 @@ Each line gives the title, one sentence about the show and the time. The
 sentences live in `src/intermissions/trailers/intros.ts`; add one with every new
 show, or its trailer has only the title and time. Slots shorter than nine
 seconds are not used. Footage is cropped once to 16:9, which removes side bars
-and the broadcaster's logo. Trailers end on the plain cream logo card.
+and the broadcaster's logo. The show
+plays on a framed screen beside a large presenter on the cream channel
+background. Trailers end on the plain logo card. The sentence and the time are
+separate recordings; Czech and Slovak times are spoken in words.
 
 The renderer uses the shared character rig, lip sync, Fredoka and end logo.
 Each show has its own presenter, chosen by personality in `intros.ts`, with the
