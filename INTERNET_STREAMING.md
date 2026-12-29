@@ -287,7 +287,8 @@ neither alone shows a stream fault. Logs use the system journal's retention.
    | Playout stall or failure at the same time | Source: media drive, encoder, or CPU contention |
 
 5. **CPU contention or throttling.** Weather rendering and content acquisition
-   share CPU cores 0–1 with the live encoder at idle priority.
+   share CPU cores 0–1 with the live encoder at idle priority. That still costs
+   the encoder time through shared caches and memory.
 
    ```bash
    systemctl list-units 'lkp-*' --state=active

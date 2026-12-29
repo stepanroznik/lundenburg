@@ -96,6 +96,7 @@ export function loadConfig(explicitPath?: string): AppConfig {
       frequencyHz: numberValue(broadcast, 'frequencyHz'), gainDb: Number(process.env.LKP_GAIN_DB ?? numberValue(broadcast, 'gainDb')),
       amplitude: numberValue(broadcast, 'amplitude'), fifo: resolveFromProject(projectRoot, stringValue(broadcast, 'fifo')),
       transmitter: resolveFromProject(projectRoot, stringValue(broadcast, 'transmitter')),
+      ...(broadcast.cpuAffinity === undefined ? {} : { cpuAffinity: stringValue(broadcast, 'cpuAffinity') }),
     },
     internet: {
       bind: stringValue(internet, 'bind'), port: numberValue(internet, 'port'),
@@ -158,6 +159,7 @@ export function loadConfig(explicitPath?: string): AppConfig {
   if (!Number.isInteger(result.internet.playlistSegments) || result.internet.playlistSegments < 3 || result.internet.playlistSegments > 30) throw new Error('internet.playlistSegments must be between 3 and 30');
   if (!Number.isInteger(result.video.encoderThreads) || result.video.encoderThreads < 1) throw new Error('video.encoderThreads must be a positive integer');
   if (!/^[0-9,-]+$/.test(result.video.cpuAffinity)) throw new Error('video.cpuAffinity must be a CPU list such as 0,1');
+  if (result.broadcast.cpuAffinity !== undefined && !/^[0-9,-]+$/.test(result.broadcast.cpuAffinity)) throw new Error('broadcast.cpuAffinity must be a CPU list such as 2,3');
   for (const key of ['decoderThreads', 'filterThreads'] as const) {
     if (!Number.isInteger(result.video[key]) || result.video[key] < 1) throw new Error(`video.${key} must be a positive integer`);
   }

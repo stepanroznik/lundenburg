@@ -1,3 +1,4 @@
+import { transmitterCommand } from '../src/playout.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -103,3 +104,10 @@ exec '${realFfmpeg.replaceAll("'", "'\\''")}' "$@"
       assert.match(attempt?.error ?? '', /Programme encoder produced no transport/);
     } finally { db.close(); }
   });
+
+test('the modulator is pinned to its own cores when configured', () => {
+  const c = config('/tmp/lkp-affinity');
+  assert.deepEqual(transmitterCommand(c), { command: 'python3', args: [] });
+  c.broadcast.cpuAffinity = '2,3';
+  assert.deepEqual(transmitterCommand(c), { command: 'taskset', args: ['--cpu-list', '2,3', 'python3'] });
+});
