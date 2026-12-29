@@ -141,7 +141,8 @@ English and Slovak have stable PIDs and explicit language descriptors.
 HD display sets advertise DVB subtitling type `0x14` (HDTV), with matching
 composition/ancillary page IDs; software decoding alone is not a receiver test.
 Caption regions use 16-colour/4-bit encoding for receiver compatibility, with
-white glyphs, black outlines and transparency validated after decoding.
+white glyphs, black outlines and transparency validated after decoding. The 16
+entries are shades of the outline and letter edges, so that text looks smooth.
 Each block of text is one region. EN 300 743 forbids regions that share a scan
 line, and TVs may drop such a region, which once hid second lines. A display set
 stays well below the 64 KiB PES limit; preparation fails if one does not.

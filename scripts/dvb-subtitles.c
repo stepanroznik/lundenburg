@@ -29,6 +29,32 @@ static int row_used(const AVSubtitleRect *rect, const uint32_t *palette, int y) 
     for (int x = 0; x < rect->w; x++) if (palette[rect->data[0][y * rect->w + x]] >> 24) return 1;
     return 0;
 }
+// Older TVs need DVB's 16-colour RLE, so spend the 16 entries on the shades that
+// white text with a black outline really has: clear to black around the outline,
+// then black to white around the letter. An even grid of four opacities and four
+// greys left only two steps on each edge, which looked pixelated.
+#define FADE_STEPS 6
+static void fill_palette(uint32_t *palette) {
+    palette[0] = 0;
+    for (int i = 1; i <= FADE_STEPS; i++) palette[i] = (uint32_t)(i * 255 / (FADE_STEPS + 1)) << 24;
+    int greys = 15 - FADE_STEPS;
+    for (int i = 0; i < greys; i++) {
+        unsigned v = i * 255 / (greys - 1);
+        palette[FADE_STEPS + 1 + i] = 0xff000000u | (v << 16) | (v << 8) | v;
+    }
+}
+// Nearest entry by opacity and by the light it adds (grey is premultiplied).
+static uint8_t nearest_entry(const uint32_t *palette, int alpha, int grey) {
+    static uint8_t known[256][256]; // entry + 1
+    if (known[alpha][grey]) return known[alpha][grey] - 1;
+    int best = 0, least = INT32_MAX;
+    for (int i = 0; i < 16; i++) {
+        int a = palette[i] >> 24, da = alpha - a, dg = grey - (int)(palette[i] & 255) * a / 255;
+        if (da * da + dg * dg < least) { least = da * da + dg * dg; best = i; }
+    }
+    known[alpha][grey] = (uint8_t)(best + 1);
+    return (uint8_t)best;
+}
 static AVSubtitle bitmap(ASS_Image *images, int width, int height) {
     AVSubtitle sub = {0};
     int left = width, top = height, right = 0, bottom = 0;
@@ -70,17 +96,9 @@ static AVSubtitle bitmap(ASS_Image *images, int width, int height) {
     rect->data[1] = av_malloc(16 * sizeof(uint32_t));
     if (!rect->data[0] || !rect->data[1]) exit(1);
     uint32_t *palette = (uint32_t *)rect->data[1];
-    // Four alpha levels and four greys retain white glyphs, black outlines and
-    // transparency while selecting DVB 4-bit RLE supported by older TVs.
-    for (int a = 0; a < 4; a++) for (int g = 0; g < 4; g++) {
-        unsigned v = g * 85;
-        palette[a * 4 + g] = ((unsigned)(a * 85) << 24) | (v << 16) | (v << 8) | v;
-    }
-    for (size_t p = 0; p < (size_t)w * h; p++) {
-        int g = alpha[p] ? grey[p] * 255 / alpha[p] : 0;
-        if (g > 255) g = 255;
-        rect->data[0][p] = (uint8_t)(((alpha[p] * 3 + 127) / 255) * 4 + (g * 3 + 127) / 255);
-    }
+    fill_palette(palette);
+    for (size_t p = 0; p < (size_t)w * h; p++)
+        rect->data[0][p] = nearest_entry(palette, alpha[p], grey[p]);
     av_free(grey); av_free(alpha);
     // EN 300 743 5.1.4: regions must not share a horizontal scan line. A TV may
     // drop a region beside another one, which used to hide the second line of a

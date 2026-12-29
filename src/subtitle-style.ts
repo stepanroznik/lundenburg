@@ -7,7 +7,7 @@
  * second and is more than some TVs can take. Keep only what a caption needs:
  * words, line breaks, italics, times, and whether it belongs at the top.
  */
-const fontSize = 83; // the renderer scales this by 0.65, to 54 of 1080 lines
+const fontSize = 72; // the renderer scales this by 0.65, to 47 of 1080 lines
 const minimumMs = 200;
 const maximumTogether = 2;
 
