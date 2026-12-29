@@ -8,9 +8,10 @@ import {DateTime} from 'luxon';
 import {loadConfig} from '../dist/src/config.js';
 import {LkpDatabase} from '../dist/src/database.js';
 import {childrenSettings,saveChildrenAge} from '../dist/src/children-settings.js';
-import {buildScheduleEntries,readBumpers,safeRebuildBoundary,preserveEpgIdentities} from '../dist/src/schedule.js';
+import {buildScheduleEntries,readBumpers,safeRebuildBoundary,spliceReadyCatalogue,preserveEpgIdentities} from '../dist/src/schedule.js';
 import {readRotationLibrary} from '../dist/src/intermissions/rotation.js';
 import {auditSchedule} from '../dist/src/schedule-audit.js';
+import {withAuditedSponsorTimelines} from '../dist/src/sponsor-timeline.js';
 import {ageEligible} from '../dist/src/children-policy.js';
 import {eligibleFor} from '../dist/src/channels.js';
 import {writeEpgAtomic} from '../dist/src/epg.js';
@@ -35,23 +36,26 @@ try{
  if(end<=start)throw new Error('Schedule horizon is too short');
  const prefix=db.listSchedule(bounds.firstMs,start),future=db.listSchedule(start,bounds.lastMs+1);
  const original=db.db.prepare('SELECT * FROM schedule_entries WHERE sequence>=? ORDER BY sequence').all(boundary.sequence),expected=hash(original);
- const catalogue=db.listMedia();
+ // Plan only with sponsor cuts applied; audit against every known cut, so that
+ // a programme held back for missing captions cannot hide a missing show.
+ const known=withAuditedSponsorTimelines(db.listMedia(),config),catalogue=spliceReadyCatalogue(known,config);
+ const heldBack=known.length-catalogue.length;
  const planning={config,ads:db.listAds(),clips:readRotationLibrary(config),bumpers:readBumpers(config),reserved:future.filter(e=>e.showId==='lkp-weather'),history:db.db.prepare('SELECT media_id AS mediaId,played_count AS count,last_played_at_ms AS lastAtMs FROM media_rotation_history').all(),onProgress:p=>report('planning',{...p,percent:Math.min(100,Math.round(p.completedDays/p.totalDays*100)),effectiveAt:new Date(start).toISOString()})};
  report('planning',{effectiveAt:new Date(start).toISOString()});
  const planStarted=performance.now();
  const rows=buildScheduleEntries(catalogue,config.schedule.seed,start,end,boundary.sequence,prefix,planning);
  const planningSeconds=(performance.now()-planStarted)/1000;
  preserveEpgIdentities(rows,planning.reserved,prefix);
- const quality=auditSchedule(rows,catalogue,config);
+ const quality=auditSchedule(rows,known,config);
  if(prefix.at(-1)?.endsAtMs!==rows[0]?.startsAtMs)quality.errors.push('Historical prefix does not join the replacement');
- const week=rows.filter(e=>e.startsAtMs<start+7*86400000),weekly=auditSchedule(week,catalogue,config);
- const represented=new Set(week.flatMap(e=>e.playoutPlan?.assembly?.sources??[]).map(s=>catalogue.find(m=>m.id===s.mediaId)?.showId));
- const eligibleShows=[...new Set(catalogue.filter(m=>ageEligible(m,config.children)&&eligibleFor(m,'lkp',config.station,start)&&fs.existsSync(m.mediaPath)).map(m=>m.showId))];
+ const week=rows.filter(e=>e.startsAtMs<start+7*86400000),weekly=auditSchedule(week,known,config);
+ const represented=new Set(week.flatMap(e=>e.playoutPlan?.assembly?.sources??[]).map(s=>known.find(m=>m.id===s.mediaId)?.showId));
+ const eligibleShows=[...new Set(known.filter(m=>ageEligible(m,config.children)&&eligibleFor(m,'lkp',config.station,start)&&fs.existsSync(m.mediaPath)).map(m=>m.showId))];
  const missing=eligibleShows.filter(id=>!represented.has(id));
  if(missing.length)quality.errors.push('Eligible shows missing next week: '+missing.join(', '));
  for(const [language,target] of Object.entries(config.schedule.spokenLanguageTargets??{})){const actual=weekly.metrics.spokenShares[language]??0;if(Math.abs(actual-target*100)>4)quality.errors.push('Weekly spoken language imbalance: '+language);}
  if(quality.errors.length)throw new Error(quality.errors.slice(0,5).join('; '));
- const summary={planningSeconds,events:rows.length,effectiveAt:new Date(start).toISOString(),until:new Date(end).toISOString(),age:settings.target_age,metrics:quality.metrics,nextWeek:weekly.metrics,eligibleShows};
+ const summary={planningSeconds,events:rows.length,heldBackForCaptions:heldBack,effectiveAt:new Date(start).toISOString(),until:new Date(end).toISOString(),age:settings.target_age,metrics:quality.metrics,nextWeek:weekly.metrics,eligibleShows};
  report('validated',summary);
  if(apply){
   if(start<Date.now()+60_000)throw new Error('Planning boundary expired; rerun safely');
@@ -67,7 +71,7 @@ try{
    db.db.prepare('DELETE FROM schedule_entries WHERE sequence>=?').run(boundary.sequence);
    saveChildrenAge(db,settings.target_age,settings.tolerance,start);db.insertSchedule(rows);
   }).immediate();
-  const saved=db.listSchedule(start,end+1);const check=auditSchedule(saved,catalogue,config);if(check.errors.length)throw new Error('Post-commit audit failed: '+check.errors.slice(0,3).join('; '));
+  const saved=db.listSchedule(start,end+1);const check=auditSchedule(saved,known,config);if(check.errors.length)throw new Error('Post-commit audit failed: '+check.errors.slice(0,3).join('; '));
   writeEpgAtomic(db.listSchedule(Date.now()-86400000,Date.now()+config.schedule.epgDays*86400000),config);
   report('completed',{...summary,backup,epg:config.epg.output});
  }else report('preview-completed',summary);
