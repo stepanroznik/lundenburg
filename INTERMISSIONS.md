@@ -171,10 +171,21 @@ or slots. Each variant is keyed by the programme, title, language, presenter,
 Prague clock time and frame length. The same approved variant can be used again
 on another date if those details match.
 
+Each line gives the title, one sentence about the show and the time. The
+sentences live in `src/intermissions/trailers/intros.ts`; add one with every new
+show, or its trailer has only the title and time. Slots shorter than nine
+seconds are not used. Footage is cropped once to 16:9, which removes side bars
+and the broadcaster's logo. The show
+plays on a framed screen beside a large presenter on the cream channel
+background. Trailers end on the plain logo card. The sentence and the time are
+separate recordings; Czech and Slovak times are spoken in words.
+
 The renderer uses the shared character rig, lip sync, Fredoka and end logo.
-Knurpsi and Sisi share German coverage, Schalinka speaks Czech, and Haluschka
-speaks Slovak. English editions use Sisi with English synthesis. Neutral
-programmes use German station continuity. Candidate footage comes from early
+Each show has its own presenter, chosen by personality in `intros.ts`, with the
+four about equally busy. Everyone keeps their language: Knurpsi and Sisi German,
+Schalinka Czech and Haluschka Slovak. German, Czech and Slovak shows get a
+presenter of that language. English and wordless shows can go to anyone, as
+nobody speaks English. Candidate footage comes from early
 episodes and is limited to the first third. The selector excludes known
 intro, recap and credits regions, tests motion and black/white frames, and
 rejects text found by Tesseract. These checks guide selection. Review each
@@ -211,8 +222,9 @@ programme moved, the asset changed, or no approval matches, the original
 intermission plays. Programme times and EPG entries stay as scheduled.
 
 The optional Pi user units `lkp-trailers.service` and `lkp-trailers.timer`
-refresh placements four times daily, publishing approved matches and staging
-up to two new cache-ready masters per run. A changed slot may create a
-different review candidate. Missing cache entries and the reason a show
-cannot be placed are included in the unit's journal report. Enable the units
+refresh placements four times daily and publish approved matches. They never
+render: the Pi's encoder needs the capacity, so new masters are rendered and
+reviewed on the PC. A changed programme time or slot length needs a new master.
+Missing cache entries and the reason a show cannot be placed are included in
+the unit's journal report. Enable the units
 only on the production checkout with access to the existing speech cache.

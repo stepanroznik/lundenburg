@@ -131,13 +131,13 @@ placements from the next seven days of the schedule, picks footage
 automatically (OCR and motion checks, first third of early episodes), renders
 from the speech cache, and publishes only reviewed, approved masters. Playout
 falls back to the original intermission if the programme moved. The optional
-`lkp-trailers` timer refreshes placements four times a day and stages new
-candidates when a slot changes.
+`lkp-trailers` timer refreshes placements four times a day and never renders.
 
 Still to do:
 
-- Install `tesseract-ocr` (plus `-deu`, `-ces`, `-slk`) on the Pi and enable the
-  `lkp-trailers` timer on the production checkout.
+- Enable the `lkp-trailers` timer on the production checkout.
+- Masters are rendered on the PC. When programmes move to a new time, prepare
+  the new time recording and master there without manual steps.
 - Fill missing speech-cache lines (`render TRAILER_ID --audio tts`, within the
   free ElevenLabs allowance), then review and approve a trailer for every
   regular show. Check each shot for spoilers, source logos and text the OCR
