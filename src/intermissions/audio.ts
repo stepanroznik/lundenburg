@@ -23,9 +23,14 @@ export function effectsFor(f: Film): Effect[] {
       tone(pb.catch,700,.18,.03,0,.5); foley('wood',pb.placed,.08,.035,320);
       foley('wind',pb.launch,.25,.06,200); tone(pb.launch,420,.12,.07,0,2.5); foley('snow',pb.launch,.4,.1);
       foley('wind',pb.dive+.3,.9,.05,140); tone(pb.grab,880,.14,.03,0,.4); foley('wind',pb.rise+.1,.9,.05,180); break;
-    case 'christmas-fireplace':
-      foley('fire',0,f.logoFrom/30,.045,95);
-      for(let i=0;i<10;i++)foley('wood',.9+i*1.7,.08,.022,300+i%3*150); break;
+    case 'christmas-fireplace': {
+      // Soft crackle with rare pops, and a quiet original music-box tune.
+      foley('fire',0,f.logoFrom/30,.03,85);
+      for(const at of [1.7,4.6,7.4,9.9])foley('wood',at,.06,.016,420);
+      const box=[1047,1319,1568,1319,1397,1175,988,1047,1175,1319,1047,784,880,988,1047];
+      box.forEach((hz,i)=>tone(.6+i*.68,hz,.55,.014,0,0));
+      break;
+    }
     case 'christmas-letters': tone(cue(13),880,1,.025,0,0);break;
     case 'christmas-map': {
       const beats=christmasMapBeats(f);

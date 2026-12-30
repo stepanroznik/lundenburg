@@ -16,6 +16,13 @@ export const presentsBeats = {
   dive: 18.35, grab: 19.3, rise: 19.42, away: 20.5,
 } as const;
 
+/** "Weihnachten am Kamin": three set-ups and a pull-back; the drawing and the Foley share these seconds. */
+export const fireplaceBeats = {
+  closeUp: 2.8, nod1: 3.3, nod2: 3.95, lean: 4.4, notice: 5.05, accept: 5.5,
+  blanket: 5.9, enter: 5.9, arrive: 6.9, spread: 7, spreadEnd: 7.9, twinkle: 8,
+  toCushion: 8.15, pullBack: 8.6, sit: 8.75, sleep: 9.4, end: 11,
+} as const;
+
 /** Map chapters start at these lines; looked up by text so script edits cannot shift the art. */
 export const christmasMapMarks = {
   czech: 'Tady je Česko.',

@@ -112,7 +112,7 @@ Jeschischek (Ježíšek, der Weihnachtsigel) is the fifth recurring cast member:
 | ID | Film | Master duration | Audio |
 | --- | --- | --- | --- |
 | 16-christmas-presents | Jeschischek und ein Geschenk zu viel | 22 s | Procedural Foley |
-| 17-christmas-fireplace | Weihnachten am Kamin | 20 s | Procedural fire/wood ambience |
+| 17-christmas-fireplace | Weihnachten am Kamin | 12 s | Procedural fire/wood ambience |
 | 18-christmas-letters | Briefe an Jeschischek | 93.5 s | de / cs / sk |
 | 19-christmas-map | Wer bringt die Weihnachtsgeschenke? | 169.8 s (old script; the rewritten one needs new speech and a re-render) | de / cs / sk |
 
