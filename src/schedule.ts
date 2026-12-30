@@ -342,20 +342,22 @@ function rebuildAffectedStationBlocks(
   return { rows, generated, unchanged };
 }
 
+const stationEntry = (entry: ScheduleEntry) => /^(?:lkp|station)-/.test(entry.showId);
+const fixedSlot = (entry: ScheduleEntry | undefined) => entry?.presentation?.block === 'weather' || entry?.showId === 'lkp-weather' ? 'weather'
+  : entry?.playoutPlan?.assembly?.slot === 'flexible' ? undefined : entry?.playoutPlan?.assembly?.slot;
+const sameSlot = (a: ScheduleEntry | undefined, b: ScheduleEntry | undefined) => fixedSlot(a) !== undefined && fixedSlot(a) === fixedSlot(b);
+
 /** Merge kept times into whole entries, and never split a fixed slot such as the weather window. */
 function keptRanges(block: ScheduleEntry[], keep: ReadonlyArray<{fromMs:number;toMs:number}>, usable: (entry: ScheduleEntry) => boolean): Array<[number, number]> {
-  const slot = (entry: ScheduleEntry | undefined) => entry?.presentation?.block === 'weather' || entry?.showId === 'lkp-weather' ? 'weather'
-    : entry?.playoutPlan?.assembly?.slot === 'flexible' ? undefined : entry?.playoutPlan?.assembly?.slot;
-  const joined = (a: ScheduleEntry | undefined, b: ScheduleEntry | undefined) => slot(a) !== undefined && slot(a) === slot(b);
   const ranges: Array<[number, number]> = [];
   for (const time of [...keep].sort((a, b) => a.fromMs - b.fromMs)) {
     let from = block.findIndex(entry => entry.endsAtMs > time.fromMs), to = block.findIndex(entry => entry.endsAtMs >= time.toMs) + 1;
     // Both ends must lie in this block; a booking never crosses a handover.
     if (from < 0 || !to || block[from]!.startsAtMs > time.fromMs) continue;
     // Start with a programme: a newly planned part may itself end in a station ident or an advertisement.
-    while (from > 0 && /^(?:lkp|station)-/.test(block[from]!.showId)) from--;
-    while (joined(block[from - 1], block[from])) from--;
-    while (joined(block[to - 1], block[to])) to++;
+    while (from > 0 && stationEntry(block[from]!)) from--;
+    while (sameSlot(block[from - 1], block[from])) from--;
+    while (sameSlot(block[to - 1], block[to])) to++;
     if (!block.slice(from, to).every(usable)) continue;
     const last = ranges.at(-1);
     if (last && from <= last[1]) { last[0] = Math.min(last[0], from); last[1] = Math.max(last[1], to); }
@@ -366,7 +368,7 @@ function keptRanges(block: ScheduleEntry[], keep: ReadonlyArray<{fromMs:number;t
 
 const minimumReplannedMs = 45 * 60_000;
 const cannotClose = (error: unknown) => error instanceof Error &&
-  /cannot close the boundary|can fill children programming|Children compiler made no progress|Static station logo/.test(error.message);
+  /cannot close the boundary|can fill children programming|Children compiler made no progress|Static station logo|No intact LN short/.test(error.message);
 
 /** Plan everything again except the kept times, and fill the time around them exactly. */
 function rebuildAroundKept(
@@ -379,14 +381,15 @@ function rebuildAroundKept(
     const same = part.map((entry, index) => ({ ...entry, sequence: first + rows.length + index }));
     rows.push(...same); unchanged.push(...same);
   };
-  const plan = (startMs: number, endMs: number) => {
+  const plan = (startMs: number, endMs: number, tail: ScheduleEntry[] = []) => {
     // Daily limits have to count what airs later on the same day in a kept part.
-    const later = kept.filter(entry => entry.startsAtMs >= endMs && entry.startsAtMs < endMs + 86_400_000)
+    const later = [...tail, ...kept].filter(entry => entry.startsAtMs >= endMs && entry.startsAtMs < endMs + 86_400_000)
       .flatMap(entry => entry.playoutPlan?.segments ?? []);
     const sources = new Set(later.flatMap(s => s.type === 'content' && s.mediaId ? [s.mediaId] : []));
     const adverts = new Set(later.flatMap(s => s.type === 'ad' ? [s.adId] : []));
     const made = buildScheduleEntries(catalogue.filter(media => !sources.has(media.id)), planning.config.schedule.seed, startMs, endMs, first + rows.length, [...prefix, ...rows],
       { ...planning, ads: planning.ads.filter(ad => !adverts.has(ad.id)), reserved: (planning.reserved ?? []).filter(entry => entry.startsAtMs >= startMs && entry.startsAtMs < endMs) });
+    if (made.at(-1)?.endsAtMs !== endMs) throw new Error(`Planned programmes cannot close the boundary near ${new Date(endMs).toISOString()}`);
     rows.push(...made); generated.push(...made);
   };
   const ranges: Array<[number, number]> = [];
@@ -399,23 +402,40 @@ function rebuildAroundKept(
   }
   const kept = ranges.flatMap(([from, to]) => entries.slice(from, to));
   let at = 0;
-  for (const [from, to] of [...ranges, [entries.length, entries.length] as const]) {
-    if (from > at) {
-      const part = entries.slice(at, from), startMs = part[0]!.startsAtMs, endMs = entries[from]?.startsAtMs ?? targetEndMs;
-      const canStay = part.every(usable);
-      if (canStay && ranges.length && endMs - startMs < minimumReplannedMs) retain(part);
-      else {
-        try { plan(startMs, endMs); }
-        catch (error) {
-          // The old programmes fill this time exactly, so they can stay until the next update.
-          if (!canStay || !ranges.length || !cannotClose(error)) throw error;
-          retain(part);
-        }
-      }
+  /** Plan `at` to `from` again, or leave as little of its end as possible when nothing fits exactly. */
+  const replan = (at: number, from: number) => {
+    if (from <= at) return;
+    const part = entries.slice(at, from), startMs = part[0]!.startsAtMs;
+    const ends = [from];
+    for (let i = from - 1; i > at && ends.length < 6 && usable(entries[i]!); i--) {
+      if (!stationEntry(entries[i]!) && entries[i]!.presentation?.profile !== 'ln' && !sameSlot(entries[i - 1], entries[i])) ends.push(i);
     }
-    if (to > from) retain(entries.slice(from, to));
+    const canStay = part.every(usable);
+    let failure: unknown;
+    for (const end of ends) {
+      const endMs = entries[end]?.startsAtMs ?? targetEndMs;
+      if (canStay && endMs - startMs < minimumReplannedMs || endMs === startMs) break;
+      const tail = entries.slice(end, from);
+      try { plan(startMs, endMs, tail); } catch (error) {
+        if (!cannotClose(error)) throw error;
+        failure = error;
+        continue;
+      }
+      return retain(tail);
+    }
+    // The old programmes fill this time exactly, so they can stay until the next update.
+    if (!canStay) throw failure;
+    retain(part);
+  };
+  for (const [from, to] of ranges) {
+    // An end that cannot be met then affects this day only, not the ones before it.
+    let handover = from;
+    while (handover > at && entries[handover]?.presentation?.kind !== 'handover') handover--;
+    replan(at, handover); replan(handover, from);
+    retain(entries.slice(from, to));
     at = to;
   }
+  replan(at, entries.length);
   return { rows, generated, unchanged };
 }
 
@@ -455,7 +475,7 @@ export function rebuildFutureSchedule(
   if(hooks.onProgress)planning.onProgress=hooks.onProgress;
   planning.reserved = replaced.filter(e => e.showId === 'lkp-weather');
   const available = new Map(catalogue.map(media => [media.id, media]));
-  const usable = (entry: ScheduleEntry) => /^(?:lkp|station)-/.test(entry.showId) ||
+  const usable = (entry: ScheduleEntry) => stationEntry(entry) ||
     (entry.playoutPlan?.segments.flatMap(s => s.type === 'content' ? [s.mediaId ?? entry.mediaId] : []) ?? [entry.mediaId]).every(id => available.has(id)) &&
     !airsSponsorCut(entry, available);
   const rebuilt = !config.station?.enabled ? undefined : hooks.replacement

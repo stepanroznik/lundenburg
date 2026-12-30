@@ -1,3 +1,4 @@
+import { readRotationLibrary } from '../src/intermissions/rotation.js';
 import { episodeMotion, programmeMotion } from '../src/playout.js';
 import { presentedBreaks } from '../src/advertising/rotation.js';
 import assert from 'node:assert/strict';
@@ -286,10 +287,12 @@ test('an update plans around booked trailers and keeps their break and programme
     });
     const keep=booked.map(({slot,target})=>({fromMs:slot.startsAtMs,toMs:target.startsAtMs+1}));
     f.app.schedule.seed='after';
+    const fresh={...item('bluey',99,7*60_000),mediaPath:path.join(f.root,'fresh.mp4')};fs.writeFileSync(fresh.mediaPath,'fixture');f.db.upsertMedia([fresh]);f.media.push(fresh);
     const result=rebuildFutureSchedule(f.db,f.app,from,{untilMs:ms('2026-10-27T21:00'),keep});
     const rows=f.db.listSchedule(start,end),same=({sequence,...e}:ScheduleEntry)=>e;
     assert.deepEqual(validateTimeline(rows),[]);
     for(const e of booked.flatMap(b=>[b.slot,b.target]))assert.deepEqual(same(f.db.currentAt(e.startsAtMs)!),same(e));
+    assert.ok(rows.some(e=>e.playoutPlan?.segments.some(s=>s.type==='content'&&s.mediaId===fresh.id)),'a new download gets airtime');
     // The rest of both days is new, not just the nights.
     const ids=new Set(old.map(e=>e.id));
     for(const day of ['2026-10-26','2026-10-27'])assert.ok(rows.some(e=>e.presentation?.profile==='lkp'&&!ids.has(e.id)&&e.startsAtMs>=ms(day+'T10:30')&&e.startsAtMs<ms(day+'T20:00')),day);
@@ -304,6 +307,26 @@ test('an update plans around booked trailers and keeps their break and programme
     assert.deepEqual(same(f.db.currentAt(booked[0]!.target.startsAtMs)!),same(booked[0]!.target));
     assert.ok(f.db.listSchedule(from,ms('2026-10-27T21:00')).every(e=>!e.playoutPlan?.segments.some(s=>s.type==='content'&&s.mediaId===booked[1]!.target.mediaId)));
     assert.deepEqual(validateTimeline(f.db.listSchedule(start,end)),[]);
+  }finally{f.close();}
+});
+test('children programming ends exactly where kept programmes begin, also just after a slot',()=>{
+  const f=fixture();try{
+    let planned=0;
+    f.app.children!.adBreakEveryMinutes=30;f.app.station!.profiles.lkp.advertising=true;
+    f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:0,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    const ads=Array.from({length:40},(_,i)=>({id:`a${i}`,title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:9_000+i*1_237,mediaPath:f.media[0]!.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}}));
+    const fillers={ads,clips:readRotationLibrary(f.app),bumpers:[{character:'sisi' as const,mediaPath:f.media[0]!.mediaPath,durationMs:5000}]};
+    // A slot starts at 18:30: every end near it has to be met to the millisecond.
+    for(const offset of [-4000,-245,0,1,245,1000,2500,4000,4999]) {
+      const end=ms('2026-10-26T18:30')+offset;
+      for(const seed of ['a','b','c']) {
+        let rows:ScheduleEntry[];
+        try{rows=buildChildrenSchedule(f.media,seed,ms('2026-10-26T16:54:30'),end,0,[],f.app,fillers);}
+        catch(error){assert.match(String(error),/cannot close|can fill children/);continue;}
+        planned++;assert.equal(rows.at(-1)!.endsAtMs,end,`${seed} ${offset}`);assert.deepEqual(validateTimeline(rows),[]);
+      }
+    }
+    assert.ok(planned>0);
   }finally{f.close();}
 });
 test('atomic age regeneration preserves current, history, Nacht identities and rolls back failure',()=>{
