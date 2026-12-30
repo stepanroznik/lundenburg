@@ -384,15 +384,17 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
     <g transform={`translate(${GX} ${GY}) scale(${K})`}>
       <Couch x={1080} seatCount={4} seatW={SEAT_W} part="back"/>
       {FRIENDS.map((id, i) => {
-        const x = SEATS[i]!, li = film.cues.findIndex((q, k) => k === cueIndex && q.speaker === id);
+        // Their most recent line: gestures ease in as it starts and out as it ends, so nothing snaps back.
+        const x = SEATS[i]!, li = film.cues.reduce((last, q, k) => k <= cueIndex && q.speaker === id ? k : last, -1);
+        const recent = (k: number) => k === li && t >= c(k) && t < e(k) + .25;
         const talking = li >= 0 && inLine(li);
-        const g = talking ? smooth((t - c(li) - .1) / .4) * (1 - smooth((t - e(li) + .2) / .4)) : 0;
+        const g = li >= 0 && recent(li) ? smooth((t - c(li) - .1) / .4) * (1 - smooth((t - e(li) + .2) / .4)) : 0;
         let leftHand: P = [-40, 236], rightHand: P = [40, 236], emotion: 'happy' | 'surprised' | 'thinking' | 'stunned' = 'happy';
         leftHand = lerpP(leftHand, [-92, 160], g);
-        if (id === 'schalinka' && inLine(cue('surprise'))) { emotion = 'surprised'; leftHand = lerpP([-40, 236], [-90, 130], g); rightHand = lerpP([40, 236], [90, 130], g); }
-        if (id === 'schalinka' && inLine(cue('wardrobe'))) leftHand = lerpP([-40, 236], [-170, 105], g);
-        if (id === 'knurpsi' && inLine(cue('tio') + 1)) { leftHand = lerpP([-40, 236], [-95, 130], g); rightHand = lerpP([40, 236], [95, 130], g); }
-        if (id === 'knurpsi' && inLine(cue('surprise') + 2)) { emotion = 'thinking'; leftHand = [-40, 236]; rightHand = lerpP([40, 236], [28, 112], g); }
+        if (id === 'schalinka' && recent(cue('surprise'))) { emotion = 'surprised'; leftHand = lerpP([-40, 236], [-90, 130], g); rightHand = lerpP([40, 236], [90, 130], g); }
+        if (id === 'schalinka' && recent(cue('wardrobe'))) leftHand = lerpP([-40, 236], [-170, 105], g);
+        if (id === 'knurpsi' && recent(cue('tio') + 1)) { leftHand = lerpP([-40, 236], [-95, 130], g); rightHand = lerpP([40, 236], [95, 130], g); }
+        if (id === 'knurpsi' && recent(cue('surprise') + 2)) { emotion = 'thinking'; leftHand = [-40, 236]; rightHand = lerpP([40, 236], [28, 112], g); }
         const sp = speaker && speaker !== id && FRIENDS.includes(speaker) ? SEATS[FRIENDS.indexOf(speaker)]! : undefined;
         const shock = t > e(cue('surprise') + 1) + .15 && t < c(cue('surprise') + 2) + .2;
         if (shock) emotion = 'stunned';
