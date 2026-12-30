@@ -203,6 +203,25 @@ test('an encoder that does not exit at the end holds the next programme up only 
   } finally { process.env.PATH = originalPath; f.db.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a locked database neither delays nor stops the broadcast, and the log follows later', { timeout: 60_000 }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-locked-')), originalPath = process.env.PATH, f = fixture(root);
+  const other = new LkpDatabase(f.app.storage.database);
+  try {
+    f.db.insertSchedule([f.add('one', 3000), f.add('two', 2000), f.add('three', 4000), f.tail()]);
+    process.env.PATH = `${f.bin}:${originalPath}`;
+    const realStart = Date.now() + 500, shift = realStart - f.start;
+    // Locked over two changes of programme, as while the schedule is replaced.
+    const lock = setTimeout(() => other.db.exec('BEGIN IMMEDIATE'), 2000), unlock = setTimeout(() => other.db.exec('COMMIT'), 7000);
+    await runBroadcast(f.db, f.app, { dryRun: true, once: false, rfAcknowledged: false, verbose: false, output: path.join(root, 'out.ts'), maxSeconds: 10.5, pastOffsetMs: shift });
+    clearTimeout(lock); clearTimeout(unlock);
+    const aired = f.db.listPlayback(f.start, f.start + 9000);
+    assert.deepEqual(aired.map(a => [a.scheduleEntryId, a.status]), [['entry-one', 'completed'], ['entry-two', 'completed'], ['entry-three', 'completed']]);
+    for (const a of aired.slice(1)) assert.ok(Math.abs(a.actualStartMs - shift - a.plannedStartMs) < 700, `${a.scheduleEntryId} started ${a.actualStartMs - shift - a.plannedStartMs} ms late`);
+    assert.ok(Math.abs(aired[0]!.actualEndMs! - aired[1]!.actualStartMs) < 700, 'the time is when it happened, not when it was written');
+    assert.equal(Number(f.db.db.pragma('busy_timeout', { simple: true })), 1500);
+  } finally { process.env.PATH = originalPath; other.close(); f.db.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('the last programme before the other channel is not cut either', { timeout: 60_000 }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-handover-')), originalPath = process.env.PATH, f = fixture(root, '2026-10-16T19:59:55');
   try {
