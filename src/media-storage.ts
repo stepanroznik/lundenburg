@@ -21,7 +21,9 @@ export function assertMediaStorage(config: AppConfig): void {
     root = fs.realpathSync(config.media.root);
     mountPoint = fs.realpathSync(config.media.mountPoint);
     const query = (option: string, target: string): MountedFilesystem => {
-      const result = JSON.parse(execFileSync('findmnt', ['--json', '-o', 'TARGET,MAJ:MIN,FSTYPE', option, target], { encoding: 'utf8', timeout: 5000 }));
+      // findmnt only reads the kernel's mount table. On the busy background core
+      // even that has taken over five seconds, which doesn't mean the drive is gone.
+      const result = JSON.parse(execFileSync('findmnt', ['--json', '-o', 'TARGET,MAJ:MIN,FSTYPE', option, target], { encoding: 'utf8', timeout: 30_000 }));
       const filesystem = result.filesystems?.[0];
       if (!filesystem || typeof filesystem.target !== 'string') throw new Error('Mount identity unavailable');
       return filesystem;

@@ -1,7 +1,16 @@
 import React from 'react';
+import { BeaverHead, BeaverMuzzle, BeaverTail } from './Knurpsi.js';
 import { Hedgehog } from './Hedgehog.js';
 import { presenter, personalities } from './registry.js';
 import type { Mouth, CharacterId as Presenter } from './types.js';
+
+// Keep the tongue or teeth inside the outline, even on the narrow vowels.
+const speechShapes = {
+  open:  {rx: 22, ry: 22, detail: 'M-14 14Q0 2 14 14Q0 25-14 14Z'},
+  round: {rx: 12, ry: 20, detail: 'M-8 11Q0 2 8 11Q0 25-8 11Z'},
+  wide:  {rx: 28, ry: 10, detail: 'M-12 6Q0-4 12 6Q0 10-12 6Z'},
+  teeth: {rx: 22, ry: 10, detail: 'M-16-2Q0-12 16-2V1H-16Z'},
+};
 
 export interface CharacterProps {
   wingFlap?: number; parcels?: number;
@@ -29,11 +38,13 @@ export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest'
   const bob = grounded ? 0 : Math.sin(frame / 17) * 2 * energy;
   const fur = id === 'knurpsi' ? '#b97844' : id === 'schalinka' ? '#77ad82' : id === 'sisi' ? '#ffffff' : '#fffaf0';
   const angle = arm ?? (pointing ? Math.atan2(target[1] - 115, target[0] - 65) * 180 / Math.PI : 58 + Math.sin(frame / 19) * 7 * energy);
-  const pupil = look ?? (pointing ? 7 : Math.sin(frame / 53) * 2);
+  const gaze = look ?? (pointing ? 7 : Math.sin(frame / 53) * 2);
+  // Sisi's larger blue irises have less room to travel than her pupils.
+  const pupil = id === 'sisi' ? Math.max(-8, Math.min(4, gaze)) : gaze;
+  const iris = Math.max(-5, Math.min(1, pupil));
   const sway = grounded ? 0 : Math.sin(frame / 43) * energy * .8;
   const headTilt = tilt ?? ((pointing ? 3 : -1) + Math.sin(frame / 29) * energy * 1.4);
-  const mouthHeight = mouth === 'open' ? 22 : mouth === 'round' ? 20 : mouth === 'rest' || mouth === 'closed' ? 0 : 10;
-  const mouthWidth = mouth === 'round' ? 12 : mouth === 'wide' ? 28 : 22;
+  const lips = mouth === 'rest' || mouth === 'closed' ? null : speechShapes[mouth];
   const grip = { x: -116, y: 178 };
   const step = walk ? Math.sin(stride ?? frame / 3) : 0;
   const heldArm = (side: number, hand: [number, number], held: React.ReactNode, propAngle: number) => {
@@ -49,7 +60,7 @@ export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest'
     {grounded && <g fill="none" strokeLinecap="round"><path d={`M-46 ${240+crouch*20}Q${-60-crouch*35} ${256-crouch*13} ${-47+step*22} ${283-Math.max(0,step)*12}M46 ${240+crouch*20}Q${60+crouch*35} ${256-crouch*13} ${49-step*22} ${283-Math.max(0,-step)*12}`} stroke={fur} strokeWidth="31"/></g>}
     <ellipse cx={-47+(grounded?step*22:0)} cy={283-(grounded?Math.max(0,step)*12:-step*13)} rx="47" ry="22" fill={fur}/><ellipse cx={49-(grounded?step*22:0)} cy={283-(grounded?Math.max(0,-step)*12:step*13)} rx="47" ry="22" fill={fur}/>
     <g transform={`translate(0 265) scale(1 ${1-crouch*.36}) rotate(${bend}) translate(0 -265)`}>
-    {id === 'knurpsi' && <g transform={`rotate(${Math.sin(frame / 20) * 5} -75 215)`}><ellipse cx="-100" cy="205" rx="43" ry="96" fill="#8e644c" transform="rotate(35 -100 205)"/><path d="M-155 220l70-45m-65 70l72-46m-57 71l64-43" opacity=".4" fill="none"/></g>}
+    {id === 'knurpsi' && <BeaverTail frame={frame}/>}
     {id === 'schalinka' && <g transform={`rotate(${Math.sin(frame / 16) * 5} -65 200)`}><path d="M-65 175Q-190 280-175 150Q-245 325-70 275" fill={fur}/></g>}
     <path d="M-72 87Q-100 158-88 265Q0 299 91 265Q102 170 70 87Z" fill={style.outfit === 'bathing' ? fur : style.outfit === 'swimsuit' ? '#02aafd' : style.outfit === 'raincoat' ? '#f2c85b' : style.outfit === 'scarf' ? '#678fa1' : p.color}/>
     {leftHand ? !foregroundHands && heldArm(-1, leftHand, leftProp, leftPropAngle) : <g transform={`rotate(${leftArm + (grounded?0:Math.sin(frame / 39) * 1.5)} -70 117)`}>
@@ -77,29 +88,50 @@ export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest'
     </g>}
     {style.outfit === 'scarf' && <><path d="M-72 83Q0 120 74 83l-9 29Q0 142-67 113Z" fill="#eaa178"/><path d="M40 114l-5 78 31 6 6-85" fill="#eaa178"/></>}
     <g transform={`rotate(${headTilt} 0 80)`}>
-    {id === 'sisi' && <><ellipse cx="-48" cy="-124" rx="28" ry="86" fill={fur} transform="rotate(-10 -48 -124)"/><ellipse cx="45" cy="-125" rx="28" ry="87" fill={fur} transform="rotate(12 45 -125)"/><path d="M-49-177l4 95M48-181l-7 98" stroke="#e2b9bd" strokeWidth="19" strokeLinecap="round"/></>}
-    {id === 'knurpsi' && <><circle cx="-72" cy="-69" r="28" fill={fur}/><circle cx="72" cy="-69" r="28" fill={fur}/></>}
-    {id === 'haluschka' && <><ellipse cx="-98" cy="-25" rx="40" ry="22" fill="#d4baa8" transform="rotate(20 -98 -25)"/><ellipse cx="98" cy="-25" rx="40" ry="22" fill="#d4baa8" transform="rotate(-20 98 -25)"/></>}
-    <ellipse cy="0" rx={id === 'schalinka' ? 101 : 89} ry="88" fill={fur}/>
-    {id === 'haluschka' && <><path d="M-97-15Q-115-40-87-57Q-89-91-57-90Q-41-121-14-101Q10-126 33-102Q68-110 75-82Q109-75 96-48Q124-21 99-5" fill="#fffaf0" strokeWidth="3.5"/><path d="M-59-66q-13 17 6 21m28-38q-12 12 3 21m28-23q-7 15 10 19m21-5q-9 15 7 20" fill="none" stroke="#bdcfc4" strokeWidth="2"/></>}
-    {id === 'schalinka' && <><path d="M-75-67l8-29 26 15 19-29 23 26 25-20 9 29" fill="#b2c783"/><ellipse cx="27" cy="30" rx="82" ry="46" fill="#a5c89e"/><circle cx="68" cy="8" r="3" fill="#334c49"/></>}
-    {id === 'knurpsi' && <><ellipse cx="-24" cy="37" rx="38" ry="28" fill="#e0b37e"/><ellipse cx="24" cy="37" rx="38" ry="28" fill="#e0b37e"/></>}
-    <g fill="#fff" strokeWidth="3"><ellipse cx="-33" cy="-13" rx="20" ry={blink ? 2 : 26}/><ellipse cx="35" cy="-13" rx="20" ry={blink ? 2 : 26}/></g>
-    {!blink && id === 'sisi' && <g fill="#279bd8" stroke="#176b96" strokeWidth="1.5"><ellipse cx={-31 + pupil} cy="-10" rx="14" ry="20"/><ellipse cx={37 + pupil} cy="-10" rx="14" ry="20"/></g>}
+    {id === 'sisi' && <>
+      <g transform="rotate(-10 -48 -124)">
+        <ellipse cx="-48" cy="-124" rx="28" ry="86" fill={fur}/>
+        <ellipse cx="-48" cy="-129" rx="11" ry="60" fill="#e2b9bd" stroke="none"/>
+      </g>
+      <g transform="rotate(12 45 -125)">
+        <ellipse cx="45" cy="-125" rx="28" ry="87" fill={fur}/>
+        <ellipse cx="45" cy="-130" rx="11" ry="61" fill="#e2b9bd" stroke="none"/>
+      </g>
+    </>}
+    {id === 'haluschka' && [-1, 1].map(side => <g key={side} transform={`scale(${side} 1) rotate(-20 98 -25)`}>
+      <ellipse cx="98" cy="-25" rx="40" ry="22" fill="#d4baa8"/>
+      <path d="M110-20Q117-29 126-26" fill="none" stroke="#b48b78" strokeWidth="3" strokeLinecap="round"/>
+    </g>)}
+    {id === 'knurpsi' ? <BeaverHead fur={fur}/> : <ellipse cy="0" rx={id === 'schalinka' ? 101 : 89} ry="88" fill={fur}/>}
+    {id === 'haluschka' && <>
+      <path d="M-88-13Q-115-35-87-57Q-89-91-57-90Q-41-121-14-101Q10-126 33-102Q68-110 75-82Q109-75 96-48Q124-21 89-5" fill="#fffaf0" strokeWidth="3.5" strokeLinecap="round"/>
+      <path d="M-62-67q-11 13 3 18M-28-86q-12 15 5 18M7-89q-7 16 11 18M53-79q-9 14 6 19" fill="none" stroke="#bdcfc4" strokeWidth="2.5" strokeLinecap="round"/>
+    </>}
+    {id === 'schalinka' && <>
+      <path d="M-73-61L-67-96-41-81-22-110 1-88 26-104 35-82" fill="#b2c783" strokeLinecap="round"/>
+      <ellipse cx="27" cy="30" rx="82" ry="46" fill="#a5c89e"/>
+      <g fill="#334c49" stroke="none">
+        <ellipse cx="39" cy="24" rx="5" ry="4"/>
+        <ellipse cx="70" cy="17" rx="4.5" ry="4"/>
+      </g>
+    </>}
+    {blink && id !== 'knurpsi'
+      ? <path d="M-51-22q18-10 36 0M17-22q18-10 36 0" fill="none" strokeLinecap="round"/>
+      : <g fill="#fff" strokeWidth="3"><ellipse cx="-33" cy="-13" rx="20" ry={blink ? 2 : 26}/><ellipse cx="35" cy="-13" rx="20" ry={blink ? 2 : 26}/></g>}
+    {!blink && id === 'sisi' && <g fill="#279bd8" stroke="#176b96" strokeWidth="1.5"><ellipse cx={-31 + iris} cy="-11.5" rx="14" ry="20"/><ellipse cx={37 + iris} cy="-11.5" rx="14" ry="20"/></g>}
     {!blink && <g fill="#283f3d" stroke="none"><ellipse cx={-31 + pupil} cy="-10" rx="9" ry="14"/><ellipse cx={37 + pupil} cy="-10" rx="9" ry="14"/><circle cx={-34 + pupil} cy="-16" r="3" fill="white"/><circle cx={34 + pupil} cy="-16" r="3" fill="white"/></g>}
     <path d={emotion === 'unimpressed' ? 'M-53-46l34 4M18-42l34-4' : emotion === 'surprised' ? 'M-53-56q19-15 34 0M18-56q19-15 34 0' : emotion === 'thinking' ? 'M-53-55q19-8 34 0M18-42l34-4' : 'M-53-48q19-8 34 0'} fill="none" strokeLinecap="round"/>
-    <ellipse cy="17" rx={id === 'knurpsi' ? 18 : 11} ry="9" fill={id === 'sisi' ? '#d9a4af' : '#48534a'}/>
-    <g transform={`translate(${id === 'schalinka' ? 12 : 0} 54)`}>
-      {id === 'knurpsi' ? mouth === 'rest' || mouth === 'closed' ? <>
-        <path d="M-11 1v13q11 4 22 0V1M0 1v14" fill="#fff7df" strokeWidth="2"/>
-        <path d={emotion === 'unimpressed' ? 'M-18 5h36' : 'M-20-1Q0 12 20-1'} fill="none" strokeLinecap="round"/>
-      </> : <>
-        <ellipse rx={mouthWidth} ry={mouthHeight} fill="#654443" stroke="none"/>
-        <path d="M-10 8q10-7 20 0" stroke="#d99691" strokeWidth="7"/>
-        <path d={`M${-Math.min(11, mouthWidth * .68)} ${-mouthHeight * .7}v${Math.min(14, mouthHeight * 1.15)}q${Math.min(11, mouthWidth * .68)} 4 ${Math.min(22, mouthWidth * 1.36)} 0v-${Math.min(14, mouthHeight * 1.15)}ZM0 ${-mouthHeight * .7}v${Math.min(15, mouthHeight * 1.2)}`} fill="#fff7df" strokeWidth="2"/>
-        <ellipse rx={mouthWidth} ry={mouthHeight} fill="none"/>
-      </> : mouth === 'rest' || mouth === 'closed' ? <path d={emotion === 'unimpressed' ? 'M-18 5h36' : 'M-20-1Q0 12 20-1'} fill="none" strokeLinecap="round"/> : <><ellipse rx={mouthWidth} ry={mouthHeight} fill="#654443"/><path d="M-10 8q10-7 20 0" stroke="#d99691" strokeWidth="7"/>{mouth === 'teeth' && <rect x="-19" y="-8" width="38" height="10" rx="2" fill="white" stroke="none"/>}</>}
-    </g>
+    {id === 'knurpsi' ? <BeaverMuzzle mouth={mouth} emotion={emotion}/> : <>
+      {id !== 'schalinka' && <path d="M-11 15C-11 7 11 7 11 15Q11 20 0 26Q-11 20-11 15Z" fill={id === 'sisi' ? '#d9a4af' : '#48534a'}/>}
+      <g transform={id === 'schalinka' ? 'translate(12 54)' : 'translate(0 54)'}>
+        {lips
+          ? <g transform={id === 'schalinka' && lips.ry > 10 ? 'scale(1 .72)' : undefined}>
+            <ellipse rx={lips.rx} ry={lips.ry} fill="#654443"/>
+            <path d={lips.detail} fill={mouth === 'teeth' ? 'white' : '#d99691'} stroke="none"/>
+          </g>
+          : <path d={emotion === 'unimpressed' ? 'M-18 5h36' : 'M-20-1Q0 12 20-1'} fill="none" strokeLinecap="round"/>}
+      </g>
+    </>}
     {id === 'sisi' && <path d="M-29-85l-5-25 21 11 14-20 13 20 21-11-5 25Z" fill="#edc86d"/>}
     {style.outfit === 'summer' && id !== 'sisi' && <><ellipse cy="-80" rx="106" ry="13" fill="#ecdca4"/><path d="M-63-84q4-74 65-57 54-16 61 57" fill="#f1e3b5"/></>}
     </g>

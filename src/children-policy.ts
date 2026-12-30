@@ -23,6 +23,8 @@ export interface ChildrenConfig {
   maximumAdPlaysPerDay?: number;
   adBreakEveryMinutes?: number;
   balanceShows?: boolean;
+  /** Caps a show's weekly target at the length of its library times this number. */
+  weeklyPlaysPerEpisode?: number;
   /** Between episodes and adjoining programmes, alternate the full ident with the corner logo animation. */
   identBetweenEpisodes?: boolean;
   boundaryToleranceSeconds?: number;
@@ -50,7 +52,7 @@ export function loadChildrenConfig(root: string): ChildrenConfig | undefined {
   const c = parse(fs.readFileSync(file, 'utf8')) as ChildrenConfig;
   validateAge(c.targetAgeYears, c.ageToleranceYears);
   if (c.boundaryToleranceSeconds !== undefined && (!Number.isFinite(c.boundaryToleranceSeconds) || c.boundaryToleranceSeconds<0 || c.boundaryToleranceSeconds>30)) throw new Error('Invalid children boundary tolerance');
-  for(const key of ['minimumFlexibleEpisodeSeconds','minimumEpisodeRepeatHours','maximumEpisodePlaysPerDay','maximumAdPlaysPerDay','adBreakEveryMinutes'] as const)if(c[key]!==undefined && (!Number.isFinite(c[key]) || c[key]!<0))throw new Error('Invalid children quality policy');
+  for(const key of ['minimumFlexibleEpisodeSeconds','minimumEpisodeRepeatHours','maximumEpisodePlaysPerDay','maximumAdPlaysPerDay','adBreakEveryMinutes','weeklyPlaysPerEpisode'] as const)if(c[key]!==undefined && (!Number.isFinite(c[key]) || c[key]!<0))throw new Error('Invalid children quality policy');
   if(c.balanceShows!==undefined && typeof c.balanceShows!=='boolean')throw new Error('Invalid show balance policy');
   if(c.identBetweenEpisodes!==undefined && typeof c.identBetweenEpisodes!=='boolean')throw new Error('Invalid ident policy');
   if (typeof c.enabled !== 'boolean' || !c.policies || !Array.isArray(c.slots)) throw new Error('Invalid children configuration');

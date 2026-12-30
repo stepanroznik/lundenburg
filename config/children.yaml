@@ -8,6 +8,8 @@ maximumEpisodePlaysPerDay: 2
 maximumAdPlaysPerDay: 3
 adBreakEveryMinutes: 30
 balanceShows: true
+# A small show gets no more airtime than its episodes fill at this many plays a week.
+weeklyPlaysPerEpisode: 1
 # Where two episodes or programmes touch, the full channel ident alternates with
 # the corner logo's unwrap animation (played by playout wherever no ident is planned).
 identBetweenEpisodes: true
@@ -23,7 +25,7 @@ policies:
     preferredSlotDurationMinutes: 15
     targetWeeklyAirtimeMinutes: 210
     energyLevel: moderate
-    nextDayRerun: true
+    nextDayRerun: false
   bobo-siebenschlaefer:
     recommendedAgeMin: 2
     recommendedAgeMax: 6
@@ -34,7 +36,7 @@ policies:
     preferredSlotDurationMinutes: 15
     targetWeeklyAirtimeMinutes: 420
     energyLevel: calm
-    nextDayRerun: true
+    nextDayRerun: false
   byl-jednou-jeden-zivot:
     recommendedAgeMin: 6
     recommendedAgeMax: 12
@@ -44,7 +46,7 @@ policies:
     preferredSlotDurationMinutes: 30
     targetWeeklyAirtimeMinutes: 210
     energyLevel: moderate
-    nextDayRerun: true
+    nextDayRerun: false
   miss-josi:
     recommendedAgeMin: 1
     recommendedAgeMax: 5
@@ -56,7 +58,7 @@ policies:
     preferredSlotDurationMinutes: 30
     targetWeeklyAirtimeMinutes: 420
     energyLevel: moderate
-    nextDayRerun: true
+    nextDayRerun: false
   ms-rachel:
     recommendedAgeMin: 1
     recommendedAgeMax: 5
@@ -68,7 +70,7 @@ policies:
     preferredSlotDurationMinutes: 30
     targetWeeklyAirtimeMinutes: 420
     energyLevel: moderate
-    nextDayRerun: true
+    nextDayRerun: false
   teletubbies:
     recommendedAgeMin: 1
     recommendedAgeMax: 5
@@ -78,7 +80,7 @@ policies:
     preferredSlotDurationMinutes: 30
     targetWeeklyAirtimeMinutes: 420
     energyLevel: calm
-    nextDayRerun: true
+    nextDayRerun: false
   bluey:
     recommendedAgeMin: 2
     recommendedAgeMax: 10
@@ -89,7 +91,7 @@ policies:
     preferredSlotDurationMinutes: 30
     targetWeeklyAirtimeMinutes: 840
     energyLevel: moderate
-    nextDayRerun: true
+    nextDayRerun: false
   bob-a-bobek:
     recommendedAgeMin: 3
     recommendedAgeMax: 10
@@ -479,37 +481,9 @@ slots:
   - time: 09:30
     minutes: 30
     showId: bluey
-  - time: 10:00
-    minutes: 30
-    showId: sendung-mit-dem-elefanten
-    rerunOf: 17:00
   - time: 11:00
     minutes: 30
     showId: tom-und-jerry
-  - time: 12:00
-    minutes: 30
-    showId: miss-josi
-    rerunOf: 08:00
-  - time: 12:30
-    minutes: 30
-    showId: teletubbies
-    rerunOf: 07:30
-  - time: 13:00
-    minutes: 30
-    showId: bluey
-    rerunOf: 09:30
-  - time: 13:30
-    minutes: 15
-    showId: bobo-siebenschlaefer
-    rerunOf: 07:00
-  - time: 13:45
-    minutes: 15
-    showId: kikaninchen
-    rerunOf: 07:15
-  - time: 14:00
-    minutes: 30
-    showId: bluey
-    rerunOf: 16:00
   - time: 16:00
     minutes: 30
     showId: bluey

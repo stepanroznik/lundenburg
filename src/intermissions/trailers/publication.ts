@@ -95,13 +95,16 @@ export async function approveTrailer(config: AppConfig, id: string, expectedDige
   } finally { fs.rmSync(temporary, { force: true }); }
 }
 
+/** Whether both the break and the announced programme are still where the booking says. */
+function scheduledAsBooked(config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>, { placement }: PublishedPlacement): boolean {
+  const slot = db.currentAt(placement.slotStartMs), target = db.currentAt(placement.targetStartMs);
+  return Boolean(slot && target && matchesTrailerPlacement(slot, target, placement, config.channel.timezone));
+}
+
 export function publishTrailers(config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>, plan: TrailerPlan, now = Date.now()): number {
   const approvals = readApprovals(config);
   const root = trailerRoot(config), output = path.join(root, 'published.json');
-  const stillScheduled = ({ placement }: PublishedPlacement) => {
-    const slot = db.currentAt(placement.slotStartMs), target = db.currentAt(placement.targetStartMs);
-    return slot && target && matchesTrailerPlacement(slot, target, placement, config.channel.timezone);
-  };
+  const stillScheduled = (published: PublishedPlacement) => scheduledAsBooked(config, db, published);
   let slots: PublishedPlacement[] = [];
   try {
     // Keep an imminent or already running trailer when refreshing a later
@@ -122,11 +125,11 @@ export function publishTrailers(config: AppConfig, db: Pick<LkpDatabase, 'curren
   return slots.length;
 }
 
-/** From each booked trailer to the end of the start it announces, for schedule updates to leave alone. */
-export function bookedTrailerTimes(config: AppConfig, now = Date.now()): Array<{ fromMs: number; toMs: number }> {
+/** From each trailer that will really air to the end of the start it announces, for schedule updates to leave alone. */
+export function bookedTrailerTimes(config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>, now = Date.now()): Array<{ fromMs: number; toMs: number }> {
   try {
     const file = path.join(trailerRoot(config), 'published.json');
-    return readPublished(file, fs.statSync(file)).filter(slot => slot.placement.slotEndMs > now)
+    return readPublished(file, fs.statSync(file)).filter(slot => slot.placement.slotEndMs > now && scheduledAsBooked(config, db, slot))
       .map(({ placement }) => ({ fromMs: placement.slotStartMs, toMs: placement.targetStartMs + 1 }));
   } catch { return []; }
 }
