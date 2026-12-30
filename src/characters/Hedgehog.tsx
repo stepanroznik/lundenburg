@@ -9,72 +9,98 @@ export const hedgehogParcels = [
   {x:-76,y:-161,size:.98,color:'#efb83d'},
   {x:-53,y:-207,size:.38,color:'#76bbd9'},
 ] as const;
-const ink='#3e3b34', fur='#b17a45', cream='#ffe0ad';
-const quillMarks=[[-137,-12],[-159,39],[-107,32],[-140,83],[-98,91],[-167,153],[-145,197],[-108,221],[-79,-44],[-43,38],[-65,-6]];
 
-/** The crown and back share one continuous quilled silhouette. */
-export function Hedgehog({frame,mouth='rest',wingFlap=0,parcels=3,look=0,tilt=0,emotion='happy',walk=false,stride,crouch=0,bend=0,rightHand,leftHand,rightProp,leftProp,rightPropAngle=0,leftPropAngle=0}:CharacterProps) {
-  const blink=frame%173>166,step=walk?Math.sin(stride??frame/5):0;
-  const open=mouth!=='rest'&&mouth!=='closed';
-  const near=rightHand??[105,158],far=leftHand??[39,160];
-  const paw=(hand:readonly[number,number],prop:ReactNode,angle:number,side:'near'|'far')=><g>
-    <path d={`M${side==='near'?90:22} 126Q${hand[0]+(side==='near'?15:-18)} ${hand[1]-22} ${hand[0]} ${hand[1]}`} stroke={ink} strokeWidth="31" fill="none"/>
-    <path d={`M${side==='near'?90:22} 126Q${hand[0]+(side==='near'?15:-18)} ${hand[1]-22} ${hand[0]} ${hand[1]}`} stroke="#fff0cf" strokeWidth="24" fill="none"/>
-    <g transform={`translate(${hand[0]} ${hand[1]}) rotate(${angle})`}>{prop}<ellipse rx="17" ry="19" fill={fur}/></g>
-  </g>;
-  return <g stroke={ink} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-    <g fill={fur}>
-      <path d={`M-45 240L${-49+step*13} ${278-Math.max(0,step)*9}M63 240L${65-step*13} ${278-Math.max(0,-step)*9}`} fill="none" stroke={ink} strokeWidth="28"/>
-      <path d={`M-45 240L${-49+step*13} ${278-Math.max(0,step)*9}M63 240L${65-step*13} ${278-Math.max(0,-step)*9}`} fill="none" stroke={fur} strokeWidth="21"/>
-      <ellipse cx={-46+step*13} cy={283-Math.max(0,step)*9} rx="35" ry="14"/>
-      <ellipse cx={67-step*13} cy={283-Math.max(0,-step)*9} rx="35" ry="14"/>
+const ink = '#334c49', fur = '#b17a45', cream = '#fff0cf';
+
+function Paw({side, hand, prop, angle}: {
+  side: 'left' | 'right';
+  hand: [number, number] | undefined;
+  prop: ReactNode;
+  angle: number;
+}) {
+  const right = side === 'right';
+  const [x, y] = hand ?? (right ? [79, 168] : [34, 169]);
+  const sleeve = right
+    ? `M70 111Q${107 + (x - 79) / 2} ${139 + (y - 168) / 2} ${x + 1} ${y - 3}`
+    : `M17 112Q${10 + (x - 34) / 2} ${148 + (y - 169) / 2} ${x - 3} ${y - 2}`;
+  return <g>
+    <path d={sleeve} strokeWidth="38" fill="none"/>
+    <path d={sleeve} stroke={cream} strokeWidth="31" fill="none"/>
+    <g transform={`translate(${x} ${y}) rotate(${angle})`}>
+      {prop}
+      <ellipse rx="19" ry="18" fill={fur}/>
     </g>
-    <g transform={`translate(0 ${walk?-Math.abs(step)*2:Math.sin(frame/49)*.5}) rotate(${bend} 0 265) translate(0 ${crouch*30}) scale(1 ${1-crouch*.11})`}>
-      <path d="M101-43Q106-72 94-99Q86-96 80-82Q69-101 42-107Q42-96 45-86Q21-104-14-109Q-11-93-2-83Q-27-101-59-101Q-55-89-49-81L-81-98-76-78-119-88-107-67-150-68-134-47-174-42-156-21-193-9-175 8-207 29-187 38-210 68-192 70-214 105-193 104-209 141-187 137-201 174-174 165-181 202-154 189-159 224-131 210-128 241-101 229-94 256-72 248-58 270Q-10 280-25 263Q60 221 65 127L49-30Z" fill="#9d6338"/>
-      <path d="M-178 116Q-183 29-119-31Q-83-66-29-49" fill="none" stroke="#c28b50" strokeWidth="15"/>
-      <g stroke="#714a2e" strokeWidth="2.6" fill="none">{quillMarks.map(([x,y],i)=><path key={i} d={`M${x!-7} ${y!-9}l7 19 11-15`}/>)}</g>
-      <path d="M-37-76l-6-12M17-78l-8-11M61-77l-8-12" fill="none" stroke="#bf8950" strokeWidth="4"/>
-      {hedgehogParcels.slice(0,parcels).map((p,i)=><Gift key={i} {...p}/>)}
-      {/* The green coat is broad at the shoulders and short above the feet. */}
-      <path d="M-31 85Q25 68 84 96Q101 152 115 251Q48 276-70 249L-67 174Z" fill="#275f46"/>
-      <path d="M26 106Q56 100 70 123L77 248Q42 268-5 256Q21 221 24 180Z" fill={cream}/>
-      <path d="M-51 239Q-18 258 11 254M87 116L103 241 79 248" fill="none" stroke="#eabe43" strokeWidth="5"/>
+  </g>;
+}
+
+function Face({frame, mouth, look, tilt, emotion}: Required<Pick<CharacterProps, 'frame' | 'mouth' | 'look' | 'tilt' | 'emotion'>>) {
+  const blink = frame % 173 > 166;
+  const gaze = Math.max(-4, Math.min(1.5, look * .5));
+  const brow = emotion === 'surprised' ? 'M-17-37q18-15 34 0'
+    : emotion === 'thinking' ? 'M-17-33l34-5' : 'M-17-35q19-8 34 0';
+  return <g transform={`rotate(${tilt} 25 68)`}>
+    <path d="M-26 48L-11 36-25 32-12 21-28 16Q-38-11-26-36Q-5-63 25-65L20-56Q39-66 60-62Q73-61 82-48Q87-20 107-15Q126-13 125 5Q122 40 95 59Q68 82 26 78Q-5 77-25 57L-15 49Z" fill="#ffe0ad"/>
+    <path d="M-28 16Q-68 14-65-14C-63-38-33-41-23-17" fill={fur}/>
+    <path d="M-38 4C-54 2-59-20-47-23Q-35-27-32-14Q-31-4-38 4Z" stroke="none" fill="#e8a08c"/>
+    <g transform="translate(53 -10)">
+      {blink ? <path d="M-19 2Q0-16 19 2" fill="none"/> : <>
+        <ellipse rx="19.5" ry="25.25" fill="#fffdfa" strokeWidth="3"/>
+        <g stroke="none">
+          <ellipse cx={4.5 + gaze} cy="2.5" rx="11" ry="16.5" fill="#293634"/>
+          <ellipse cx={7.5 + gaze} cy="-5" rx="4" ry="4.5" fill="white"/>
+        </g>
+      </>}
+      <path d={brow} transform="rotate(-5 0 -35)" fill="none"/>
+    </g>
+    <ellipse cx="27" cy="27" rx="15" ry="8" fill="#ef9e90" stroke="none"/>
+    <g transform="translate(117 -5)">
+      <ellipse rx="15" ry="12.5" fill="#303134"/>
+      <ellipse cy="-5" rx="6" ry="2.6" fill="#f6f0df" stroke="none"/>
+    </g>
+    {mouth === 'rest' || mouth === 'closed'
+      ? <path d="M68 35Q82 53 103 36M66 38L70 32" fill="none"/>
+      : <ellipse cx="85" cy="40" rx={mouth === 'round' ? 7 : 12} ry={mouth === 'open' ? 11 : 6} fill="#754238" strokeWidth="2.5"/>}
+  </g>;
+}
+
+/** Ježíšek's swept quills run from his crown to his heel behind the snowflake cape. */
+export function Hedgehog({
+  frame, mouth = 'rest', wingFlap = 0, parcels = 3, look = 0, tilt = 0, emotion = 'happy',
+  walk = false, stride, crouch = 0, bend = 0, rightHand, leftHand,
+  rightProp, leftProp, rightPropAngle = 0, leftPropAngle = 0,
+}: CharacterProps) {
+  const step = walk ? Math.sin(stride ?? frame / 5) : 0;
+  const liftLeft = Math.max(0, step) * 9, liftRight = Math.max(0, -step) * 9;
+  const legs = `M-49 241L${-52 + step * 13} ${281 - liftLeft}M49 241L${51 - step * 13} ${281 - liftRight}`;
+  const bob = walk ? -Math.abs(step) * 2 : Math.sin(frame / 49) * .5;
+  return <g stroke={ink} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+    <g fill={fur}>
+      <path d={legs} fill="none" strokeWidth="30"/>
+      <path d={legs} fill="none" stroke={fur} strokeWidth="22"/>
+      <ellipse cx={-47 + step * 13} cy={288 - liftLeft} rx="38" ry="17"/>
+      <ellipse cx={57 - step * 13} cy={288 - liftRight} rx="38" ry="17"/>
+    </g>
+    <g transform={`translate(0 ${bob}) rotate(${bend} 0 265) translate(0 ${crouch * 30}) scale(1 ${1 - crouch * .11})`}>
+      <path d="M82-45Q85-72 74-98Q65-94 61-81Q45-101 20-106Q20-95 25-86Q2-104-29-109Q-27-95-19-83Q-41-99-70-100L-59-80-111-94-98-75-143-82-125-56-154-51-141-33-179-23-162-6-185 13-168 23-189 51-172 55-190 85-176 88-188 121-169 112Q-167 144-181 173Q-164 166-155 154Q-151 189-165 217Q-144 206-137 192Q-132 228-148 254Q-122 249-113 234Q-104 254-109 275Q-76 271-49 246L-29 242Q56 177 44 14Z" fill="#9d6338"/>
+      <path d="M-28-76l-7-9M13-76l-7-9M53-74l-7-9" stroke="#c28b50" fill="none"/>
+      <path d="M-105-48l11 12 4-14M-77-62l11 12 4-14M-157 118l7 14 9-13M-131 156l6 15 11-13" stroke="#714a2e" strokeWidth="2.7" fill="none"/>
+      {hedgehogParcels.slice(0, parcels).map((p, i) => <Gift key={i} {...p}/>)}
+      <path d="M-48 83Q14 65 70 95Q93 161 100 258Q20 281-68 258L-62 144Z" fill="#275f46"/>
       {/* The wing root tucks underneath the cape at the shoulder seam. */}
-      <g transform={`translate(-32 105) rotate(${28-wingFlap*30})`} stroke="#c49751" strokeWidth="3.5">
-        <path d="M0 4C-4-34-34-81-70-102C-96-119-111-101-91-76L-76-57C-106-83-139-103-149-84C-160-62-124-34-107-23C-145-43-151-22-127-1L-108 12C-140 8-139 32-110 36L-72 41C-91 54-62 68-46 53Q-12 51 0 4Z" fill="#fff0cf"/>
-        <path d="M-78-77Q-18-24-12 13M-125-61Q-80-18-27 25M-111 1Q-72 26-40 31M-76 40Q-52 45-27 34" fill="none" strokeWidth="2.5"/>
+      <g transform={`translate(-48 104) rotate(${21 - wingFlap * 30}) scale(.91)`} stroke="#c49751">
+        <path d="M0 4C-4-34-34-81-70-102C-96-119-111-101-91-76L-76-57C-106-83-139-103-149-84C-160-62-124-34-107-23C-145-43-151-22-127-1L-108 12C-140 8-139 32-110 36L-72 41C-91 54-62 68-46 53Q-12 51 0 4Z" fill={cream}/>
+        <path d="M-78-77Q-18-24-12 13M-125-61Q-80-18-27 25M-111 1Q-72 26-40 31M-76 40Q-52 45-27 34" fill="none" strokeWidth="2.8"/>
       </g>
-      {/* Red cape; its cream edge returns directly to the collar. */}
-      <path d="M-35 83Q-65 125-104 180L-153 230Q-126 256-66 252Q-25 240-19 190Q-7 123 43 106Z" fill="#bf343e"/>
-      <path d="M-125 224Q-93 247-61 230Q-39 213-35 182Q-28 139 5 119" fill="none" stroke="#f0c34c" strokeWidth="5"/>
-      <path d="M-149 231Q-126 253-86 252Q-45 254-31 225Q-15 193-14 165Q-9 127 28 109" fill="none" stroke={ink} strokeWidth="23"/>
-      <path d="M-149 231Q-126 253-86 252Q-45 254-31 225Q-15 193-14 165Q-9 127 28 109" fill="none" stroke="#fff0cf" strokeWidth="16"/>
-      <g transform="translate(-76 188)" stroke="#f0c34c" strokeWidth="3" fill="none">
-        <path d="M0-19V19M-17-10L17 10M-17 10L17-10M-5-15L0-10 5-15M-5 15L0 10 5 15M-15-4L-10-4-11-10M15 4L10 4 11 10M-11 10L-10 4-15 4M11-10L10-4 15-4"/>
+      <path d="M-47 79Q-74 142-114 204Q-95 242-69 234Q-28 232-21 183Q-13 128 36 102Z" fill="#bf343e"/>
+      <path d="M-114 204Q-97 231-72 225Q-39 221-32 182Q-25 127 17 102L37 103Q-9 131-15 186Q-23 240-68 244Q-106 251-124 218Z" fill={cream}/>
+      <g transform="translate(-66 180)" stroke="#f0c34c" strokeWidth="3.3" fill="none">
+        {[0, 60, 120].map(a => <path key={a} transform={`rotate(${a})`} d="M0-21V21M-5-16L0-11 5-16M-5 16L0 11 5 16"/>)}
       </g>
-      {/* Smaller face inset into the quill-covered nape; the collar overlaps its base. */}
-      <g transform={`rotate(${tilt} 39 76) translate(-3 -11) translate(39 76) scale(.8772) translate(-39 -76)`}>
-        <path d="M-8 58L7 44-7 39 9 25-9 22Q-16 6-12-12Q-20-31-12-42Q11-68 57-68Q92-71 115-53Q121-20 143-15Q163-13 162 7Q160 44 130 68Q97 95 48 90Q13 90-8 68L3 56Z" fill={cream}/>
-        <path d="M-12 22Q-58 18-52-14Q-45-43-22-35Q-8-30-4-16" fill={fur}/>
-        <path d="M-25 9Q-46-1-36-20Q-25-28-12-10Z" fill="#e8a08c" stroke="none"/>
-        {blink?<path d="M61-10Q82-31 103-10" fill="none" strokeWidth="4.5"/>:<>
-          <ellipse cx="82" cy="-13" rx="22" ry="28" fill="#fffdf6"/>
-          <ellipse cx={87+Math.max(-4,Math.min(4,look*.5))} cy="-10" rx="13" ry="20" fill="#292f32" stroke="none"/>
-          <ellipse cx="91" cy="-20" rx="5" ry="6" fill="white" stroke="none"/>
-        </>}
-        <path d={emotion==='surprised'?'M66-49q16-19 32-5':emotion==='thinking'?'M65-43l29-4':'M65-47q16-13 31-4'} fill="none" strokeWidth="3.8"/>
-        <ellipse cx="54" cy="31" rx="18" ry="9" fill="#ef9e90" opacity=".8" stroke="none"/>
-        <ellipse cx="154" cy="-3" rx="17" ry="14" fill="#303134"/>
-        <ellipse cx="154" cy="-9" rx="7" ry="3" fill="#f6f0df" stroke="none"/>
-        {open?<ellipse cx="125" cy="49" rx={mouth==='round'?8:12} ry={mouth==='open'?11:6} fill="#754238" strokeWidth="2.5"/>:<path d="M104 43Q122 62 143 44" fill="none" strokeWidth="3.7"/>}
-        <path d="M105 40l-5 5" fill="none" strokeWidth="2.5"/>
-      </g>
-      <g transform="translate(0 -13)"><path d="M-33 73C-45 63-60 76-52 87C-68 93-58 110-44 108C-41 125-22 126-14 116C-4 131 14 129 20 119C34 133 51 128 57 118C72 129 89 118 86 109C104 117 120 103 112 93C130 90 125 72 111 76L88 88Q26 99-13 75Z" fill="#fff0cf"/></g>
-      <path d="M51 113L36 171 58 174 67 127 72 171 93 167 76 112Z" fill="#c43d43"/>
-      {paw(far,leftProp,leftPropAngle,'far')}
-      {paw(near,rightProp,rightPropAngle,'near')}
-      <path d="M66 102L74 117 91 119 79 131 82 148 66 140 51 148 54 131 42 119 59 117Z" fill="#f3c343" stroke="#587347" strokeWidth="4"/>
-      <path d="M66 110l5 11 11 1-9 8 2 10-9-5-9 5 2-10-8-8 11-1Z" fill="#ffdc6c" stroke="none"/>
+      <Paw side="right" hand={rightHand} prop={rightProp} angle={rightPropAngle}/>
+      <Paw side="left" hand={leftHand} prop={leftProp} angle={leftPropAngle}/>
+      <Face frame={frame} mouth={mouth} look={look} tilt={tilt} emotion={emotion}/>
+      <path d="M-38 55Q13 82 80 63C101 57 108 75 94 82C99 97 82 103 72 98C68 111 53 112 43 105C33 117 15 118 7 108C-7 118-24 114-27 103C-44 111-59 101-55 90C-74 88-73 70-61 68C-63 56-49 48-38 55Z" fill={cream}/>
+      <circle cx="52" cy="109" r="13" fill="#f3c343"/>
     </g>
   </g>;
 }

@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {Character, type CharacterProps} from '../src/characters/Character.js';
+import {hedgehogParcels} from '../src/characters/Hedgehog.js';
 import {DateTime} from 'luxon';
 import {availableDuring} from '../src/programming/availability.js';
 import {christmasSkits} from '../src/intermissions/christmas.js';
@@ -37,6 +41,27 @@ test('Jeschischek is a Czech seasonal cast member; weather still has exactly fou
   assert.equal(spokenNames('Jeschischek, Jeschischku!', 'cs'),'Ježíšek, Ježíšku!');
   for(const skit of christmasSkits)for(const line of skit.lines)assert.equal(line.language,presenter(line.speaker).language);
   assert.deepEqual(christmasSkits.map(s=>s.kind),['silent','silent','voiced','voiced']);
+});
+test('Ježíšek keeps the A2 eye, animated poses and shared gift grips', () => {
+  const pose = (props: Partial<CharacterProps>) => renderToStaticMarkup(
+    createElement(Character, {id: 'jeschischek', frame: 0, parcels: 0, ...props}),
+  );
+  const resting = pose({});
+  assert.match(resting, /rx="19.5" ry="25.25"/);
+  assert.match(resting, /cx="4.5" cy="2.5" rx="11" ry="16.5"/);
+  assert.doesNotMatch(pose({frame: 168}), /rx="11" ry="16.5"/);
+  const reaching = pose({
+    look: 6, mouth: 'open', wingFlap: 1, parcels: 4, rightHand: [117, 128],
+    rightProp: createElement('g', {id: 'star'}), rightPropAngle: 90,
+  });
+  assert.match(reaching, /cx="6" cy="2.5" rx="11" ry="16.5"/);
+  assert.match(reaching, /fill="#754238"/);
+  assert.match(reaching, /translate\(117 128\) rotate\(90\)"><g id="star"/);
+  assert.match(reaching, /translate\(-48 104\) rotate\(-9\)/);
+  for (const {x, y, size} of hedgehogParcels) {
+    const anchor = `translate(${x} ${y}) scale(${size})`;
+    assert.ok(reaching.includes(anchor) && !resting.includes(anchor));
+  }
 });
 test('silent Christmas films use no speech/network even when paid mode is selected',async()=>{
   const fetch=globalThis.fetch;globalThis.fetch=async()=>{throw new Error('Unexpected paid request');};
