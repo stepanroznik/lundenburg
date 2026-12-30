@@ -56,7 +56,7 @@ test('the audio job does not start during a weather render and stops cleanly whe
 
 test('every weather start time is accepted by the generator and leaves the forecast valid in its slot', () => {
   const c = loadWeatherConfig();
-  const timer = fs.readFileSync(path.resolve('deploy/systemd/lkp-weather.timer'), 'utf8');
+  const timer = fs.readFileSync(path.resolve('deploy/systemd/lkp-weather-afternoon.timer'), 'utf8');
   const script = fs.readFileSync(path.resolve('scripts/set-weather-times.sh'), 'utf8');
   const calendar = (text: string) => [...text.matchAll(/^OnCalendar=(\*.+)$/gm)].map(match => match[1]);
   assert.deepEqual(calendar(script), calendar(timer));
