@@ -55,9 +55,10 @@ The CLI automatically uses `runtime/tools/yt-dlp/bin/yt-dlp` when present, so th
 ## YouTube attestation and cookies
 
 For YouTube playback attestation and account authentication, use the maintained
-ad downloader. It uses the `mweb`/`web_safari` clients and the upstream-listed
-BgUtils PO-token provider, bound only to `127.0.0.1:4416`. Tokens stay in memory
-and helper output is discarded. Install its isolated dependencies with:
+ad downloader. It asks yt-dlp's default clients as well as `mweb`/`web_safari`,
+because YouTube may offer the latter two only a 360p file. It uses the
+upstream-listed BgUtils PO-token provider, bound only to `127.0.0.1:4416`. Tokens
+stay in memory and helper output is discarded. Install its isolated dependencies with:
 
 ```bash
 LKP_DENO=/path/to/deno bash scripts/setup-youtube-ads.sh
