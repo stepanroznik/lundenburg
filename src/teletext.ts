@@ -2,10 +2,10 @@ import type { TeletextPage } from './teletext-pages.js';
 import type { TeletextCue, TeletextSubtitles } from './teletext-subtitles.js';
 
 const teletextPid = 0x130;
-const pmtPid = 0x1000; // FFmpeg's fixed single-service PMT PID.
-const videoPid = 0x100; // Explicit FFmpeg stream mapping in playout.
-const nullPid = 0x1fff;
-const packetBytes = 188;
+export const pmtPid = 0x1000; // FFmpeg's fixed single-service PMT PID.
+export const videoPid = 0x100; // Explicit FFmpeg stream mapping in playout.
+export const nullPid = 0x1fff;
+export const packetBytes = 188;
 const hamming = [0x15, 0x02, 0x49, 0x5e, 0x64, 0x73, 0x38, 0x2f, 0xd0, 0xc7, 0x8c, 0x9b, 0xa1, 0xb6, 0xfd, 0xea];
 
 function reverseByte(value: number): number {
@@ -120,12 +120,12 @@ const stream = Buffer.from([0x06, 0xe0 | (teletextPid >> 8), teletextPid & 255, 
   0x64, 0x65, 0x75, 0x22, 0x00, // deu, schedule page 200
   0x6d, 0x75, 0x6c, 0x10, 0x88]); // mul, subtitle page 888
 
-function payloadAt(packet: Buffer): number {
+export function payloadAt(packet: Buffer): number {
   if (!(packet[3]! & 0x10)) return packetBytes;
   return packet[3]! & 0x20 ? 5 + packet[4]! : 4;
 }
 
-function videoPts(packet: Buffer): number | undefined {
+export function videoPts(packet: Buffer): number | undefined {
   const at = payloadAt(packet);
   if (!(packet[1]! & 0x40) || at + 14 > packetBytes || packet[at] !== 0 || packet[at + 1] !== 0 || packet[at + 2] !== 1 ||
       !(packet[at + 7]! & 0x80)) return;
