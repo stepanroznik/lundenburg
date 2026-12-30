@@ -145,7 +145,7 @@ const INSERTS: { who: Cast; base: Stroke[]; adds: Stroke[]; crayon: string }[] =
 
 const TABLE_TOP = 700, ACTOR_Y = 548, AS = .85, JEZ_X = 1765, JEZ_Y = 860 - 305 * .85;
 type Cam = { x: number; y: number; z: number };
-const wide: Cam = { x: 1250, y: 600, z: 1.42 };
+const wide: Cam = { x: 1205, y: 600, z: 1.38 };
 const medium = (x: number, y = 610): Cam => ({ x, y, z: 2.05 });
 
 function Table({ papers }: { papers: Partial<Record<Cast, Stroke[]>> }) {
@@ -213,7 +213,7 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   else if (cueIndex === 10) cam = { x: (SEATS.schalinka + JEZ_X) / 2, y: 590, z: 1.7 };
   else if (cueIndex === 12) cam = medium(SEATS.sisi, 600);
   else if (cueIndex === 13) cam = { x: JEZ_X - 110, y: JEZ_Y + 70, z: 2.0 };
-  else if (cueIndex === 0) cam = { x: 1250 + 80 * smooth((t - cueAt(0)) / 6), y: 600, z: 1.42 + .1 * smooth((t - cueAt(0)) / 6) };
+  else if (cueIndex === 0) cam = { x: 1205 + 60 * smooth((t - cueAt(0)) / 6), y: 600, z: 1.38 + .1 * smooth((t - cueAt(0)) / 6) };
 
   // Envelope and the final drawing.
   const giving = cueIndex === 10, gaveAt = cueAt(10) + cueLen(10) * .7;
@@ -232,7 +232,7 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
         const hands = holding ? { leftHand: [-122, 205] as P, rightHand: [122, 205] as P } : isS && giving && t > cueAt(10) + .4 ? { rightHand: [190, 120] as P, rightProp: envelope } : {};
         const lookAt = speaker === 'jeschischek' || cueIndex >= 10 ? 5 : speaker && speaker !== who ? (SEATS[speaker as Cast] ?? JEZ_X) > SEATS[who] ? 4 : -4 : 0;
         return <g key={who}>
-          <Actor film={film} frame={frame + i * 29} id={who} x={SEATS[who]} y={ACTOR_Y - proud * 105} scale={AS} shadow={false} arm={70} leftArm={-4}
+          <Actor film={film} frame={frame} freeze={frame + i * 29} id={who} x={SEATS[who]} y={ACTOR_Y - proud * 105} scale={AS} shadow={false} arm={70} leftArm={-4}
             {...hands} {...(holding ? { tilt: Math.sin(t * 2) * 3 } : {})} look={holding ? 0 : lookAt} emotion="happy" outfit={who === 'haluschka' ? 'scarf' : 'everyday'}/>
           {holding && <g transform={`translate(${SEATS[who]} ${ACTOR_Y - 105 + 205 * AS}) scale(${AS * .24}) rotate(${Math.sin(t * 3) * 2})`}><Paper strokes={papers[who] ?? []}/></g>}
         </g>;
