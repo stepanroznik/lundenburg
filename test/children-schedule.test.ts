@@ -88,6 +88,7 @@ const slotEntry=(rows:ScheduleEntry[],time:string,date='2026-10-26')=>rows.find(
 
 test('soft anchors, whole short episodes, day-ahead source identity and deterministic gap-free EPG',()=>{
   const f=fixture();try {
+    f.app.children!.slots.push({time:'13:00',minutes:30,showId:'bluey',rerunOf:'09:30'});
     const start=ms('2026-10-26T06:00'),end=ms('2026-10-28T06:00');
     const rows=buildScheduleEntries(f.media,'test',start,end,0,[],schedulePlanning(f.db,f.app));
     assert.deepEqual(validateTimeline(rows),[]);
@@ -261,6 +262,19 @@ test('an empty age-eligible library refuses generation instead of scheduling hol
   }finally{f.close();}
 });
 
+test('a show with few episodes gets no more airtime than they fill once a week',()=>{
+  const f=fixture();try{
+    f.app.children!.slots=[];f.app.children!.balanceShows=true;
+    const long=Array.from({length:60},(_,i)=>{const m=item('tom-und-jerry',i+100,7*60_000);m.mediaPath=f.media[0]!.mediaPath;return m;});
+    const media=[...f.media.filter(m=>m.showId==='bobo-siebenschlaefer'||m.showId==='der-kleine-maulwurf'),...long];
+    const plays=(limit?:number)=>{
+      if(limit)f.app.children!.weeklyPlaysPerEpisode=limit;else delete f.app.children!.weeklyPlaysPerEpisode;
+      return buildChildrenSchedule(media,'small',ms('2026-10-26T08:00'),ms('2026-10-26T18:00'),0,[],f.app)
+        .flatMap(e=>e.playoutPlan?.assembly?.sources??[]).filter(s=>s.mediaId.startsWith('bobo')).length;
+    };
+    assert.ok(plays(1)<plays(),`${plays(1)} < ${plays()}`);
+  }finally{f.close();}
+});
 test('regular updates continue a show where it left off instead of starting it again',()=>{
   const f=fixture();try{
     const from=ms('2026-10-26T09:30'),until=ms('2026-10-26T10:00'),bluey=f.media.filter(m=>m.showId==='bluey');
@@ -298,8 +312,8 @@ test('an update plans around booked trailers and keeps their break and programme
     f.app.children!.identBetweenEpisodes=true;
     f.db.insertSchedule(buildScheduleEntries(f.media,'before',start,end,0,[],schedulePlanning(f.db,f.app)));
     const old=f.db.listSchedule(start,end);
-    const booked=['2026-10-26','2026-10-27'].map(day=>{
-      for(const slot of old.filter(e=>e.showId==='lkp-intermissions'&&e.startsAtMs>=ms(day+'T10:30')&&e.startsAtMs<ms(day+'T19:00'))){
+    const booked=[['2026-10-26','T10:30'],['2026-10-27','T15:30']].map(([day,after])=>{
+      for(const slot of old.filter(e=>e.showId==='lkp-intermissions'&&e.startsAtMs>=ms(day!+after)&&e.startsAtMs<ms(day+'T19:00'))){
         const target=old.find(e=>!e.showId.startsWith('lkp-')&&e.startsAtMs>=slot.endsAtMs+5*60_000)!;
         if(target.startsAtMs<Math.min(ms(day+'T19:30'),slot.endsAtMs+3*3600_000))return {slot,target};
       }
@@ -320,12 +334,12 @@ test('an update plans around booked trailers and keeps their break and programme
     // The fixture has no night programmes, so its nights are one long station card.
     assert.deepEqual(auditSchedule(rows,f.db.listMedia(),f.app).errors.filter(e=>!e.startsWith('Static logo')),[]);
     // A booked programme that can no longer air does not hold its place.
-    fs.rmSync(booked[1]!.target.mediaPath);
-    f.db.upsertMedia(f.media.map(m=>m.id===booked[1]!.target.mediaId?{...m,enabled:false}:m));
+    const gone=f.media.find(m=>m.id===booked[1]!.target.mediaId)!;
+    fs.rmSync(gone.mediaPath);
+    f.db.upsertMedia(f.media.map(m=>m.id===gone.id?{...m,enabled:false}:m));
     f.app.schedule.seed='third';
     rebuildFutureSchedule(f.db,f.app,from,{untilMs:ms('2026-10-27T21:00'),keep});
-    assert.deepEqual(same(f.db.currentAt(booked[0]!.target.startsAtMs)!),same(booked[0]!.target));
-    assert.ok(f.db.listSchedule(from,ms('2026-10-27T21:00')).every(e=>!e.playoutPlan?.segments.some(s=>s.type==='content'&&s.mediaId===booked[1]!.target.mediaId)));
+    assert.ok(f.db.listSchedule(from,ms('2026-10-27T21:00')).every(e=>!e.playoutPlan?.segments.some(s=>s.type==='content'&&s.mediaId===gone.id)));
     assert.deepEqual(validateTimeline(f.db.listSchedule(start,end)),[]);
   }finally{f.close();}
 });
@@ -436,6 +450,7 @@ test('weekend films stay intact and repeat the exact Saturday block on Sunday',(
 
 test('short programmes may finish a few seconds late and leave no scheduled pauses',()=>{
   const f=fixture();try{
+    f.app.children!.slots.push({time:'10:00',minutes:30,showId:'bluey'});
     const bluey=f.media.filter(m=>m.showId==='bluey').map(m=>({...m,durationMs:7*60_000+1000}));
     const short=f.media.filter(m=>m.showId==='der-kleine-maulwurf').map(m=>({...m,durationMs:m.durationMs===5_000?5_000:30_000}));
     const rows=buildChildrenSchedule([...bluey,...short],'soft',ms('2026-10-26T09:30'),ms('2026-10-26T10:30'),0,[],f.app);

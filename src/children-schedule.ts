@@ -81,7 +81,10 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   const localDate=(at:number)=>DateTime.fromMillis(at,{zone}).toISODate()!;
   const library = catalogue.filter(m => eligibleFor(m,'lkp',config.station,startMs) && ageEligible(m,c) && exists(m.mediaPath) && Number.isSafeInteger(m.durationMs) && m.durationMs > 0);
   if(!library.length) throw new Error('No playable age-eligible children programmes; preserve the existing schedule');
-  const showWeights=new Map(library.map(m=>[m.showId,policy(m).targetWeeklyAirtimeMinutes]));
+  const libraryMinutes=new Map<string,number>();
+  for(const m of library)libraryMinutes.set(m.showId,(libraryMinutes.get(m.showId)??0)+clock(m).durationMs/60_000);
+  const weeklyTarget=(m:MediaItem)=>Math.min(policy(m).targetWeeklyAirtimeMinutes,c.weeklyPlaysPerEpisode?libraryMinutes.get(m.showId)!*c.weeklyPlaysPerEpisode:Infinity);
+  const showWeights=new Map(library.map(m=>[m.showId,weeklyTarget(m)]));
   const targetWeight=[...showWeights.values()].reduce((a,b)=>a+b,0);
   const clips=fillers?.clips ?? readRotationLibrary(config);
   const adOutro=defaultIntermission(clips.filter(clip=>exists(clip.mediaPath)));
@@ -274,7 +277,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       const language=m.audioLanguage ?? m.defaultLanguage ?? '', targets=config.schedule.spokenLanguageTargets;
       const languageDebt=targets && Object.hasOwn(targets,language) ? ((total+30*60_000)*targets[language as keyof typeof targets]-(spoken.get(language) ?? 0))/600_000 : 0;
       const value=(p.schedulingPriority==='flagship' ? .5 : p.schedulingPriority==='regular' ? .25 : 0) + (p.preferredDayparts[part] ?? 0)*2 + (part==='bedtime' ? p.energyLevel==='calm'?8:p.energyLevel==='high'?-12:0 : 0) +
-        (c.balanceShows ? ((weeklyTotal+budget)*p.targetWeeklyAirtimeMinutes/Math.max(1,targetWeight)-airtime*60_000)/1_800_000 : Math.max(-3,1-airtime/Math.max(1,p.targetWeeklyAirtimeMinutes))*3) + languageDebt - (previousShow===m.showId ? 4:0);
+        (c.balanceShows ? ((weeklyTotal+budget)*weeklyTarget(m)/Math.max(1,targetWeight)-airtime*60_000)/1_800_000 : Math.max(-3,1-airtime/Math.max(1,weeklyTarget(m)))*3) + languageDebt - (previousShow===m.showId ? 4:0);
       const group=scored.get(key)??new Map<object,number>();group.set(p,value);scored.set(key,group);return value;
     };
     const scores=new Map(candidates.map(m=>[m.id,score(m)]));
