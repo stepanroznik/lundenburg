@@ -47,10 +47,26 @@ export function christmasMapCue(film: Film, mark: ChristmasMapMark) {
   if (index < 0) throw new Error(`Christmas map line missing: ${christmasMapMarks[mark]}`);
   return index;
 }
+export type MapSlide = 'europe' | 'czech' | 'slovakia' | 'christkind' | 'germany' | 'finland' | 'poland' | 'tio' | 'tio-feed' | 'tio-blanket' | 'tio-treats' | 'ending';
+/** The projector room: when each slide clunks in, and the beats of the taps, the treats and the navigation star. */
 export function christmasMapBeats(film: Film) {
-  const cue = (mark: ChristmasMapMark) => (film.cues[christmasMapCue(film, mark)]?.from ?? 0) / film.fps;
-  const star = film.cues[christmasMapCue(film, 'star')]!;
+  const at = (mark: ChristmasMapMark) => film.cues[christmasMapCue(film, mark)]!;
+  const start = (mark: ChristmasMapMark) => at(mark).from / film.fps;
+  const end = (mark: ChristmasMapMark) => (at(mark).from + at(mark).frames) / film.fps;
+  const intro = film.cues[1]!, introStart = intro.from / film.fps, introLength = intro.frames / film.fps;
+  const taps = [1.65, 2.35, 3.05].map(t => start('taps') + t), treats = start('taps') + 4.96;
+  const feeding = start('feeding'), feedLength = end('feeding') - feeding;
+  // "Koukej na moji kouzelnou mapu!" begins about two thirds into his second line.
+  const slides: { at: number; slide: MapSlide }[] = [
+    { at: introStart + introLength * .64, slide: 'europe' },
+    { at: start('czech') - .2, slide: 'czech' }, { at: start('slovakia') + .3, slide: 'slovakia' },
+    { at: start('christkind') + .3, slide: 'christkind' }, { at: start('germany') + .3, slide: 'germany' },
+    { at: start('finland') - .2, slide: 'finland' }, { at: start('poland') - .2, slide: 'poland' },
+    { at: start('tio') - .2, slide: 'tio' }, { at: feeding - .2, slide: 'tio-feed' },
+    { at: feeding + feedLength * .48, slide: 'tio-blanket' }, { at: treats, slide: 'tio-treats' },
+    { at: start('ending') + .3, slide: 'ending' },
+  ];
+  const projectorOff = start('star') + .3;
   // The star swings round in the pause after "správný směr", before Schalinka's reply.
-  return { taps: [1.65, 2.35, 3.05].map(t => cue('taps') + t),
-    treats: cue('taps') + 4.96, starTurns: (star.from + star.frames) / film.fps + .6 };
+  return { slides, projectorOn: slides[0]!.at, projectorOff, taps, treats, starTurns: end('star') + .6 };
 }

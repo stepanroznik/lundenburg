@@ -35,9 +35,11 @@ export function effectsFor(f: Film): Effect[] {
     case 'christmas-letters': tone(cue(10),880,1,.025,0,0);break;
     case 'christmas-map': {
       const beats=christmasMapBeats(f);
-      for(const at of beats.taps)foley('wood',at,.1,.04,220);
-      tone(beats.treats,130,.3,.045,0,-.5);
-      for(let i=0;i<3;i++)tone(beats.treats+.25+i*.2,620+i*140,.32,.035,0,0);
+      // The slide projector: a clunk for every slide, and for switching it on and off.
+      for(const {at} of beats.slides)foley('wood',at-.04,.07,.05,120);
+      foley('wood',beats.projectorOff-.04,.07,.05,110);
+      for(const at of beats.taps)foley('wood',at,.08,.03,300);
+      tone(beats.treats+.25,620,.32,.03,0,0);tone(beats.treats+.45,760,.32,.03,0,0);tone(beats.treats+.65,900,.32,.03,0,0);
       tone(beats.starTurns,370,.25,.025,0,-.4);break;
     }
     case 'ident': break; // Composed music instead of effects: see ident-music.ts.

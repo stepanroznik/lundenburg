@@ -4,19 +4,19 @@ import { Actor } from './Actor.js';
 import { smooth, ink } from './Scenery.js';
 import { Room } from './FireplaceFilm.js';
 
-type P = [number, number];
-type Stroke = { pts: P[]; color: string; w?: number };
+export type P = [number, number];
+export type Stroke = { pts: P[]; color: string; w?: number };
 
 // ---- Crayon drawings: wobbly polylines in paper units (-500..500 by -320..320) ----
-const wob = (p: P, i: number, k = 5): P => [p[0] + Math.sin(i * 1.7 + p[1] * .05) * k, p[1] + Math.cos(i * 2.3 + p[0] * .04) * k];
-const line = (a: P, b: P, n = 8): P[] => Array.from({ length: n + 1 }, (_, i) => wob([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n], i, 3));
-const poly = (pts: P[]): P[] => pts.flatMap((p, i) => i ? line(pts[i - 1]!, p, 6).slice(1) : [p]);
-const ring = (cx: number, cy: number, rx: number, ry = rx, turns = 1.08, n = 26): P[] => Array.from({ length: n + 1 }, (_, i) => { const a = -Math.PI / 2 + i / n * Math.PI * 2 * turns; return wob([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry], i, 2.5); });
-const wave = (x0: number, x1: number, y: number, amp: number, waves: number, n = 40): P[] => Array.from({ length: n + 1 }, (_, i) => { const x = x0 + (x1 - x0) * i / n; return wob([x, y + Math.sin(i / n * Math.PI * 2 * waves) * amp], i, 2); });
-const zig = (x0: number, x1: number, y: number, h: number, teeth: number): P[] => Array.from({ length: teeth * 2 + 1 }, (_, i) => [x0 + (x1 - x0) * i / (teeth * 2), y - (i % 2 ? h : 0)] as P);
-const S = (pts: P[], color: string, w = 13): Stroke => ({ pts, color, w });
+export const wob = (p: P, i: number, k = 5): P => [p[0] + Math.sin(i * 1.7 + p[1] * .05) * k, p[1] + Math.cos(i * 2.3 + p[0] * .04) * k];
+export const line = (a: P, b: P, n = 8): P[] => Array.from({ length: n + 1 }, (_, i) => wob([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n], i, 3));
+export const poly = (pts: P[]): P[] => pts.flatMap((p, i) => i ? line(pts[i - 1]!, p, 6).slice(1) : [p]);
+export const ring = (cx: number, cy: number, rx: number, ry = rx, turns = 1.08, n = 26): P[] => Array.from({ length: n + 1 }, (_, i) => { const a = -Math.PI / 2 + i / n * Math.PI * 2 * turns; return wob([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry], i, 2.5); });
+export const wave = (x0: number, x1: number, y: number, amp: number, waves: number, n = 40): P[] => Array.from({ length: n + 1 }, (_, i) => { const x = x0 + (x1 - x0) * i / n; return wob([x, y + Math.sin(i / n * Math.PI * 2 * waves) * amp], i, 2); });
+export const zig = (x0: number, x1: number, y: number, h: number, teeth: number): P[] => Array.from({ length: teeth * 2 + 1 }, (_, i) => [x0 + (x1 - x0) * i / (teeth * 2), y - (i % 2 ? h : 0)] as P);
+export const S = (pts: P[], color: string, w = 13): Stroke => ({ pts, color, w });
 
-const RED = '#e0453f', BLUE = '#3d7fd0', GREEN = '#3f9a4f', YELLOW = '#f2b51c', BROWN = '#8a5a35', PINK = '#e77fae', ORANGE = '#f08a2c', PURPLE = '#8a62c9', GREY = '#6b7378';
+export const RED = '#e0453f', BLUE = '#3d7fd0', GREEN = '#3f9a4f', YELLOW = '#f2b51c', BROWN = '#8a5a35', PINK = '#e77fae', ORANGE = '#f08a2c', PURPLE = '#8a62c9', GREY = '#6b7378';
 
 const knurpsiTrain: Stroke[] = [
   S(poly([[-330, -10], [-330, -150], [-200, -150], [-200, -90], [-120, -90], [-120, -10], [-330, -10]]), RED),
@@ -51,7 +51,7 @@ const schalinkaCrayons: Stroke[] = [
   S(poly([[40, 140], [0, 200], [30, 220]]), GREEN, 10),
 ];
 /** A smooth hand-drawn curve through the given points (Catmull-Rom), with only a slight wobble. */
-const curve = (pts: P[], n = 8, k = 1.2): P[] => {
+export const curve = (pts: P[], n = 8, k = 1.2): P[] => {
   const out: P[] = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const p0 = pts[Math.max(0, i - 1)]!, p1 = pts[i]!, p2 = pts[i + 1]!, p3 = pts[Math.min(pts.length - 1, i + 2)]!;
@@ -63,15 +63,15 @@ const curve = (pts: P[], n = 8, k = 1.2): P[] => {
   }
   return out;
 };
-const circle = (cx: number, cy: number, rx: number, ry = rx, n = 30): P[] => Array.from({ length: n + 2 }, (_, i) => { const a = -Math.PI / 2 + i / n * Math.PI * 2; return wob([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry], i, 1); });
+export const circle = (cx: number, cy: number, rx: number, ry = rx, n = 30): P[] => Array.from({ length: n + 2 }, (_, i) => { const a = -Math.PI / 2 + i / n * Math.PI * 2; return wob([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry], i, 1); });
 /** A scalloped cloud outline: Haluschka's fleece. */
-const cloud = (cx: number, cy: number, r: number, bumps = 10): P[] => Array.from({ length: bumps * 6 + 1 }, (_, i) => {
+export const cloud = (cx: number, cy: number, r: number, bumps = 10): P[] => Array.from({ length: bumps * 6 + 1 }, (_, i) => {
   const a = -Math.PI / 2 + i / (bumps * 6) * Math.PI * 2, rr = r * (1 + .12 * Math.abs(Math.sin(i / 6 * Math.PI)));
   return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr] as P;
 });
-const dot = (x: number, y: number, color = '#283f3d', w = 14): Stroke => S([[x, y], [x + 1, y + 1]], color, w);
-const smile = (x: number, y: number, w: number, color = '#283f3d'): Stroke => S(curve([[x - w, y], [x, y + w * .55], [x + w, y]], 5, .5), color, 7);
-const flake = (x: number, y: number, r: number): Stroke[] => [0, 60, 120].map(a => { const c = Math.cos(a * Math.PI / 180) * r, d = Math.sin(a * Math.PI / 180) * r; return S([[x - c, y - d], [x + c, y + d]], BLUE, 6); });
+export const dot = (x: number, y: number, color = '#283f3d', w = 14): Stroke => S([[x, y], [x + 1, y + 1]], color, w);
+export const smile = (x: number, y: number, w: number, color = '#283f3d'): Stroke => S(curve([[x - w, y], [x, y + w * .55], [x + w, y]], 5, .5), color, 7);
+export const flake = (x: number, y: number, r: number): Stroke[] => [0, 60, 120].map(a => { const c = Math.cos(a * Math.PI / 180) * r, d = Math.sin(a * Math.PI / 180) * r; return S([[x - c, y - d], [x + c, y + d]], BLUE, 6); });
 
 /** Haluschka, wrapped up to the nose in a long striped scarf whose end hangs down with fringes. */
 const haluschkaScarf: Stroke[] = [
@@ -88,8 +88,8 @@ const haluschkaScarf: Stroke[] = [
   S(curve([[-130, 30], [-150, 160], [-145, 250], [40, 250], [60, 160], [45, 30]], 8, .8), PURPLE, 12),
   ...flake(-360, -200, 34), ...flake(330, -230, 28), ...flake(-380, 140, 26), ...flake(380, 80, 32),
 ];
-const STAR_PTS = (cx: number, cy: number, r: number): P[] => Array.from({ length: 11 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr] as P; });
-const body = (x: number, top: number, color: string, w = 44): Stroke => S(curve([[x - w * .55, top], [x - w, 215], [x + w, 215], [x + w * .55, top]], 6, .6), color, 12);
+export const STAR_PTS = (cx: number, cy: number, r: number): P[] => Array.from({ length: 11 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr] as P; });
+export const body = (x: number, top: number, color: string, w = 44): Stroke => S(curve([[x - w * .55, top], [x - w, 215], [x + w, 215], [x + w * .55, top]], 6, .6), color, 12);
 /** The fifth letter: all five by the tree, drawn together. Knurpsi starts with his bridge; each adds themselves; Schalinka adds Ježíšek. */
 const groupParts: Stroke[][] = [
   // Knurpsi: his bridge (out of place, on purpose), then himself
@@ -122,7 +122,7 @@ const fiveByTheTree = groupParts.flat();
 
 const lengthOf = (pts: P[]) => pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - pts[i - 1]![0], p[1] - pts[i - 1]![1]) : 0, 0);
 /** Strokes drawn up to a fraction of their total length; also reports where the crayon tip is. */
-function partial(strokes: Stroke[], progress: number): { strokes: Stroke[]; tip: P | undefined } {
+export function partial(strokes: Stroke[], progress: number): { strokes: Stroke[]; tip: P | undefined } {
   const total = strokes.reduce((s, st) => s + lengthOf(st.pts), 0);
   let budget = total * Math.max(0, Math.min(1, progress)), tip: P | undefined;
   const out: Stroke[] = [];
@@ -140,13 +140,13 @@ function partial(strokes: Stroke[], progress: number): { strokes: Stroke[]; tip:
   return { strokes: out, tip };
 }
 const pathOf = (pts: P[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
-function Crayon({ strokes }: { strokes: Stroke[] }) {
+export function Crayon({ strokes }: { strokes: Stroke[] }) {
   return <g filter="url(#crayon-grain)" fill="none" strokeLinecap="round" strokeLinejoin="round">
     {strokes.map((s, i) => <g key={i}><path d={pathOf(s.pts)} stroke={s.color} strokeWidth={s.w ?? 13} opacity=".88"/>
       <path d={pathOf(s.pts)} stroke="#fff" strokeWidth={(s.w ?? 13) * .25} opacity=".22" transform="translate(2 -2)"/></g>)}
   </g>;
 }
-function CrayonDefs() {
+export function CrayonDefs() {
   return <filter id="crayon-grain" x="-5%" y="-5%" width="110%" height="110%">
     <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4" result="noise"/>
     <feDisplacementMap in="SourceGraphic" in2="noise" scale="5" xChannelSelector="R" yChannelSelector="G"/>

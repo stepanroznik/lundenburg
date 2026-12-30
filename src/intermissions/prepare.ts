@@ -62,7 +62,7 @@ function cutRecording(asset: Film['cues'][number]['asset'], text: string, phrase
   const end = Math.min(asset.duration, a.character_end_times_seconds[index + word.length - 1]! + .2);
   const audio = asset.audio.replace(/speech\.wav$/, `cut-${cacheSafe(phrase)}-v1.wav`);
   const file = path.join('runtime/weather/public', audio);
-  if (!fs.existsSync(file)) execFileSync('ffmpeg', ['-v','error','-nostdin','-i',path.join('runtime/weather/public',asset.audio),'-af',`atrim=end=${end},afade=t=out:st=${Math.max(0, end - .1)}:d=.1`,'-ar','48000','-ac','2',file]);
+  if (!fs.existsSync(file)) execFileSync('ffmpeg', ['-v','error','-nostdin','-i',path.join('runtime/weather/public',asset.audio),'-af',`atrim=end=${end},afade=t=out:st=${Math.max(0, end - .1)}:d=0.1`,'-ar','48000','-ac','2',file]);
   return { asset: { ...asset, key: `${asset.key}-cut`, audio, duration: end, cues: asset.cues.filter(c => c.start < end).map(c => ({ ...c, end: Math.min(c.end, end) })) }, text: kept };
 }
 const cacheSafe = (s: string) => s.normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();

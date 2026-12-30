@@ -58,7 +58,7 @@ function ScrollArm({ x, top }: { x: number; top: number }) {
  * A camelback couch in two layers: 'back' (frame, plump back pillows, seat tops) behind the sitters,
  * 'front' (rounded seat fronts with piping, scroll arms, base and turned feet) in front of them.
  */
-function Couch({ x, seatCount, seatW, part, h = 1 }: { x: number; seatCount: number; seatW: number; part: 'back' | 'front'; h?: number }) {
+export function Couch({ x, seatCount, seatW, part, h = 1 }: { x: number; seatCount: number; seatW: number; part: 'back' | 'front'; h?: number }) {
   const l = x - seatCount * seatW / 2, r = x + seatCount * seatW / 2, top = SEAT_TOP - 330 * h;
   const centers = Array.from({ length: seatCount }, (_, i) => l + seatW * (i + .5));
   if (part === 'back') return <g stroke={ink} strokeWidth="5" strokeLinejoin="round">
