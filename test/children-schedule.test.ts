@@ -261,6 +261,17 @@ test('an empty age-eligible library refuses generation instead of scheduling hol
   }finally{f.close();}
 });
 
+test('regular updates continue a show where it left off instead of starting it again',()=>{
+  const f=fixture();try{
+    const from=ms('2026-10-26T09:30'),until=ms('2026-10-26T10:00'),bluey=f.media.filter(m=>m.showId==='bluey');
+    // Episodes 1 to 6 aired three weeks ago, before the part of the timetable that a planner sees.
+    const history=bluey.slice(0,6).map((m,i)=>({mediaId:m.id,count:1,lastAtMs:from-(21*24-i)*3600_000}));
+    const fillers={clips:readRotationLibrary(f.app),ads:[],bumpers:[]};
+    const episodes=(rows:ScheduleEntry[])=>rows.flatMap(e=>e.playoutPlan?.assembly?.sources??[]).map(s=>f.media.find(m=>m.id===s.mediaId)!).filter(m=>m.showId==='bluey').map(m=>m.episode);
+    assert.equal(episodes(buildChildrenSchedule(f.media,'fresh',from,until,0,[],f.app,fillers))[0],1);
+    assert.equal(episodes(buildChildrenSchedule(f.media,'fresh',from,until,0,[],f.app,{...fillers,history}))[0],7);
+  }finally{f.close();}
+});
 test('bounded acquisition publication preserves distant events, EPG identities and the full horizon',()=>{
   const f=fixture();try{
     const start=ms('2026-10-26T06:00'),end=ms('2026-10-30T06:00');
@@ -280,11 +291,19 @@ test('bounded acquisition publication preserves distant events, EPG identities a
 test('an update plans around booked trailers and keeps their break and programme',()=>{
   const f=fixture();try{
     const start=ms('2026-10-26T06:00'),end=ms('2026-10-30T06:00'),from=ms('2026-10-26T10:00');
+    // Films of many lengths, so that the planner can end a part exactly where a kept one begins.
+    const library=JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8'));
+    for(let i=1;i<=60;i++)library.clips.push({...library.clips[1],id:`film-${i}`,durationMs:i*1000});
+    fs.writeFileSync(f.app.intermissions!.manifest,JSON.stringify(library));
+    f.app.children!.identBetweenEpisodes=true;
     f.db.insertSchedule(buildScheduleEntries(f.media,'before',start,end,0,[],schedulePlanning(f.db,f.app)));
     const old=f.db.listSchedule(start,end);
-    const booked=['2026-10-26T15:00','2026-10-27T11:00'].map(at=>{
-      const slot=old.find(e=>e.showId==='lkp-intermissions'&&e.startsAtMs>=ms(at))!;
-      return {slot,target:old.find(e=>!e.showId.startsWith('lkp-')&&e.startsAtMs>=slot.endsAtMs+5*60_000)!};
+    const booked=['2026-10-26','2026-10-27'].map(day=>{
+      for(const slot of old.filter(e=>e.showId==='lkp-intermissions'&&e.startsAtMs>=ms(day+'T10:30')&&e.startsAtMs<ms(day+'T19:00'))){
+        const target=old.find(e=>!e.showId.startsWith('lkp-')&&e.startsAtMs>=slot.endsAtMs+5*60_000)!;
+        if(target.startsAtMs<Math.min(ms(day+'T19:30'),slot.endsAtMs+3*3600_000))return {slot,target};
+      }
+      throw new Error('The fixture has no place for a trailer on '+day);
     });
     const keep=booked.map(({slot,target})=>({fromMs:slot.startsAtMs,toMs:target.startsAtMs+1}));
     f.app.schedule.seed='after';

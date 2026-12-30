@@ -2,6 +2,7 @@ import { bumperFor } from './advertising/rotation.js';
 import { defaultIntermission, rotationClipAt } from './intermissions/rotation.js';
 import fs from 'node:fs';
 import { DateTime } from 'luxon';
+import type { RotationRecord } from './channel-schedule.js';
 import type { AppConfig, MediaItem, ScheduleEntry, PlayoutSegment } from './types.js';
 import { ageEligible, childrenPolicy, daypart } from './children-policy.js';
 import { eligibleFor } from './channels.js';
@@ -15,7 +16,7 @@ import { childrenState, type ChildrenState } from './children-state.js';
 import { adAvailableAt } from './advertising/availability.js';
 import { retainedTimeline, sourceWindow, type TimelineCut } from './sponsor-timeline.js';
 
-export interface ChildrenFillers { clips: RotationClip[]; ads: AdAsset[]; bumpers: AdBumper[]; state?: ChildrenState }
+export interface ChildrenFillers { clips: RotationClip[]; ads: AdAsset[]; bumpers: AdBumper[]; state?: ChildrenState; history?: RotationRecord[] }
 interface Source { media: MediaItem; fromMs: number; toMs: number; part?: number; parts?: number }
 const partsRevisions=new WeakMap<object,Map<string,string>>();
 // Scheduling uses a compressed logical clock; playout segments retain the file's physical clock.
@@ -134,7 +135,10 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   };
   previous.forEach(account);
   const uses=(m:MediaItem,fromMs=0)=>useCounts.get(`${m.id}:${fromMs}`) ?? 0;
-  const lastUse=(m:MediaItem)=>lastUses.get(m.id) ?? 0;
+  // The timetable handed in covers two weeks. The playback history knows older
+  // airings; without it every update would start large shows from the top again.
+  const aired=new Map((fillers?.history ?? []).map(record=>[record.mediaId,record.lastAtMs]));
+  const lastUse=(m:MediaItem)=>lastUses.get(m.id) ?? aired.get(m.id) ?? 0;
   const push = (e: ScheduleEntry) => { result.push(e);account(e);previousShow=e.showId;cursor=e.endsAtMs;sequence++; };
   const interstitial = (until:number,slot:string,date:string,hard=false,preferSeasonal=false,beforeAd=false):boolean => {
     if(previousShow==='lkp-intermissions' || previousShow==='lkp-advertising') return false;
@@ -280,7 +284,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       return parts.length>1 && uses(m,parts[0]!.fromMs)>uses(m,parts.at(-1)!.fromMs) ? 1:0;
     };
     const short=(m:MediaItem)=>c.minimumFlexibleEpisodeSeconds && ['ms-rachel','miss-josi'].includes(m.showId) && clock(m).durationMs<c.minimumFlexibleEpisodeSeconds*1000?1:0;
-    const compare=(a:MediaItem,b:MediaItem)=>pending(b)-pending(a) || scores.get(b.id)!-scores.get(a.id)! || short(a)-short(b) || uses(a)-uses(b) || lastUse(a)-lastUse(b) || programmeOrder(a,b) || a.id.localeCompare(b.id);
+    const compare=(a:MediaItem,b:MediaItem)=>pending(b)-pending(a) || scores.get(b.id)!-scores.get(a.id)! || short(a)-short(b) || lastUse(a)-lastUse(b) || uses(a)-uses(b) || programmeOrder(a,b) || a.id.localeCompare(b.id);
     const byShow=new Map<string,MediaItem[]>();
     for(const m of candidates){const group=byShow.get(m.showId)??[];group.push(m);byShow.set(m.showId,group);}
     const best=new Map([...byShow].map(([id,group])=>[id,group.reduce((a,b)=>compare(a,b)<=0?a:b)]));
