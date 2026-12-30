@@ -191,3 +191,18 @@ test('an on-air asset is never swapped and a crash before commit restores the or
     assert.equal(fs.existsSync(backup), false);
   } finally { f.close(); }
 });
+
+test('conform starts nothing while other background work goes first and pauses a running encoder', { skip: !hasFfmpeg }, async () => {
+  const f = await fixture(false);
+  try {
+    assert.deepEqual(await runConform({ ...f.ctx, busy: () => true }), { done: 0, failed: 0, remaining: 1 });
+    assert.deepEqual(f.logs, ['Conform waits for other background work']);
+    // Free at the start, busy at the first check during the encode, then free again.
+    let checks = 0;
+    const slow = (args: string[]): [string, string[]] => ['sh', ['-c', 'sleep 6; exec ffmpeg "$@"', 'sh', ...args]];
+    const result = await runConform({ ...f.ctx, busy: () => ++checks === 2, wrap: args => args.includes('libx264') ? slow(args) : ['ffmpeg', args] });
+    assert.deepEqual(result, { done: 1, failed: 0, remaining: 0 });
+    assert.ok(f.logs.indexOf('Conform encoder paused') < f.logs.indexOf('Conform encoder resumed'));
+    assert.ok(f.logs.includes('Conform encoder paused'));
+  } finally { f.close(); }
+});
