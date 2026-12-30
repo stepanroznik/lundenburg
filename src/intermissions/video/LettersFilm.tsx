@@ -230,9 +230,11 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   const speaker = film.cues[cueIndex]?.speaker as CharacterId | undefined;
 
   // The fifth letter, drawn together right after the last wish: each adds themselves and passes it on.
-  const G0 = e(4) + .25, PART = .9;
-  const groupAt = (u: number) => { const j = Math.min(3, Math.floor((u - G0) / PART)); return { j, local: (u - G0 - j * PART) / PART }; };
-  const groupDone = G0 + 4 * PART, sealFifth = groupDone + .1;
+  // Each friend: catches the sheet, draws for .75 s, then pushes it on (it glides over in .4 s).
+  const G0 = e(4) + .25, PART = 1.2, DRAW = .75, PUSH = .8;
+  const groupAt = (u: number) => { const j = Math.max(0, Math.min(3, Math.floor((u - G0) / PART))); return { j, local: (u - G0 - j * PART) / PART }; };
+  const groupDone = G0 + 3 * PART + DRAW, sealFifth = groupDone + .3;
+  const sheetX = (u: number) => { const { j } = groupAt(u), s0 = G0 + j * PART; const from = SEATS[ORDER[j]!], to = SEATS[ORDER[j + 1] ?? ORDER[j]!]; return j < 3 ? lerp(from, to, smooth((u - s0 - PUSH) / (PART - PUSH))) : from; };
   // Ježíšek: walks in as the fifth letter lands on the pile.
   const J0 = c(5) - 1.3, walkIn = smooth((t - J0) / 1.7), jx = lerp(2160, JEZ_X, walkIn), walking = t > J0 && t < J0 + 1.7;
   const toWorld = (l: P): P => [jx - l[0] * JEZ_S, JEZ_Y + l[1] * JEZ_S];
@@ -249,8 +251,8 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
     return frames[frames.length - 1]![1];
   };
   const kp = (frames: [number, number, number][]): P => [kf(frames.map(f => [f[0], f[1]])), kf(frames.map(f => [f[0], f[2]]))];
-  const setDown = A + .55, opened = smooth((t - A - 1.3) / .5), envDropped = B + .35, unfold = smooth((t - B - .35) / .65);
-  const PIC_S = .38, PIC_CENTER: P = [40, -200];
+  const setDown = A + .55, opened = smooth((t - A - 1.3) / .5), envDropped = B + .5, unfold = smooth((t - B - .6) / .7);
+  const PIC_S = .38, PIC_CENTER: P = [20, -215];
   // Envelopes on the pile at the table's right end.
   const SLIDE_Y = 757;
   const arrivals = ORDER.map(who => e(WISH[who].cue) + 1.25).concat(sealFifth + .7);
@@ -271,40 +273,44 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
     const envPos: P | undefined = t >= e(w.cue) + .3 && t < e(w.cue) + 1.25
       ? (slide > 0 ? [lerp(seat + 70, PILE_X, slide), lerp(SLIDE_Y, PILE_Y, smooth((slide - .8) / .2))] : [lerp(seat, seat + 70, place), lerp(held[1], SLIDE_Y, place)]) : undefined;
     let hands: Record<string, unknown> = {}, tilt = 0, look = 0;
-    const g = groupAt(t), myGroupTurn = t >= G0 && t < groupDone && ORDER[g.j] === who;
     let drawArm: { side: 1 | -1; hand: P; color?: string } | undefined;
+    // Paws rest on the table's back edge; every action blends in from there and back, so a paw never jumps.
+    const R0: P = [72, 178], L0: P = [-72, 178];
+    const toLocalA = (wp: P): P => [(wp[0] - seat) / AS, (wp[1] - actorY) / AS];
+    const win = (a: number, b: number, fin = .35, fout = .35) => smooth((t - a) / fin) * (1 - smooth((t - b) / fout));
+    let right: P = R0, crayon: string | undefined;
+    const layer = (wgt: number, target: P) => { if (wgt > 0) right = [lerp(right[0], target[0], wgt), lerp(right[1], target[1], wgt)]; };
+    const scribble = (wp: P): P => toLocalA([wp[0] + Math.sin(t * 13 + i) * 2.5, wp[1] + Math.cos(t * 11 + i) * 2]);
+    // Own wish
+    if (t > drawStart - .4 && t < drawEnd + .5) {
+      const tip = calmPen(w.strokes, u => clamp01((u - drawStart) / (drawEnd - drawStart)), t);
+      layer(win(drawStart - .35, drawEnd), scribble(onTable(seat, tip, w.tiltPaper)));
+      if (t > drawStart && t < drawEnd) { crayon = w.crayon; tilt = cueIndex === 0 && who !== 'knurpsi' ? 4 : 9; }
+    }
+    // The shared sheet
+    const s0 = G0 + i * PART, gEnd = i < 3 ? s0 + PUSH + .25 : s0 + DRAW + .1;
+    if (t > s0 - .7 && t < gEnd + .4) {
+      const sx = sheetX(t), catchAt: P = [sx + 45, PAPER_Y + 4], pushAt: P = [sx - 50, PAPER_Y + 4];
+      const pen = onTable(SEATS[ORDER[i]!], calmPen(groupParts[i]!, u => clamp01((u - s0) / DRAW), t), 0);
+      const intoDraw = i ? smooth((t - s0) / .25) : 1, intoPush = i < 3 ? smooth((t - s0 - DRAW + .1) / .25) : 0;
+      const target: P = [lerp(lerp(catchAt[0], pen[0], intoDraw), pushAt[0], intoPush), lerp(lerp(catchAt[1], pen[1], intoDraw), pushAt[1], intoPush)];
+      layer(win(i ? s0 - .4 : s0 - .35, gEnd), intoPush > 0 ? toLocalA(target) : scribble(target));
+      if (t > s0 + .1 && t < s0 + DRAW) { crayon = GROUP_CRAYON[who]; tilt = 9; }
+    }
+    // Envelope onto the table edge and a push towards the pile
+    if (envPos) layer(slide < .5 ? 1 : 1 - smooth((slide - .5) / .3), toLocalA([envPos[0] - 30, envPos[1]]));
+    if (who === 'schalinka') layer(win(c(7), e(7) + .3, .3, .4), [150, 70]);
+    if (who === 'knurpsi') layer(win(c(11), e(11) + .6, .3, .4), [190, 40]);
+    let left: P = L0;
     if (grab > 0 && lift < 1 || lift >= 1 && t < e(w.cue)) {
       // Reach for the corners of the sheet on the table, then lift it with it.
-      const hx = lerp(118, HOLD_X, lift), hy = lift > 0 ? (lerp(PAPER_Y + 20, held[1], lift) - actorY) / AS : lerp(215, (PAPER_Y + 20 - actorY) / AS, grab);
-      hands = { leftHand: [-hx, hy] as P, rightHand: [hx, hy] as P };
-    } else if (folding) hands = { leftHand: [-lerp(HOLD_X, 30, fold), HOLD_Y] as P, rightHand: [lerp(HOLD_X, 30, fold), HOLD_Y] as P };
-    else if (envPos && slide < .5) { const [ex, ey] = envPos; hands = { rightHand: [(ex - 30 - seat) / AS, (ey - actorY) / AS] as P }; }
-    else if (t >= G0 && t < groupDone && g.local > .75 && (ORDER[g.j] === who || ORDER[g.j + 1] === who)) {
-      // Passing the shared sheet: the giver pushes it halfway, the next one pulls it over.
-      const u = smooth((g.local - .75) / .25), from = SEATS[ORDER[g.j]!], to = SEATS[ORDER[g.j + 1] ?? 'schalinka'], sx = lerp(from, to, u);
-      const giver = ORDER[g.j] === who;
-      if (giver ? u < .5 : u >= .5) {
-        const paw: P = [sx + (giver ? -55 : 55), PAPER_Y + 4], hand: P = [(paw[0] - seat) / AS, (paw[1] - actorY) / AS];
-        hands = giver ? { rightHand: hand } : { leftHand: hand };
-        drawArm = { side: giver ? 1 : -1, hand };
-      }
-    } else if (myGroupTurn && g.local <= .75) {
-      const j = g.j, start = G0 + j * PART;
-      const tip = calmPen(groupParts[j]!, u => clamp01((u - start) / (PART * .75)), t);
-      const [wx, wy] = onTable(seat, tip, 0);
-      const hand: P = [(wx + Math.sin(t * 13) * 2.5 - seat) / AS, (wy + Math.cos(t * 11) * 2 - actorY) / AS];
-      hands = { rightHand: hand };
-      drawArm = { side: 1, hand, color: GROUP_CRAYON[who] };
-      tilt = 9;
-    } else if (progress > 0 && progress < 1 && t < c(w.cue)) {
-      const tip = calmPen(w.strokes, u => clamp01((u - drawStart) / (drawEnd - drawStart)), t);
-      const [wx, wy] = onTable(seat, tip, w.tiltPaper);
-      const hand: P = [(wx + Math.sin(t * 13 + i) * 2.5 - seat) / AS, (wy + Math.cos(t * 11 + i) * 2 - actorY) / AS];
-      hands = { rightHand: hand };
-      drawArm = { side: 1, hand, color: w.crayon };
-      tilt = cueIndex === 0 && who !== 'knurpsi' ? 4 : 9;
-    } else if (who === 'schalinka' && cueIndex === 7) hands = { rightHand: [150, 70] as P };
-    else if (who === 'knurpsi' && cueIndex === 11 && t < e(11) + .6) hands = { rightHand: [190, 40] as P };
+      const cornerY = (PAPER_Y + 20 - actorY) / AS;
+      const hx = lift > 0 ? lerp(118, HOLD_X, lift) : lerp(R0[0], 118, grab), hy = lift > 0 ? (lerp(PAPER_Y + 20, held[1], lift) - actorY) / AS : lerp(R0[1], cornerY, grab);
+      right = [hx, hy]; left = [-hx, hy];
+    } else if (folding) { right = [lerp(HOLD_X, 30, fold), HOLD_Y]; left = [-lerp(HOLD_X, 30, fold), HOLD_Y]; }
+    else if (t >= e(w.cue) + .3 && t < e(w.cue) + .8) { const u = smooth((t - e(w.cue) - .3) / .45); left = [lerp(-30, L0[0], u), lerp(HOLD_Y, L0[1], u)]; }
+    hands = { rightHand: right, leftHand: left };
+    if (right[1] * AS + actorY > 690 && !(lift > 0) && !folding) drawArm = { side: 1, hand: right, ...(crayon ? { color: crayon } : {}) };
     if (!tilt) {
       const target = speaker === 'jeschischek' || (t > J0 && cueIndex >= 5) ? JEZ_X : speaker ? SEATS[speaker as Cast] ?? JEZ_X : seat;
       look = target === seat ? 0 : target > seat ? 5 : -5;
@@ -317,17 +323,16 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   // The passing sheet, on the table during the group drawing.
   const g = groupAt(t);
   const groupSheet = t >= G0 && t < sealFifth ? (() => {
-    const done = groupParts.slice(0, Math.max(0, g.j)).flat(), cur = t < groupDone ? partial(groupParts[g.j]!, clamp01(g.local / .75)).strokes : groupParts[3]!;
-    const sx = t >= groupDone ? SEATS.schalinka : g.local > .75 ? lerp(SEATS[ORDER[g.j]!], SEATS[ORDER[g.j + 1] ?? 'schalinka'], smooth((g.local - .75) / .25)) : SEATS[ORDER[g.j]!];
+    const done = groupParts.slice(0, g.j).flat(), cur = partial(groupParts[g.j]!, clamp01((t - G0 - g.j * PART) / DRAW)).strokes;
     const fresh = smooth((t - G0) / .25);
-    return <g transform={`translate(${sx} ${PAPER_Y}) scale(${PW * fresh} ${PH * fresh})`}><Paper strokes={[...done, ...cur]}/></g>;
+    return <g transform={`translate(${sheetX(t)} ${PAPER_Y}) scale(${PW * fresh} ${PH * fresh})`}><Paper strokes={[...done, ...cur]}/></g>;
   })() : null;
 
   // Ježíšek's paws and what they hold. Counting moves each letter from his back paw to his front paw.
   const stack = (n: number) => n > 0 ? <g transform="scale(.75)">{Array.from({ length: n }, (_, k) => <g key={k} transform={`translate(0 ${-k * 9})`}><Envelope/></g>)}</g> : null;
   const pileLocal = toLocal([PILE_X, PILE_Y - 14]);
-  const R = kp([[A, 120, 140], [A + .45, pileLocal[0], pileLocal[1]], [A + .6, pileLocal[0], pileLocal[1]], [A + 1.1, 178, 66], [B - .6, 178, 66], [B, 165, -8], [B + .35, 165, -12], [B + 1, PIC_CENTER[0] + 100, PIC_CENTER[1] + 660 * PIC_S / 2 / JEZ_S - 10]]);
-  const L = kp([[A, 55, 150], [A + .6, 55, 150], [A + 1.1, 104, 66], [B, 104, 66], [B + .35, 120, -12], [B + 1, PIC_CENTER[0] - 100, PIC_CENTER[1] + 660 * PIC_S / 2 / JEZ_S - 10]]);
+  const R = kp([[A, 120, 140], [A + .45, pileLocal[0], pileLocal[1]], [A + .6, pileLocal[0], pileLocal[1]], [A + 1.1, 178, 66], [B - .6, 178, 66], [B, 165, -8], [B + .6, 165, -12], [B + 1.3, PIC_CENTER[0] + 100, PIC_CENTER[1] + 660 * PIC_S / 2 / JEZ_S - 10]]);
+  const L = kp([[A, 55, 150], [A + .6, 55, 150], [A + 1.1, 104, 66], [B, 104, 66], [B + .5, pileLocal[0] - 10, pileLocal[1] - 10], [B + .6, pileLocal[0] - 10, pileLocal[1] - 10], [B + 1.3, PIC_CENTER[0] - 100, PIC_CENTER[1] + 660 * PIC_S / 2 / JEZ_S - 10]]);
   let jezHands: Record<string, unknown> = {};
   let fifthEnvelope: P | undefined, picture: { at: P; sx: number; sy: number } | undefined;
   if (t >= c(6) && t < A) jezHands = { rightHand: [120, lerp(170, 140, pickUp)] as P, leftHand: [55, 150] as P, rightProp: stack(counted), leftProp: stack(5 - counted) };
@@ -335,7 +340,7 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   else if (t >= setDown) {
     jezHands = { rightHand: R, leftHand: L };
     if (t < envDropped) { const u = smooth((t - A - .6) / .5); fifthEnvelope = toWorld([lerp(R[0], 141, u), lerp(R[1] - 8, 62, u)]); }
-    if (t >= B && t < envDropped) { const u = smooth((t - B) / .35), from = toWorld([141, 62]); fifthEnvelope = [lerp(from[0], PILE_X, u), lerp(from[1], PILE_Y - 30, u)]; }
+    if (t >= B && t < envDropped) fifthEnvelope = toWorld([L[0] + 30, L[1] - 6]);
     if (t >= B - .6) {
       const small: P = [R[0], R[1] - 30];
       const at = unfold > 0 ? toWorld([lerp(small[0], PIC_CENTER[0], unfold), lerp(small[1], PIC_CENTER[1], unfold)]) : toWorld(small);
@@ -391,7 +396,7 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
           {[-1, 1].map(s => <ellipse key={s} cx={a.seat + s * lerp(HOLD_X, 30, a.fold) * AS} cy={a.held[1] + 2} rx="19" ry="16" fill={FUR[a.who]} stroke={ink} strokeWidth="4"/>)}
         </g>; })}
       {/* Ježíšek: the picture and the fifth envelope sit behind his paws */}
-      {fifthEnvelope && (() => { const away = smooth((t - B) / .35); return <g transform={`translate(${fifthEnvelope[0]} ${fifthEnvelope[1]}) scale(${lerp(.9, .6, away)} ${lerp(.9, .3, away)})`}><Envelope sealed={opened < .2} open={opened * (1 - away)}/></g>; })()}
+      {fifthEnvelope && (() => { const away = smooth((t - B - .25) / .25), grow = smooth((t - A - .6) / .5); return <g transform={`translate(${fifthEnvelope[0]} ${fifthEnvelope[1]}) scale(${lerp(lerp(.64, .9, grow), .6, away)} ${lerp(lerp(.64, .9, grow), .3, away)})`}><Envelope sealed={opened < .2} open={opened * (1 - away)}/></g>; })()}
       {t > J0 && <Actor film={film} frame={frame} id="jeschischek" x={jx} y={JEZ_Y - (walking ? (1 - Math.cos(t * 7)) * 3 : 0)} scale={JEZ_S} flip parcels={2}
         walk={walking} stride={t * 7} {...jezHands} emotion={jezEmotion} look={1} tilt={jezEmotion === 'surprised' ? 6 : holdingPicture ? -3 : 0}/>}
       {picture && <g transform={`translate(${picture.at[0]} ${picture.at[1]}) scale(${picture.sx} ${picture.sy})`}><Paper strokes={fiveByTheTree}/></g>}
