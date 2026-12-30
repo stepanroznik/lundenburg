@@ -25,13 +25,6 @@ export const fireplaceBeats = {
   seated: 15.85, ownBlanket: 16.1, sleepJez: 17.1, wide: 18.4, end: 20.5,
 } as const;
 
-/** "Briefe an Jeschischek": which cues show a crayon insert, and when the drawing is held up (seconds). */
-export const lettersDrawingCues = [1, 2, 3, 4, 6, 8] as const;
-export function lettersShots(film: Film) {
-  const at = (i: number) => (film.cues[i]?.from ?? 0) / film.fps, len = (i: number) => (film.cues[i]?.frames ?? 0) / film.fps;
-  return lettersDrawingCues.map(cue => ({ cue, from: at(cue), draw: at(cue) + Math.min(len(cue) * .66, len(cue) - 1.3), until: at(cue) + len(cue) }));
-}
-
 /** Map chapters start at these lines; looked up by text so script edits cannot shift the art. */
 export const christmasMapMarks = {
   czech: 'Tady je Česko.',

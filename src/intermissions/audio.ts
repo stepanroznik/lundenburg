@@ -32,7 +32,7 @@ export function effectsFor(f: Film): Effect[] {
       box.forEach((hz,i)=>tone(11.2+i*.62,hz,.6,.011,0,0)); // once more, softer, into the quiet ending
       break;
     }
-    case 'christmas-letters': tone(cue(13),880,1,.025,0,0);break;
+    case 'christmas-letters': tone(cue(10),880,1,.025,0,0);break;
     case 'christmas-map': {
       const beats=christmasMapBeats(f);
       for(const at of beats.taps)foley('wood',at,.1,.04,220);
