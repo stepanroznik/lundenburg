@@ -117,8 +117,10 @@ export function Presents({ film, frame }: { film: Film; frame: number }) {
 
   const trembling = t >= B.buckle + .15 && t < t1 || t >= t2 + 1.45 && t < B.lean;
   const trying = t >= t1 && t < t2 + 1.5, strain = trying && ((t - t1) % (t2 - t1)) < 1.1;
-  const emotion = t >= B.buckle && t < B.buckle + .9 ? 'surprised' : strain ? 'thinking' : t >= t2 + 1.2 && t < B.lookUp + .2 ? 'unimpressed'
+  const emotion = t >= B.buckle && t < B.buckle + .9 ? 'surprised' : strain || t >= B.buckle + .9 && t < t1 ? 'thinking' : t >= t2 + 1.2 && t < B.lookUp + .2 ? 'unimpressed'
     : t >= B.lookUp && t < B.lean + .3 ? 'thinking' : t >= B.catch && t < B.catch + .5 ? 'surprised' : t >= B.launch && t < B.gone ? 'surprised' : 'happy';
+  // Effort shows in the mouth too: a tight 'o' while straining, a gasp at the buckle and at take-off.
+  const mouth = t >= B.buckle && t < B.buckle + .6 || t >= B.launch && t < B.gone ? 'open' : strain || t >= B.buckle + .6 && t < t1 ? 'round' : 'rest';
   const flapFast = strain && (t - t1) % (t2 - t1) > .35;
   const wingFlap = flapFast ? Math.sin(t * 46) : t >= B.crouch && t < B.launch ? -key(t, [[B.crouch, 0], [B.launch, 1]]) : t >= B.launch && t < B.gone ? key(t, [[B.launch, -1], [B.launch + .12, 1], [B.gone, .4]])
     : swooping ? Math.sin(t * 22) : t >= B.buckle + .9 && t < t1 ? Math.max(0, Math.sin((t - B.buckle) * 10)) * .25 : 0;
@@ -146,7 +148,7 @@ export function Presents({ film, frame }: { film: Film; frame: number }) {
   const feet = [pose.x + 5 * S, Y + 305 * S] as P;
   const aloft = Math.max(-lift, -flyY);
   // Camera: close on him for the whole film; it stays put when he shoots out of the top of the frame.
-  const camX = Math.max(820, Math.min(1110, (t < B.launch ? x : STAND[3]!) + 110)), zoom = 1.3, camY = 600;
+  const camX = Math.max(820, Math.min(1110, (t < B.launch ? x : STAND[3]!) + 110)), zoom = 1.25, camY = 540;
   return <g transform={`translate(${960 + shake} 540) scale(${zoom}) translate(${-camX} ${-camY})`}>
     <Outdoor season="winter" frame={frame}/>
     <linearGradient id="presents-dusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1d3d66" stopOpacity=".92"/><stop offset=".55" stopColor="#5d6f9c" stopOpacity=".55"/><stop offset=".8" stopColor="#f0b58a" stopOpacity=".12"/></linearGradient>
@@ -165,7 +167,7 @@ export function Presents({ film, frame }: { film: Film; frame: number }) {
     {(t < B.gone || swooping) && <Actor film={film} frame={frame} id="jeschischek" x={pose.x} y={pose.y} scale={S} rotate={pose.rotate} shadow={false}
       parcels={Math.max(0, landed)} crouch={pose.crouch} bend={pose.bend} walk={walking || trembling} stride={trembling ? t * 70 : t * 12.5}
       rightHand={hand} rightProp={prop} {...(leftHand ? { leftHand } : {})}
-      wingFlap={wingFlap} emotion={emotion} tilt={tilt} look={look}/>}
+      wingFlap={wingFlap} emotion={emotion} mouth={mouth} tilt={tilt} look={look}/>}
     {gifts[3]}
     {t > B.buckle + .1 && t < B.lean && [0, 1].map(j => { const age = ((t - B.buckle) * 1.4 + j * .5) % 1, at = toWorld([-8 - j * 22, -40 + age * 50], pose);
       return <path key={j} transform={`translate(${at[0]} ${at[1]}) scale(${S})`} d="M0-14Q9 0 0 6Q-9 0 0-14Z" fill="#bfe6f5" stroke={ink} strokeWidth="2.5" opacity={1 - age}/>; })}
