@@ -307,9 +307,11 @@ export class LkpDatabase {
   /**
    * Make room for `count` entries between `sequence` and the retained entry, by
    * moving the later ones up. Works from the end in short transactions: order
-   * stays right throughout, and playout never waits long for the database.
+   * stays right throughout, playout never waits long for the database, and the
+   * pauses keep the disk free for the broadcast. The slack makes this a rare event.
    */
-  makeScheduleRoom(sequence: number, count: number, retainedId: string, slack = 5000, chunk = 500): void {
+  makeScheduleRoom(sequence: number, count: number, retainedId: string,
+    { slack = 100_000, chunk = 100, pauseMs = 100, onProgress = () => {} }: { slack?: number; chunk?: number; pauseMs?: number; onProgress?: () => void } = {}): void {
     const at = this.db.prepare('SELECT sequence FROM schedule_entries WHERE id=?').pluck();
     const first = at.get(retainedId) as number | undefined;
     if (first === undefined || first - sequence >= count) return;
@@ -325,6 +327,8 @@ export class LkpDatabase {
       // One by one from the top, because every number must stay unique.
       this.db.transaction(() => { for (const row of rows) move.run(shift, row); }).immediate();
       end = from;
+      onProgress();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pauseMs);
     }
   }
 

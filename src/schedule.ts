@@ -490,7 +490,7 @@ export function rebuildFutureSchedule(
   preserveEpgIdentities(generated,[...(planning.reserved??[]),...unchanged],prefix);
   const errors = validateTimeline([...prefix.slice(-1), ...rows,...retained.slice(0,1)]);
   if (errors.length) throw new Error(`Rebuilt timeline is invalid: ${errors.slice(0, 3).join('; ')}`);
-  if(retained[0])db.makeScheduleRoom(boundary.sequence,rows.length,retained[0].id);
+  if(retained[0])db.makeScheduleRoom(boundary.sequence,rows.length,retained[0].id,hooks.check?{onProgress:hooks.check}:{});
   hooks.check?.();
   // Keep this short: playout has to write to the same database at every programme change.
   const window=JSON.stringify(replaced),windowEnd=retained[0]?.startsAtMs??bounds.lastMs+1;

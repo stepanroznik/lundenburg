@@ -520,8 +520,8 @@ run. Acquisition publication runs in an isolated worker thread with a two-minute
 progress watchdog and a ten-minute total limit. It refreshes the next seven days,
 joining the untouched distant timeline at an existing station handover. Distant
 event IDs, times, plans and EPG IDs remain intact. When the new rows need more
-sequence numbers, the later rows move up first in short transactions, so the final
-write stays brief. Successful publication is limited to once per thirty minutes and
+sequence numbers, the later rows move up first in short transactions with pauses, so the final
+write stays brief. That leaves room for a very long time of later updates. Successful publication is limited to once per thirty minutes and
 refreshes the rolling window daily even when no new item arrives. Failed
 publication retries after an hour without blocking subsequent download batches.
 Filler backtracking detects repeated planning states and fails safely instead of
