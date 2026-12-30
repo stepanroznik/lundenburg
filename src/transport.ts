@@ -5,6 +5,15 @@ import { shiftTransportClocks } from './continuity.js';
 /** After a pause, send at most this much faster than real time. An encoder at full speed takes the transmitter's CPU time. */
 export const catchUpRate = 1.2;
 
+/**
+ * An encoder ends up to a few frames before the planned length. Unfilled, that
+ * adds up over a day until playout is a second early and has to show a card.
+ * Kept short, because a receiver needs a clock reference every 100 ms.
+ */
+export const maxPaddingMs = 60;
+const nullPacket = Buffer.alloc(188, 0xff);
+nullPacket.set([0x47, 0x1f, 0xff, 0x10]);
+
 // Pace the constant-bitrate TS in every output mode, including HLS and previews.
 // Small, complete-packet bursts bound both memory and the handoff's output gap.
 export class TransportPacer extends Transform {
@@ -13,6 +22,8 @@ export class TransportPacer extends Transform {
   private timer: NodeJS.Timeout | undefined;
   private nextEmitMs = performance.now();
   private readonly startsAtMonotonicMs: number;
+  /** Where the schedule wants this piece to end. A piece that ends just before it is filled up with empty packets. */
+  plannedEndMs?: number;
 
   constructor(private readonly bitrate: number, private readonly startsAtMs: number,
     private readonly continuity = new Map<number, number>(), private readonly timestampOffsetMs = 0,
@@ -69,6 +80,12 @@ export class TransportPacer extends Transform {
 
   override _flush(callback: TransformCallback): void {
     if (this.remainder.length) { callback(new Error('Incomplete MPEG-TS packet at EOF')); return; }
+    const paddingMs = Math.min(maxPaddingMs, (this.plannedEndMs ?? -Infinity) - this.endsAtMs);
+    const padding = Math.floor(paddingMs * this.bitrate / 8000 / 188);
+    if (padding > 0) {
+      this.bytes += padding * 188;
+      this.push(Buffer.concat(Array<Buffer>(padding).fill(nullPacket)));
+    }
     const tailMs = this.startsAtMonotonicMs + this.bytes * 8000 / this.bitrate - performance.now();
     if (tailMs <= 0) callback();
     else this.timer = setTimeout(() => { this.timer = undefined; callback(); }, tailMs);

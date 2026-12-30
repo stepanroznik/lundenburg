@@ -3,7 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { finished } from 'node:stream/promises';
 import { test } from 'node:test';
 import { PassThrough, Writable } from 'node:stream';
-import { catchUpRate, DetachedOutput, TransportPacer } from '../src/transport.js';
+import { catchUpRate, DetachedOutput, maxPaddingMs, TransportPacer } from '../src/transport.js';
 
 test('a wall clock correction cannot burst or stall paced transport', async t => {
   const start = Date.now(), monotonic = performance.now();
@@ -64,4 +64,27 @@ test('a busy event loop does not keep the pacer from catching up', async () => {
     const rate = 2000 / (performance.now() - begun);
     assert.ok(rate > 1.1 && rate < 1.45, `caught up at ${rate.toFixed(2)} times real time`);
   } finally { clearInterval(busy); }
+});
+
+test('a piece that ends just before its planned end is filled up with empty packets, and nothing else is', async () => {
+  const bitrate = 4_976_471, packetMs = 188 * 8000 / bitrate, sentMs = 200;
+  const packets = Buffer.alloc(Math.round(sentMs / packetMs) * 188, 0xff);
+  for (let offset = 0; offset < packets.length; offset += 188) { packets[offset] = 0x47; packets[offset + 1] = 0x01; packets[offset + 3] = 0x10 | (offset / 188 & 15); }
+  const run = async (missingMs?: number) => {
+    const start = Date.now(), pacer = new TransportPacer(bitrate, start), out: Buffer[] = [];
+    if (missingMs !== undefined) pacer.plannedEndMs = start + sentMs + missingMs;
+    pacer.on('data', (chunk: Buffer) => out.push(Buffer.from(chunk)));
+    pacer.end(Buffer.from(packets));
+    await finished(pacer);
+    assert.ok(Date.now() >= Math.floor(pacer.endsAtMs) - 1, 'the added time is waited for');
+    const sent = Buffer.concat(out), added = sent.subarray(packets.length);
+    for (let offset = 0; offset < added.length; offset += 188) assert.deepEqual([...added.subarray(offset, offset + 4)], [0x47, 0x1f, 0xff, 0x10]);
+    return { addedMs: added.length / 188 * packetMs, endsAtMs: pacer.endsAtMs - start };
+  };
+  const short = await run(40);
+  assert.ok(Math.abs(short.endsAtMs - (sentMs + 40)) <= packetMs, `ended after ${short.endsAtMs} ms`);
+  const early = await run(800);
+  assert.ok(early.addedMs <= maxPaddingMs && early.addedMs > maxPaddingMs - packetMs, 'an earlier lead goes away in small steps');
+  assert.equal((await run(-500)).addedMs, 0, 'a late piece is not made longer');
+  assert.equal((await run()).addedMs, 0);
 });
