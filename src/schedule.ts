@@ -393,9 +393,7 @@ export function rebuildFutureSchedule(
     if (current?.id !== boundary.id || current.startsAtMs !== boundary.startsAtMs || JSON.stringify(db.listSchedule(boundary.startsAtMs,bounds.lastMs+1))!==JSON.stringify(future)) {
       throw new Error('Schedule changed during rebuild');
     }
-    db.db.prepare('DELETE FROM schedule_entries WHERE sequence >= ?').run(boundary.sequence);
-    db.insertSchedule(rows);
-    db.insertSchedule(retained.map((e,index)=>({...e,sequence:boundary.sequence+rows.length+index})));
+    db.replaceSchedule(boundary.sequence,rows,retained[0]?.sequence);
     hooks.replacement?.install();
   }).immediate();
   return { removed: replaced.length - (rebuilt?.unchanged.length ?? 0), added: generated.length,

@@ -6,7 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { parse, stringify } from 'yaml';
 import { liveLeaseOwner } from '../dist/src/acquisition/io.js';
-import { archiveOldBackups, requireBackupSpace, LOCAL_DIR } from './acquisition-backup-storage.mjs';
+import { backupSchedule } from '../dist/src/schedule-backup.js';
 
 const [prepared, release] = process.argv.slice(2, 4).map(p => path.resolve(p));
 const afterCurrentBatch = process.argv.includes('--after-current-batch');
@@ -42,21 +42,8 @@ const config = parse(fs.readFileSync(path.join(release, 'config/lkp.yaml'), 'utf
 if (config.storage.database !== '/home/lundenburg/lundenburg/data/lkp.sqlite')
   throw new Error('Unexpected acquisition catalogue path');
 const db = new Database(config.storage.database, { fileMustExist: true });
-async function createDeploymentBackup() {
-  fs.mkdirSync(LOCAL_DIR, { recursive: true, mode: 0o700 });
-  archiveOldBackups();
-  const backup = path.join(LOCAL_DIR, `${path.basename(release)}.sqlite`);
-  if (fs.existsSync(backup)) throw new Error('Acquisition deployment backup already exists');
-  const size = fs.statSync(config.storage.database).size;
-  const wal = `${config.storage.database}-wal`;
-  const walSize = fs.existsSync(wal) ? fs.statSync(wal).size : 0;
-  requireBackupSpace(LOCAL_DIR, size + walSize + 64 * 1024 ** 2);
-  try { await db.backup(backup); }
-  catch (error) { fs.rmSync(backup, { force: true }); throw error; }
-  fs.chmodSync(backup, 0o600);
-  archiveOldBackups();
-  return backup;
-}
+// One copy, on the media drive: a fast copy to the system card stalls the broadcast.
+const createDeploymentBackup = () => backupSchedule({ db }, config, 'before-content-release.sqlite', { replace: true });
 const owner = `release-activation:${process.pid}`;
 let leased = false, switched = false;
 try {

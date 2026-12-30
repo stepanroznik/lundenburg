@@ -35,14 +35,12 @@ export function publishWeather(meta: ProgrammeMetadata, db: LkpDatabase, config:
     const prefix=db.listSchedule(bounds.firstMs,boundary.startsAtMs);
     const remainder=buildChildrenSchedule(spliceReadyCatalogue(db.listMedia(),config),config.schedule.seed,entry.endsAtMs,windowEnd,entry.sequence+1,[...prefix,weather],config,schedulePlanning(db,config));
     const rows:ScheduleEntry[]=[weather,...remainder];
-    rows.push(...retained.map((e,i)=>({...e,sequence:entry.sequence+rows.length+i})));
     preserveEpgIdentities(rows,retained,prefix);
-    const errors=validateTimeline(rows);
+    const errors=validateTimeline([...rows,...retained.slice(0,1)]);
     if(errors.length) throw new Error('Weather window replacement would invalidate the clock');
     db.db.transaction(()=>{
       if(JSON.stringify(db.listSchedule(boundary.startsAtMs,bounds.lastMs+1))!==JSON.stringify(future)) throw new Error('Schedule changed during weather publication');
-      db.db.prepare('DELETE FROM schedule_entries WHERE sequence>=?').run(boundary.sequence);
-      db.insertSchedule(rows);
+      db.replaceSchedule(boundary.sequence,rows,retained[0]?.sequence);
     }).immediate();
     fs.writeFileSync(path.join(path.dirname(meta.mediaPath),'scheduled.json'),JSON.stringify({entry:weather,database:config.storage.database},null,2));
     return weather;
