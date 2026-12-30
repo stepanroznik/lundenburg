@@ -11,6 +11,8 @@ export interface CharacterProps {
   pointing?: boolean; target?: [number, number]; ambient?: 'snow' | 'wind';
   look?: number; tilt?: number; arm?: number; leftArm?: number;
   emotion?: 'happy' | 'surprised' | 'unimpressed' | 'thinking';
+  /** Eyes shut (sleeping) without freezing the rest of the pose. */
+  eyesClosed?: boolean;
   rightProp?: React.ReactNode; leftProp?: React.ReactNode; walk?: boolean;
   grounded?: boolean; crouch?: number; bend?: number; stride?: number;
   rightHand?: [number, number]; leftHand?: [number, number];
@@ -18,11 +20,11 @@ export interface CharacterProps {
   foregroundHands?: boolean;
   foregroundRightHand?: boolean;
 }
-export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest', outfit = 'everyday', prop = 'none', pointing = false, target = [400, -100], ambient, look, tilt, arm, leftArm = 0, emotion = 'happy', rightProp, leftProp, walk = false, grounded = false, crouch = 0, bend = 0, stride, rightHand, leftHand, rightPropAngle = 0, leftPropAngle = 0, foregroundHands = false, foregroundRightHand = false }: CharacterProps) {
-  if(id==='jeschischek') return <Hedgehog id={id} frame={frame} mouth={mouth} wingFlap={wingFlap} parcels={parcels} look={look??0} tilt={tilt??0} emotion={emotion} walk={walk} crouch={crouch} bend={bend} rightProp={rightProp} leftProp={leftProp} rightPropAngle={rightPropAngle} leftPropAngle={leftPropAngle} {...(rightHand?{rightHand}:{})} {...(leftHand?{leftHand}:{})} {...(stride===undefined?{}:{stride})}/>;
+export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest', outfit = 'everyday', prop = 'none', pointing = false, target = [400, -100], ambient, look, tilt, arm, leftArm = 0, emotion = 'happy', rightProp, leftProp, walk = false, grounded = false, crouch = 0, bend = 0, stride, rightHand, leftHand, rightPropAngle = 0, leftPropAngle = 0, eyesClosed = false, foregroundHands = false, foregroundRightHand = false }: CharacterProps) {
+  if(id==='jeschischek') return <Hedgehog id={id} frame={frame} mouth={mouth} wingFlap={wingFlap} parcels={parcels} look={look??0} tilt={tilt??0} emotion={emotion} walk={walk} crouch={crouch} bend={bend} rightProp={rightProp} leftProp={leftProp} rightPropAngle={rightPropAngle} leftPropAngle={leftPropAngle} eyesClosed={eyesClosed} {...(rightHand?{rightHand}:{})} {...(leftHand?{leftHand}:{})} {...(stride===undefined?{}:{stride})}/>;
   const p = presenter(id);
   const style = { outfit, prop };
-  const blink = frame % 137 > 130;
+  const blink = eyesClosed || frame % 137 > 130;
   const energy = personalities[id].energy;
   const bob = grounded ? 0 : Math.sin(frame / 17) * 2 * energy;
   const fur = id === 'knurpsi' ? '#b97844' : id === 'schalinka' ? '#77ad82' : id === 'sisi' ? '#ffffff' : '#fffaf0';

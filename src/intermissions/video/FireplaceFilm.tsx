@@ -1,16 +1,18 @@
 import type { Film } from '../model.js';
 import type { CharacterId } from '../../characters/types.js';
 import { Actor } from './Actor.js';
-import { smooth, ink } from './Scenery.js';
-import { Flames, Star, sleepFrame } from './Christmas.js';
+import { Shadow, smooth, ink } from './Scenery.js';
+import { Flames, Star } from './Christmas.js';
 import { fireplaceBeats as B } from '../christmas-timing.js';
 
 type Cam = { x: number; y: number; z: number };
 const SEAT_TOP = 700, SOFA_X = 1080, SPACING = 262;
 const seats = [-1.5, -.5, .5, 1.5].map(n => SOFA_X + n * SPACING);
 const cast: CharacterId[] = ['knurpsi', 'sisi', 'schalinka', 'haluschka'];
-const ACTOR_Y = SEAT_TOP + 22 - 265, SCALE = 1; // hem sinks into the cushion, feet hang over the front
-const CUSHION_X = 1775;
+const FUR: Record<string, string> = { knurpsi: '#b97844', sisi: '#ffffff', schalinka: '#77ad82', haluschka: '#fffaf0' };
+/** Hem rests just on the seat; the shared standing legs are clipped off and seated legs drawn instead. */
+const HEM = SEAT_TOP + 8, ACTOR_Y = HEM - 265;
+const CHAIR_X = 1885, JEZ_S = .85, JEZ_FLOOR_Y = 893 - 305 * JEZ_S, JEZ_SEAT_Y = 486;
 
 function key(t: number, frames: [number, number][]): number {
   if (t <= frames[0]![0]) return frames[0]![1];
@@ -21,13 +23,46 @@ function key(t: number, frames: [number, number][]): number {
   return frames[frames.length - 1]![1];
 }
 
-/** Hard cuts between three set-ups, then one slow pull-back to the whole room and the fire. */
+/** One continuous, slow camera: drift in on the two dozing friends, ease back for Ježíšek, then out to the whole room. */
 function camera(t: number): Cam {
-  if (t < B.closeUp) return { x: SOFA_X, y: 585, z: 1.22 + t * .01 };
-  if (t < B.blanket) return { x: (seats[2]! + seats[3]!) / 2, y: 520, z: 1.95 + (t - B.closeUp) * .015 };
-  if (t < B.pullBack) return { x: SOFA_X + 120, y: 590, z: 1.12 };
-  const u = smooth((t - B.pullBack) / (B.end - B.pullBack));
-  return { x: SOFA_X + 120 + (1010 - SOFA_X - 120) * u, y: 590 - 50 * u, z: 1.12 - .12 * u };
+  const k = (pick: (c: [number, number, number, number]) => number) => key(t, CAM.map(c => [c[0], pick(c)] as [number, number]));
+  return { x: k(c => c[1]), y: k(c => c[2]), z: k(c => c[3]) };
+}
+const CAM: [number, number, number, number][] = [
+  [0, 1080, 590, 1.2], [B.pushIn, 1100, 585, 1.22], [B.pushedIn, 1342, 545, 1.72], [B.pullBack, 1342, 545, 1.75],
+  [B.pulledBack, 1280, 590, 1.12], [B.wideOut, 1290, 590, 1.1], [B.wide, 1045, 548, .95],
+];
+
+/** Seated legs: thighs over the cushion, shins down the front edge, feet just below it. */
+function SeatedLegs({ x, fur, swing }: { x: number; fur: string; swing: number }) {
+  return <g stroke={ink} strokeWidth="4.5" strokeLinecap="round">
+    {[-1, 1].map(side => { const sx = x + side * 46, foot = HEM + 100 + (side < 0 ? swing : -swing);
+      return <g key={side}>
+        <path d={`M${sx} ${HEM + 22}L${sx + side * 4} ${foot - 8}`} strokeWidth="38" fill="none"/>
+        <path d={`M${sx} ${HEM + 22}L${sx + side * 4} ${foot - 8}`} stroke={fur} strokeWidth="30" fill="none"/>
+        <ellipse cx={sx} cy={HEM + 16} rx="42" ry="27" fill={fur}/>
+        <ellipse cx={sx + side * 6} cy={foot} rx="40" ry="19" fill={fur}/>
+      </g>; })}
+  </g>;
+}
+
+function Armchair({ part }: { part: 'back' | 'front' }) {
+  const x = CHAIR_X;
+  if (part === 'back') return <g stroke={ink} strokeWidth="5">
+    <path d={`M${x - 125} ${SEAT_TOP}V500Q${x - 125} 440 ${x} 436Q${x + 125} 440 ${x + 125} 500V${SEAT_TOP}Z`} fill="#9c4c46"/>
+    <rect x={x - 100} y="470" width="200" height="225" rx="44" fill="#b25c52"/>
+    <circle cx={x} cy="530" r="6" fill="#7e3a37" strokeWidth="2.5"/>
+    <rect x={x - 110} y={SEAT_TOP - 26} width="220" height="70" rx="26" fill="#c26b5c"/>
+  </g>;
+  return <g stroke={ink} strokeWidth="5">
+    <rect x={x - 110} y={SEAT_TOP + 30} width="220" height="64" rx="22" fill="#b25c52"/>
+    <rect x={x - 130} y={SEAT_TOP + 88} width="260" height="52" rx="16" fill="#8a423e"/>
+    {[x - 110, x + 110].map(fx => <path key={fx} d={`M${fx - 14} ${SEAT_TOP + 138}h28l-5 32h-18Z`} fill="#6b4630"/>)}
+    {[x - 150, x + 150].map((ax, i) => <g key={ax}>
+      <path d={`M${ax - 45} ${SEAT_TOP + 140}V590Q${ax - 45} 540 ${ax} 540Q${ax + 45} 540 ${ax + 45} 590V${SEAT_TOP + 140}Z`} fill="#a9554c"/>
+      <ellipse cx={ax + (i ? -5 : 5)} cy="588" rx="37" ry="40" fill="#bf6658"/>
+    </g>)}
+  </g>;
 }
 
 function Sofa({ part }: { part: 'back' | 'front' }) {
@@ -54,7 +89,7 @@ function Sofa({ part }: { part: 'back' | 'front' }) {
   </g>;
 }
 
-function Room({ frame, flicker }: { frame: number; flicker: number }) {
+export function Room({ frame, flicker }: { frame: number; flicker: number }) {
   return <>
     <rect x="-400" y="-200" width="2800" height="1500" fill="#2c4b55"/>
     {/* Wallpaper: soft vertical stripes with small diamonds */}
@@ -119,45 +154,65 @@ function Blanket({ t }: { t: number }) {
   </g>;
 }
 
-/** Weihnachten am Kamin: Haluschka nods off on Schalinka, Ježíšek tucks everyone in. */
+/** Weihnachten am Kamin: Haluschka dozes off on Schalinka, Ježíšek tucks everyone in and settles in his own armchair. */
 export function Fireplace({ film, frame }: { film: Film; frame: number }) {
   const t = frame / film.fps, cam = camera(t);
-  const flicker = .82 + .1 * Math.sin(frame / 3.1) + .08 * Math.sin(frame / 1.7);
-  // Haluschka: heavy eyelids, two nods, then she leans onto Schalinka's shoulder and sleeps.
-  const nod = key(t, [[B.nod1, 0], [B.nod1 + .25, 9], [B.nod1 + .5, 0], [B.nod2, 0], [B.nod2 + .3, 12], [B.nod2 + .55, 2]]);
-  const lean = key(t, [[B.lean, 0], [B.lean + .7, 1]]);
-  const haluschkaAsleep = t >= B.nod1 + .1 && t < B.nod1 + .45 || t >= B.nod2 + .1 && t < B.nod2 + .5 || t >= B.lean;
-  // Schalinka freezes, glances across, then smiles and lets her stay.
-  const noticed = t >= B.notice, accepts = t >= B.accept;
-  const jezX = key(t, [[B.enter, 2140], [B.arrive, CUSHION_X - 40], [B.toCushion, CUSHION_X - 40], [B.sit, CUSHION_X]]);
-  const tiptoe = t >= B.enter && t < B.arrive || t >= B.toCushion && t < B.sit;
-  const spreading = t >= B.arrive && t < B.spreadEnd + .2;
-  const jezAsleep = t >= B.sleep;
-  const sitting = t >= B.sit;
+  const flicker = .84 + .08 * Math.sin(frame / 7.3) + .05 * Math.sin(frame / 4.1);
+  const breathe = (i: number) => Math.sin(t * 1.7 + i * 1.3) * 2;
+  // Haluschka: a slow blink, a long droop, a small jerk awake, then the slow lean onto Schalinka.
+  const nod = key(t, [[B.droop, 0], [B.droop + 1, 14], [B.jerk, 14], [B.jerk + .4, -2], [B.jerk + .9, 0]]);
+  const lean = key(t, [[B.lean, 0], [B.lean + 1.6, 1]]);
+  const hClosed = t >= B.blink && t < B.blink + .45 || t >= B.droop + .2 && t < B.jerk + .05 || t >= B.lean - .55;
+  // Schalinka glances across, a little startled, then smiles and leans her head towards her.
+  const sLook = key(t, [[B.notice, -3], [B.notice + .4, 6]]), sAccept = key(t, [[B.accept, 0], [B.accept + .9, 1]]);
+  const asleep: Record<string, boolean> = { haluschka: hClosed, knurpsi: t >= B.sleepKnurpsi, sisi: t >= B.sleepSisi, schalinka: t >= B.sleepSchalinka };
+  // Ježíšek: tiptoes in on the floor, spreads the blanket, climbs into his armchair.
+  const walkIn = smooth((t - B.enter) / (B.arrive - B.enter)), toChair = smooth((t - B.toChair) / (B.hop - B.toChair)), hop = smooth((t - B.hop) / (B.seated - B.hop));
+  const jx = 2160 + (1730 - 2160) * walkIn + (1790 - 1730) * toChair + (CHAIR_X - 1790) * hop;
+  const tiptoe = t >= B.enter && t < B.arrive || t >= B.toChair && t < B.hop;
+  const seated = t >= B.seated, climbing = t >= B.hop && t < B.seated;
+  const bob = tiptoe ? (1 - Math.cos(t * 6.5)) * 4 : 0;
+  const jy = seated ? JEZ_SEAT_Y + breathe(5) * .5 : climbing ? JEZ_FLOOR_Y + (JEZ_SEAT_Y - JEZ_FLOOR_Y) * hop - Math.sin(hop * Math.PI) * 55 : JEZ_FLOOR_Y - bob;
+  const spreading = t >= B.arrive && t < B.spreadEnd + .3;
+  const ownBlanket = smooth((t - B.ownBlanket) / .8);
+  const jezisek = t >= B.enter ? <Actor film={film} frame={frame} id="jeschischek" x={jx} y={jy} scale={JEZ_S} flip shadow={false} parcels={0}
+      walk={tiptoe} stride={t * 6.5} crouch={seated ? .2 : tiptoe ? .1 : 0} eyesClosed={t >= B.sleepJez}
+      {...(t < B.spread ? { rightHand: [96, 150] as [number, number], leftHand: [48, 152] as [number, number],
+        rightProp: <rect x="-10" y="-58" width="70" height="52" rx="10" fill="#4f8a74" stroke={ink} strokeWidth="4"/> }
+        : spreading ? { rightHand: [112, 70] as [number, number], leftHand: [70, 74] as [number, number] }
+        : seated ? { rightHand: [92, 196] as [number, number], leftHand: [40, 200] as [number, number] } : {})}
+      emotion="happy" look={2} tilt={seated ? 6 * smooth((t - B.sleepJez + .5) / 1) : tiptoe ? -4 : 0}/> : null;
   return <g transform={`translate(960 540) scale(${cam.z}) translate(${-cam.x} ${-cam.y})`}>
     <Room frame={frame} flicker={flicker}/>
     <Sofa part="back"/>
-    <Sofa part="front"/>
+    <Armchair part="back"/>
     {cast.map((id, i) => {
-      const isH = id === 'haluschka', isS = id === 'schalinka';
-      return <Actor key={id} film={film} frame={frame} id={id} x={seats[i]!} y={ACTOR_Y} scale={SCALE} shadow={false}
-        crouch={isH ? .38 + .2 * lean : .38} arm={78} leftArm={-6} outfit={isH ? 'scarf' : 'everyday'}
-        {...(isH && haluschkaAsleep || id === 'knurpsi' && t >= B.sleep + .3 || id === 'sisi' && t >= B.sleep + .8 || id === 'schalinka' && t >= B.sleep + .5 ? { freeze: sleepFrame } : { freeze: frame + i * 31 })}
-        bend={isH ? -15 * lean : isS && accepts ? 4 : 0}
-        tilt={isH ? nod - 16 * lean : isS ? (accepts ? 8 : noticed ? -3 : -1) : id === 'sisi' ? -4 : 3}
-        look={isS ? (noticed ? 6 : -3) : id === 'knurpsi' ? -6 : id === 'sisi' ? (t >= B.arrive ? 5 : -4) : -4}
-        emotion={isS && noticed && !accepts ? 'surprised' : 'happy'}
-        mouth={id === 'sisi' && t > 1.2 && t < 2 ? 'open' : 'rest'}/>;
+      const isH = id === 'haluschka', isS = id === 'schalinka', x = seats[i]!;
+      return <g key={id}>
+        <clipPath id={`seated-${id}`}><rect x={x - 400} y="-300" width="800" height={HEM + 2 + 300}/></clipPath>
+        <g clipPath={`url(#seated-${id})`}>
+          <Actor film={film} frame={frame + i * 31} id={id} x={x} y={ACTOR_Y + breathe(i)} scale={1} shadow={false}
+            crouch={isH ? .22 + .18 * lean : .22} leftHand={[-40, 236]} rightHand={[40, 236]} outfit={isH ? 'scarf' : 'everyday'}
+            eyesClosed={asleep[id]!} bend={isH ? -15 * lean : isS ? 4 * sAccept : 0}
+            tilt={isH ? nod - 16 * lean : isS ? -1 + 9 * sAccept : id === 'sisi' ? -4 : 3}
+            look={isS ? sLook : id === 'knurpsi' ? -6 : id === 'sisi' ? key(t, [[B.enter + .5, -4], [B.enter + 1.2, 5]]) : -4}
+            emotion={isS && t >= B.notice && t < B.accept ? 'surprised' : 'happy'}
+            mouth={id === 'sisi' && t > B.yawn && t < B.yawn + .8 ? 'open' : 'rest'}/>
+        </g>
+      </g>;
     })}
+    <Sofa part="front"/>
+    {cast.map((id, i) => <SeatedLegs key={id} x={seats[i]!} fur={FUR[id]!} swing={asleep[id] ? 0 : Math.sin(t * 1.3 + i * 2) * 3}/>)}
     <Blanket t={t}/>
-    {/* Floor cushion at the end of the sofa, where Ježíšek settles */}
-    <ellipse cx={CUSHION_X} cy="890" rx="150" ry="38" fill="#c78869" stroke={ink} strokeWidth="5"/>
-    {t >= B.enter && <Actor film={film} frame={frame} id="jeschischek" x={jezX} y={sitting ? 640 : 618 - (tiptoe ? Math.abs(Math.sin(t * 6)) * 10 : 0)} scale={.9} flip
-      shadow={!sitting} parcels={0} walk={tiptoe} stride={t * 6} crouch={sitting ? .3 : tiptoe ? .12 : 0}
-      {...(jezAsleep ? { freeze: 170 } : {})}
-      {...(t < B.spread ? { rightHand: [96, 150] as [number, number], leftHand: [48, 152] as [number, number],
-        rightProp: <rect x="-10" y="-58" width="70" height="52" rx="10" fill="#3f7468" stroke={ink} strokeWidth="4"/> } : spreading ? { rightHand: [112, 70] as [number, number], leftHand: [70, 74] as [number, number] } : {})}
-      emotion="happy" look={sitting ? 0 : 2} tilt={sitting ? 8 : tiptoe ? -4 : 0}/>}
+    {/* Ježíšek's own armchair, and him in it */}
+    {!seated && !climbing && t >= B.enter && <Shadow x={jx} y={893} r={95}/>}
+    {seated && jezisek}
+    <Armchair part="front"/>
+    {!seated && jezisek}
+    {ownBlanket > 0 && <g opacity={Math.min(1, ownBlanket * 2)} transform={`translate(${CHAIR_X - 8} ${SEAT_TOP + 26 + (1 - ownBlanket) * 50})`} stroke={ink} strokeWidth="4">
+      <path d="M-105-40Q0-58 105-40L112 66Q0 80-112 66Z" fill="#c0504a"/>
+      <g stroke="#f1d39a" strokeWidth="7" opacity=".55">{[-60, -10, 40, 85].map(x => <path key={x} d={`M${x} -46V70`}/>)}<path d="M-108 10H108"/></g>
+    </g>}
     <rect x="-400" y="-200" width="2800" height="1500" fill="url(#sofa-firelight)"/>
   </g>;
 }

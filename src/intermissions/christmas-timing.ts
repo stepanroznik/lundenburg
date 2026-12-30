@@ -18,10 +18,19 @@ export const presentsBeats = {
 
 /** "Weihnachten am Kamin": three set-ups and a pull-back; the drawing and the Foley share these seconds. */
 export const fireplaceBeats = {
-  closeUp: 2.8, nod1: 3.3, nod2: 3.95, lean: 4.4, notice: 5.05, accept: 5.5,
-  blanket: 5.9, enter: 5.9, arrive: 6.9, spread: 7, spreadEnd: 7.9, twinkle: 8,
-  toCushion: 8.15, pullBack: 8.6, sit: 8.75, sleep: 9.4, end: 11,
+  yawn: 1.6, pushIn: 2.5, blink: 3.2, droop: 4.2, jerk: 5.4, lean: 6.4, pushedIn: 7.6,
+  notice: 8.3, accept: 9.2, pullBack: 9.1, pulledBack: 11.3,
+  enter: 10.4, arrive: 12.3, spread: 12.5, spreadEnd: 13.9, twinkle: 14.1,
+  wideOut: 14.2, sleepKnurpsi: 14.2, toChair: 14.5, sleepSisi: 14.9, hop: 15.3, sleepSchalinka: 15.5,
+  seated: 15.85, ownBlanket: 16.1, sleepJez: 17.1, wide: 18.4, end: 20.5,
 } as const;
+
+/** "Briefe an Jeschischek": which cues show a crayon insert, and when the drawing is held up (seconds). */
+export const lettersDrawingCues = [1, 2, 3, 4, 6, 8] as const;
+export function lettersShots(film: Film) {
+  const at = (i: number) => (film.cues[i]?.from ?? 0) / film.fps, len = (i: number) => (film.cues[i]?.frames ?? 0) / film.fps;
+  return lettersDrawingCues.map(cue => ({ cue, from: at(cue), draw: at(cue) + Math.min(len(cue) * .66, len(cue) - 1.3), until: at(cue) + len(cue) }));
+}
 
 /** Map chapters start at these lines; looked up by text so script edits cannot shift the art. */
 export const christmasMapMarks = {

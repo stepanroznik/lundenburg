@@ -33,8 +33,8 @@ function Paw({side, hand, prop, angle}: {
   </g>;
 }
 
-function Face({frame, mouth, look, tilt, emotion}: Required<Pick<CharacterProps, 'frame' | 'mouth' | 'look' | 'tilt' | 'emotion'>>) {
-  const blink = frame % 173 > 166;
+function Face({frame, mouth, look, tilt, emotion, eyesClosed}: Required<Pick<CharacterProps, 'frame' | 'mouth' | 'look' | 'tilt' | 'emotion' | 'eyesClosed'>>) {
+  const blink = eyesClosed || frame % 173 > 166;
   const gaze = Math.max(-4, Math.min(1.5, look * .5));
   const brow = emotion === 'surprised' ? 'M-17-37q18-15 34 0'
     : emotion === 'thinking' ? 'M-17-33l34-5' : 'M-17-35q19-8 34 0';
@@ -67,7 +67,7 @@ function Face({frame, mouth, look, tilt, emotion}: Required<Pick<CharacterProps,
 export function Hedgehog({
   frame, mouth = 'rest', wingFlap = 0, parcels = 3, look = 0, tilt = 0, emotion = 'happy',
   walk = false, stride, crouch = 0, bend = 0, rightHand, leftHand,
-  rightProp, leftProp, rightPropAngle = 0, leftPropAngle = 0,
+  rightProp, leftProp, rightPropAngle = 0, leftPropAngle = 0, eyesClosed = false,
 }: CharacterProps) {
   const step = walk ? Math.sin(stride ?? frame / 5) : 0;
   const liftLeft = Math.max(0, step) * 9, liftRight = Math.max(0, -step) * 9;
@@ -98,7 +98,7 @@ export function Hedgehog({
       </g>
       <Paw side="right" hand={rightHand} prop={rightProp} angle={rightPropAngle}/>
       <Paw side="left" hand={leftHand} prop={leftProp} angle={leftPropAngle}/>
-      <Face frame={frame} mouth={mouth} look={look} tilt={tilt} emotion={emotion}/>
+      <Face frame={frame} mouth={mouth} look={look} tilt={tilt} emotion={emotion} eyesClosed={eyesClosed}/>
       <path d="M-38 55Q13 82 80 63C101 57 108 75 94 82C99 97 82 103 72 98C68 111 53 112 43 105C33 117 15 118 7 108C-7 118-24 114-27 103C-44 111-59 101-55 90C-74 88-73 70-61 68C-63 56-49 48-38 55Z" fill={cream}/>
       <circle cx="52" cy="109" r="13" fill="#f3c343"/>
     </g>
