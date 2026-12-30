@@ -1,5 +1,7 @@
+# Second chance for the user timer lkp-weather-afternoon.timer, which starts all
+# editions earlier. An edition that is scheduled or still being made is left alone.
 [Unit]
-Description=Generate fresh LKP weather at 05:00, 14:00 and 17:00 Prague time
+Description=Generate LKP weather that is still missing at 05:00, 14:00 and 17:00 Prague time
 
 [Timer]
 OnCalendar=*-*-* 05,14,17:00:00 Europe/Prague

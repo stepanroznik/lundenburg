@@ -14,7 +14,7 @@ import { recycledContent, purgeRecycled } from './recycled.js';
 import { fetchText } from './sources.js';
 import { youtubeEstimatedBytes, youtubeQualityArgs, acceptableAcquisitionHeight } from './adapters.js';
 import { parse, stringify } from 'yaml';
-import { scanMedia, walk, parseEpisodeFilename } from '../media.js';
+import { earlyPictureToleranceMs, pictureEndsEarlyMs, scanMedia, walk, parseEpisodeFilename } from '../media.js';
 import { assertMediaStorage } from '../media-storage.js';
 import { normalizeLanguage, stableId } from '../util.js';
 import { prepareLoudness } from '../loudness.js';
@@ -36,6 +36,9 @@ import { recoverAutomaticSources, recoverOrfDurationFailures } from './recovery.
 import { Monitoring,liveLeaseOwner,acquisitionRetryDelayMs } from './io.js';
 import { checkSponsorBlock, SponsorBlockUnavailable, youtubeSourceId } from './sponsorblock.js';
 import { interruptedSponsorBlockBackfill, recoverSponsorBlockBackfill } from './sponsorblock-backfill.js';
+/** Beyond this the file is incomplete. Below it, it is only flagged for review. */
+const incompletePictureMs = 5000;
+
 export class ContentAcquisition {
 
 
@@ -362,7 +365,7 @@ export class ContentAcquisition {
             const watch = () => { progress(); this.guard.check(); if (s.profile === 'ln') this.nachtStorage.assertAdmission(this.config.downloadBytesPerSecond * 2); reserve(this.root, Math.max(0, c.size), this.config.reserveBytes); const bytes = fs.readdirSync(dir).filter(n => fs.statSync(path.join(dir, n)).isFile()).reduce((a, n) => a + signature(path.join(dir, n)).size, 0); if (bytes > ceiling)
                 throw new Quarantined('Downloader staging exceeds byte budget'); };
             try {
-                await execute(downloader, [...extractorArgs(c.source, this.app.projectRoot), '--ignore-config', '--no-playlist', '--no-geo-bypass', '--no-warnings', '--no-progress', '--socket-timeout', String(this.config.connectTimeoutSeconds), '--continue', '--retries', '2', '--fragment-retries', '2', '--concurrent-fragments', '1', '--limit-rate', String(this.config.downloadBytesPerSecond), ...(c.source === 'youtube' ? youtubeQualityArgs : ['-f', 'bv*[height>=480]+ba/b[height>=480]', '--format-sort-force', '-S', 'height,vcodec:h264']), '--merge-output-format', 'mkv', '-o', path.join(dir, 'source.%(ext)s'), mediaUrl], watch, 0);
+                await execute(downloader, [...extractorArgs(c.source, this.app.projectRoot), '--ignore-config', '--no-playlist', '--no-geo-bypass', '--no-warnings', '--no-progress', '--socket-timeout', String(this.config.connectTimeoutSeconds), '--continue', '--retries', '2', '--fragment-retries', '2', '--abort-on-unavailable-fragments', '--concurrent-fragments', '1', '--limit-rate', String(this.config.downloadBytesPerSecond), ...(c.source === 'youtube' ? youtubeQualityArgs : ['-f', 'bv*[height>=480]+ba/b[height>=480]', '--format-sort-force', '-S', 'height,vcodec:h264']), '--merge-output-format', 'mkv', '-o', path.join(dir, 'source.%(ext)s'), mediaUrl], watch, 0);
             }
             catch (error) {
                 if (error instanceof Deferred)
@@ -439,6 +442,9 @@ export class ContentAcquisition {
       await execute('ffmpeg',['-nostdin','-v','error','-y','-threads','1','-i',file,...audioInput,'-map','0:v:0','-map',needsAudio?'1:a:0':'0:a?','-map','0:s?','-map_metadata','0','-map_chapters','0',...videoCodec,...audioCodec,'-c:s','copy',prepared],()=>{progress();this.guard.check(file);if(s.profile==='ln')this.nachtStorage.assertAdmission(2*1024*1024);reserve(this.root,1024*1024,this.config.reserveBytes);if(fs.existsSync(prepared)&&signature(prepared).size>estimate)throw new Deferred('Conversion exceeds reserved output budget');},0);
       probe=await this.probe(prepared);
     }
+    // An incomplete download can keep its full sound, and so its full length.
+    const missingMs=pictureEndsEarlyMs(probe);
+    if(missingMs>incompletePictureMs)throw new Quarantined(`Picture ends ${Math.round(missingMs/1000)} s before the file does; the download is incomplete`);
     return {file:prepared,probe};
   }
     async ingest(row:CandidateRow, source:string|undefined) : Promise<void> {
@@ -533,6 +539,9 @@ export class ContentAcquisition {
           this.subtitleBudget, { onProviderError: (provider, error) => subtitleProviderError(this.store, provider, error) });
         await enrichEditorial(item, this.config);
         const publicationDir = dir;
+        const pictureMissingMs = pictureEndsEarlyMs(prepared.probe);
+        if (pictureMissingMs > earlyPictureToleranceMs)
+            item.qcWarnings = [...(item.qcWarnings ?? []), `Picture ends ${(pictureMissingMs / 1000).toFixed(1)} s before the file does`];
         this.refreshQc(item);
         const acceptedKeys = (JSON.parse(this.store.files().find(f=>f.path===source)?.keys_json??'[]') as string[]);
         if (acceptedKeys.length)

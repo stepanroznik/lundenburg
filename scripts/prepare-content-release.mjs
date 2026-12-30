@@ -27,6 +27,10 @@ export function prepareRelease(baseline, destination, repository) {
   const appPath = path.join(destination, 'config/lkp.yaml');
   const app = parse(fs.readFileSync(appPath, 'utf8'));
   const sourceApp = parse(fs.readFileSync(path.join(repository, 'config/lkp.yaml'), 'utf8'));
+  if (sourceApp.logo && app.logo) {
+    app.logo.width = sourceApp.logo.width;
+    app.logo.transitionDurationMs = sourceApp.logo.transitionDurationMs;
+  }
   if (sourceApp.comingUp) app.comingUp = sourceApp.comingUp;
   if (app.media && Array.isArray(sourceApp.media?.subtitleLanguages)) app.media.subtitleLanguages = sourceApp.media.subtitleLanguages;
   if (sourceApp.schedule.spokenLanguageTargets) app.schedule.spokenLanguageTargets = sourceApp.schedule.spokenLanguageTargets;
@@ -37,6 +41,7 @@ export function prepareRelease(baseline, destination, repository) {
   fs.writeFileSync(path.join(destination, 'config/content-acquisition.yaml'), stringify(policy));
   const ai = parse(fs.readFileSync(path.join(repository, 'config/ai.yaml'), 'utf8'));
   ai.credentialsDirectory = path.resolve(repository, ai.credentialsDirectory);
+  if (ai.claude?.configDirectory) ai.claude.configDirectory = path.resolve(repository, ai.claude.configDirectory);
   fs.writeFileSync(path.join(destination, 'config/ai.yaml'), stringify(ai));
   fs.copyFileSync(path.join(repository, 'scripts/download-hide-vpn.py'), path.join(destination, 'download-hide-vpn.py'));
   fs.cpSync(path.join(repository, 'tools'), path.join(destination, 'tools'), { recursive: true, filter: file => !file.includes('__pycache__') });

@@ -85,6 +85,8 @@ Inspect the repository before editing. Treat these files as the current source o
 - `src/intermissions/catalogue.ts` for skit scripts and scene metadata.
 - `src/intermissions/prepare.ts` for cue timing and speech preparation.
 - `src/intermissions/video/` for reusable motion, props, scenery, logo, and scene components.
+- `src/branding/flow/` for the shared LKP artwork. Prewarm both variants off air with `node --import tsx scripts/prepare-logo.ts` before deployment. The 92×102 px rainbow L uses transparent crossings and unwraps for 9.3 s at about a quarter of eligible starts, and wherever two episodes touch without an ident between them. Cold starts use a still. Keep soft light confined to repaired marks. `ident.js` is the five-second ident (one slide, bonk at 2.447 s, ribbon already reads Premium). `master.ts` holds the yellow-ended 6F ribbon. Keep solid backgrounds out of the corner logo. Repair known source marks in the outgoing picture before compositing, and check coverage on the padded output using `src/logo-cover.ts`.
+- `src/advertising/rotation.ts` for the daily presenter rotation of WERBUNG bumpers. Keep equal-duration rebinding of scheduled bumpers and their times intact.
 - `src/intermissions/audio.ts` for deterministic foley.
 - `scripts/review-intermissions.tsx` for frame sheets and visual review.
 
@@ -161,6 +163,9 @@ Prefer 1080p whenever available, with resolution taking priority over codec.
 Never acquire programmes below 480p. Advertisements have an explicit exception:
 prefer the highest available resolution up to 1080p, accepting 360p only when
 no higher resolution is available. Never acquire ads below 360p.
+For future food ads, prioritize products sold in Czechia, Slovakia, or Austria.
+Check current ownership and exclude all Agrofert-owned brands, including those
+owned through subsidiaries. Follow [the advertising policy](../../ADVERTISING.md).
 Validate actual dimensions before ingest. Metadata
 estimates and downloads must share the same selection policy. Keep original
 assets until a replacement is validated and explicitly authorized. Authorized
@@ -172,7 +177,7 @@ using a one-file size estimate. Recover completed streams locally after interrup
 
 ## Christmas intermissions
 
-Jeschischek is a Czech-only seasonal visitor in the shared character registry and SVG rig; keep weather's four city presenters separate from the full `CharacterId` cast. His approved brown hedgehog design has a small cream face inset into the quills, a red cape over a green coat, a full collar, and a wing rooted underneath the cape at the shoulder. Preserve the approved head/ear proportions and shared parcel attachment points. Reuse his cached speech and vector gifts/wings. Christmas films carry annual `availability: christmas`, enforced by the shared Prague whole-asset availability helper in scheduling and at playout. Use the ordinary intermission mix with preference for the Christmas collection; the user explicitly replaced the original fixed daily-slot proposal. Do not add Christmas clock slots or a second scheduler. Preserve normal idents, hard programme/profile anchors and persistent restart seeks. Selected `intermissions:publish --id ...` retains previously reviewed masters, avoiding regeneration of the older collection. Canon: Jeschischek is Ježíšek (Ježiško in Slovakia) and the only one; never write him as standing in for another Ježíšek. Other countries' gift-bringers are his colleagues. The Tió remains a domestic gift-pooping log. See INTERMISSIONS.md for scripts, durations, preview and rendering commands. The explicit `scripts/finish-christmas.ts` background workflow records tests, render QC, backups, source synchronization, acquisition activation and publication separately; do not expose the new seasonal library to older workers still in flight.
+Jeschischek is a Czech-only seasonal visitor in the shared character registry and SVG rig; keep weather's four city presenters separate from the full `CharacterId` cast. Keep the approved A2 side profile in `Hedgehog.tsx` with its cream face, bright eye highlight and slim brown quills sweeping down to the heel. The red cape has one gold snowflake, a cream edge and a round clasp at the fur collar. Keep the coat plain green and the wing rooted beneath the cape at the shoulder. Preserve the approved head/ear proportions and shared parcel attachment points. Reuse his cached speech and vector gifts/wings. Christmas films carry annual `availability: christmas`, enforced by the shared Prague whole-asset availability helper in scheduling and at playout. Use the ordinary intermission mix with preference for the Christmas collection; the user explicitly replaced the original fixed daily-slot proposal. Do not add Christmas clock slots or a second scheduler. Preserve normal idents, hard programme/profile anchors and persistent restart seeks. Selected `intermissions:publish --id ...` retains previously reviewed masters, avoiding regeneration of the older collection. Canon: Jeschischek is Ježíšek (Ježiško in Slovakia) and the only one; never write him as standing in for another Ježíšek. Other countries' gift-bringers are his colleagues. The Tió remains a domestic gift-pooping log; coordinated international deliveries are LKP fiction. See INTERMISSIONS.md for scripts, durations, preview and rendering commands. The explicit `scripts/finish-christmas.ts` background workflow records tests, render QC, backups, source synchronization, acquisition activation and publication separately; do not expose the new seasonal library to older workers still in flight.
 
 ## Broadcast and Internet streaming
 
@@ -207,8 +212,8 @@ playout and systemd sections before touching delivery. The essentials:
   the broadcast raster"). Never bypass its verification or on-air guard; a file
   whose catalogue `technical.conform` is set has already been replaced.
 - DVB-T freezes without skipping are usually the live encoder missing real time:
-  cores 0–1 saturated during upscaled/high-frame-rate sources, with the
-  unpinned GNU Radio process sharing them. Check per-core load and feed stalls
+  its cores (0, 1 and 3) are saturated or slowed by background jobs. GNU Radio
+  is pinned to cores 2 and 3. Check per-core load and feed stalls
   into `tsp` before blaming RF.
 - Diagnosing lag: follow the troubleshooting steps in INTERNET_STREAMING.md
   (playout status, segment freshness, `HLS delivery health` and

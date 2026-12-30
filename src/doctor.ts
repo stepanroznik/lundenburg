@@ -34,7 +34,7 @@ export function runDoctor(db: LkpDatabase, config: AppConfig, rf: boolean): Doct
   checks.push(commandCheck('GNU Radio', 'gnuradio-config-info', ['--version'], needsRf));
   if (needsRf) checks.push(commandCheck('HackRF', 'hackrf_info', []));
   if (needsInternet) {
-    try { fs.mkdirSync(config.internet.hlsDirectory, { recursive: true }); fs.accessSync(config.internet.hlsDirectory, fs.constants.W_OK); checks.push({ name: 'HLS directory', ok: true, detail: config.internet.hlsDirectory, required: true }); }
+    try { fs.mkdirSync(config.internet.hlsDirectory, { recursive: true, mode: 0o700 }); fs.accessSync(config.internet.hlsDirectory, fs.constants.W_OK); checks.push({ name: 'HLS directory', ok: true, detail: config.internet.hlsDirectory, required: true }); }
     catch (error) { checks.push({ name: 'HLS directory', ok: false, detail: String(error), required: true }); }
     checks.push({ name: 'HLS web player', ok: isFile(`${config.projectRoot}/node_modules/hls.js/dist/hls.min.js`), detail: 'hls.js', required: true });
   }

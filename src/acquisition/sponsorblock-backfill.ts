@@ -17,6 +17,7 @@ import { BroadcastGuard, Deferred, execute, reserve, sameSignature, signature, t
 import { checkSponsorBlock, removedDuration, SponsorBlockUnavailable, youtubeSourceId, type SponsorBlockResult } from './sponsorblock.js';
 import { prepareSponsorTrim, recordSponsorBlock, sponsorBlockResult } from './sponsorblock-media.js';
 import { workerPhase } from './supervisor.js';
+import { weatherRendering } from '../weather/rendering.js';
 
 type FileSignature = ReturnType<typeof signature>;
 type State = 'clear' | 'needs-cut' | 'installed' | 'missing' | 'review' | 'retry' | 'deferred' | 'processing';
@@ -393,6 +394,7 @@ export async function applySponsorBlock(
   app: AppConfig, db: LkpDatabase, policy: AcquisitionConfig, limit: number, stopped: () => boolean, id?: string, leaseWaitMs = 0,
 ): Promise<Report> {
   assertMediaStorage(app);
+  if (weatherRendering()) return readReport(app); // The next timer run continues.
   const store = new AcquisitionStore(db);
   const owner = `${process.pid}:sponsorblock`;
   const lease = 120_000;
@@ -446,7 +448,7 @@ export async function applySponsorBlock(
       finding.retryAtMs = Date.now() + Math.min(60 * 60_000, 30_000 * 2 ** Math.min(finding.deferrals - 1, 7));
     }
     for (const item of catalogueYoutube(db).filter(item => id === undefined || item.id === id).sort((a, b) => a.durationMs - b.durationMs)) {
-      if (stopped() || attempted >= limit) break;
+      if (stopped() || weatherRendering() || attempted >= limit) break;
       const finding = report.findings[item.id];
       if ((finding?.state !== 'needs-cut' && finding?.state !== 'deferred') ||
           (finding.state === 'deferred' && (finding.retryAtMs ?? 0) > Date.now()) ||
@@ -467,7 +469,11 @@ export async function applySponsorBlock(
           throw new Error('Source changed since the audit');
         const result = { ...finding.result, operation };
         if (removedDuration(result.cuts) <= 0) throw new Error('Empty SponsorBlock timeline edit');
-        prepared.push(await prepare(item, result, app, policy, () => check(item.mediaPath)));
+        prepared.push(await prepare(item, result, app, policy, () => {
+          // Only the encoding waits: a started installation or its rollback must finish.
+          if (weatherRendering()) throw new Deferred('A weather edition is being made');
+          check(item.mediaPath);
+        }));
       } catch (error) {
         if (error instanceof Deferred) {
           finding.state = 'deferred';

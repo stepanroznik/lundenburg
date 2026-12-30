@@ -77,7 +77,8 @@ test('generated dialogue never overlaps, extends past the picture, or loses its 
       assert.ok(cue.asset.audio);
       previous=cue.from+cue.frames;
     }
-    assert.ok(f.logoFrom>=previous);
+    // The ident speaks over its own logo, so its voices only have to fit the film.
+    assert.ok((skit.kind==='ident'?f.durationInFrames:f.logoFrom)>=previous);
     assert.ok(f.durationInFrames>=f.logoFrom+30);
   }
 });

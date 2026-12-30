@@ -1,3 +1,6 @@
+import { readRotationLibrary } from '../src/intermissions/rotation.js';
+import { episodeMotion, programmeMotion } from '../src/playout.js';
+import { presentedBreaks } from '../src/advertising/rotation.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,6 +11,7 @@ import { parse } from 'yaml';
 import { config, item } from './helpers.js';
 import { ageEligible, childrenPolicy, loadChildrenConfig } from '../src/children-policy.js';
 import { buildChildrenSchedule, programmeParts } from '../src/children-schedule.js';
+import { auditSchedule } from '../src/schedule-audit.js';
 import { buildScheduleEntries, schedulePlanning, setChildrenAge, validateTimeline,rebuildFutureSchedule } from '../src/schedule.js';
 import { childrenSettings } from '../src/children-settings.js';
 import { channelEntryAllowed, loadStationConfig, profileWindow } from '../src/channels.js';
@@ -21,7 +25,7 @@ const ms=(s:string)=>DateTime.fromISO(s,{zone:'Europe/Prague'}).toMillis();
 function fixture(age=3) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'lkp-ages-')),app=config(root);
   app.children=loadChildrenConfig(path.resolve('.'))!;app.children.targetAgeYears=age;
-  Object.assign(app.children,{minimumFlexibleEpisodeSeconds:0,minimumEpisodeRepeatHours:0,maximumEpisodePlaysPerDay:0,maximumAdPlaysPerDay:0,adBreakEveryMinutes:0,balanceShows:false});
+  Object.assign(app.children,{minimumFlexibleEpisodeSeconds:0,minimumEpisodeRepeatHours:0,maximumEpisodePlaysPerDay:0,maximumAdPlaysPerDay:0,adBreakEveryMinutes:0,balanceShows:false,identBetweenEpisodes:false});
   app.station=loadStationConfig(path.resolve('.'))!;app.station.enabled=true;app.station.avoidHandoverLogoPadding=false;
   const video=path.join(root,'continuity.mp4');fs.writeFileSync(video,'fixture');
   app.station.assetManifest=path.join(root,'assets.json');
@@ -185,14 +189,15 @@ test('rerun does not replay a seasonal ad after its availability ends',()=>{
     const m={...f.media.find(m=>m.showId==='bluey')!,durationMs:120_000,
       technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:70_000,endMs:80_000}]}}}};
     const ad={id:'christmas',title:'Christmas',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:['christmas'],ageSuitability:'all-ages',sourceMetadata:{}};
-    const clip={id:'fill',title:'Fill',kind:'silent' as const,mediaPath:m.mediaPath,durationMs:25_000,languages:['zxx'],synopsis:'Fill'};
-    const fillers={ads:[ad],clips:[clip],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
+    const clip={id:'fill',title:'Fill',kind:'silent' as const,mediaPath:m.mediaPath,durationMs:30_000,languages:['zxx'],synopsis:'Fill'};
+    const ident={...clip,id:'ident',kind:'ident' as const,durationMs:5000};
+    const fillers={ads:[ad],clips:[ident,clip],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
     const start=ms('2026-12-25T09:30');
-    const first=buildChildrenSchedule([m],'seasonal',start,start+135_000,0,[],f.app,fillers);
+    const first=buildChildrenSchedule([m],'seasonal',start,start+140_000,0,[],f.app,fillers);
     assert.ok(first[0]!.playoutPlan!.segments.some(s=>s.type==='ad'));
     f.app.children!.slots=[{time:'09:30',minutes:3,showId:'bluey',rerunOf:'09:30'}];
     const next=ms('2026-12-26T09:30');
-    const rows=buildChildrenSchedule([m],'seasonal',next,next+135_000,0,first,f.app,fillers);
+    const rows=buildChildrenSchedule([m],'seasonal',next,next+140_000,0,first,f.app,fillers);
     assert.equal(rows[0]!.playoutPlan!.assembly!.rerunOf,undefined);
     assert.ok(rows.every(e=>e.playoutPlan!.segments.every(s=>s.type!=='ad')));
     assert.deepEqual(validateTimeline(rows),[]);
@@ -207,11 +212,11 @@ test('an eligible SponsorBlock join offers an ad without extending the slot',()=
     const m={...f.media.find(m=>m.showId==='bluey')!,durationMs:120_000,
       technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:70_000,endMs:80_000}]}}}};
     const ad={id:'a',title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}};
-    const fillers={ads:[ad],clips:[],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
+    const fillers={ads:[ad],clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
     const start=ms('2026-10-26T08:31');
-    const rows=buildChildrenSchedule([m],'cut-ad',start,start+135_000,0,[],f.app,fillers);
-    assert.equal(rows.length,1);assert.equal(rows[0]!.durationMs,135_000);
-    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type),['content','ad-ident','ad','content']);
+    const rows=buildChildrenSchedule([m],'cut-ad',start,start+140_000,0,[],f.app,fillers);
+    assert.equal(rows.length,1);assert.equal(rows[0]!.durationMs,140_000);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type),['content','ad-ident','ad','intermission','content']);
     assert.deepEqual(rows[0]!.playoutPlan!.segments.flatMap(s=>s.type==='content'?[[s.fromMs,s.toMs]]:[]),[[0,70_000],[80_000,120_000]]);
     assert.deepEqual(validateTimeline(rows),[]);
   }finally{f.close();}
@@ -224,10 +229,10 @@ test('a SponsorBlock ad that crosses midnight counts against its start day',()=>
     const original=f.media.find(m=>m.showId==='bluey')!;
     const m={...original,durationMs:120_000,technical:{childrenPolicy:{...childrenPolicy(original,f.app.children!)!,excludedDayparts:[]},acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:50_000,endMs:60_000}]}}}};
     const ad={id:'a',title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}};
-    const state=childrenState(),fillers={state,ads:[ad],clips:[],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
+    const state=childrenState(),fillers={state,ads:[ad],clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
     const start=ms('2026-10-26T23:59');
-    const rows=buildChildrenSchedule([m],'midnight',start,start+135_000,0,[],f.app,fillers);
-    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type),['content','ad-ident','ad','content']);
+    const rows=buildChildrenSchedule([m],'midnight',start,start+140_000,0,[],f.app,fillers);
+    assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type),['content','ad-ident','ad','intermission','content']);
     assert.equal(state.dailyAdUses.get('2026-10-26:a'),1);
     assert.equal(state.dailyAdUses.get('2026-10-27:a'),undefined);
     assert.equal(state.lastAdEnd,ms('2026-10-27T00:00:15'));
@@ -241,12 +246,12 @@ test('a cut opportunity does not strand an unfillable hard-boundary tail',()=>{
     const m={...f.media.find(m=>m.showId==='bluey')!,durationMs:120_000,
       technical:{acquisition:{sponsorBlock:{version:1,timelineMode:'source',sourceDurationMs:120_000,cuts:[{startMs:70_000,endMs:80_000}]}}}};
     const ad={id:'a',title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}};
-    const clip={id:'fill',title:'Fill',kind:'silent' as const,mediaPath:m.mediaPath,durationMs:35_000,languages:['zxx'],synopsis:'Fill'};
-    const fillers={ads:[ad],clips:[clip],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
+    const clip={id:'fill',title:'Fill',kind:'silent' as const,mediaPath:m.mediaPath,durationMs:37_000,languages:['zxx'],synopsis:'Fill'};
+    const fillers={ads:[ad],clips:[{...clip,id:'ident',kind:'ident' as const,durationMs:5000},clip],bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}]};
     const start=ms('2026-10-26T08:31');
-    const rows=buildChildrenSchedule([m],'hard-cut',start,start+145_000,0,[],f.app,fillers);
+    const rows=buildChildrenSchedule([m],'hard-cut',start,start+147_000,0,[],f.app,fillers);
     assert.deepEqual(rows[0]!.playoutPlan!.segments.map(s=>s.type),['content','content']);
-    assert.equal(rows.at(-1)!.endsAtMs,start+145_000);
+    assert.equal(rows.at(-1)!.endsAtMs,start+147_000);
     assert.deepEqual(validateTimeline(rows),[]);
   }finally{f.close();}
 });
@@ -270,6 +275,59 @@ test('bounded acquisition publication preserves distant events, EPG identities a
     assert.equal(result.lastMs,end);assert.ok(result.removed>0);
     assert.deepEqual(f.db.listSchedule(unchangedAfter,end).map(omitSequence),original);
     assert.deepEqual(validateTimeline(f.db.listSchedule(start,end)),[]);
+  }finally{f.close();}
+});
+test('an update plans around booked trailers and keeps their break and programme',()=>{
+  const f=fixture();try{
+    const start=ms('2026-10-26T06:00'),end=ms('2026-10-30T06:00'),from=ms('2026-10-26T10:00');
+    f.db.insertSchedule(buildScheduleEntries(f.media,'before',start,end,0,[],schedulePlanning(f.db,f.app)));
+    const old=f.db.listSchedule(start,end);
+    const booked=['2026-10-26T15:00','2026-10-27T11:00'].map(at=>{
+      const slot=old.find(e=>e.showId==='lkp-intermissions'&&e.startsAtMs>=ms(at))!;
+      return {slot,target:old.find(e=>!e.showId.startsWith('lkp-')&&e.startsAtMs>=slot.endsAtMs+5*60_000)!};
+    });
+    const keep=booked.map(({slot,target})=>({fromMs:slot.startsAtMs,toMs:target.startsAtMs+1}));
+    f.app.schedule.seed='after';
+    const fresh={...item('bluey',99,7*60_000),mediaPath:path.join(f.root,'fresh.mp4')};fs.writeFileSync(fresh.mediaPath,'fixture');f.db.upsertMedia([fresh]);f.media.push(fresh);
+    const result=rebuildFutureSchedule(f.db,f.app,from,{untilMs:ms('2026-10-27T21:00'),keep});
+    const rows=f.db.listSchedule(start,end),same=({sequence,...e}:ScheduleEntry)=>e;
+    assert.deepEqual(validateTimeline(rows),[]);
+    for(const e of booked.flatMap(b=>[b.slot,b.target]))assert.deepEqual(same(f.db.currentAt(e.startsAtMs)!),same(e));
+    assert.ok(rows.some(e=>e.playoutPlan?.segments.some(s=>s.type==='content'&&s.mediaId===fresh.id)),'a new download gets airtime');
+    // The rest of both days is new, not just the nights.
+    const ids=new Set(old.map(e=>e.id));
+    for(const day of ['2026-10-26','2026-10-27'])assert.ok(rows.some(e=>e.presentation?.profile==='lkp'&&!ids.has(e.id)&&e.startsAtMs>=ms(day+'T10:30')&&e.startsAtMs<ms(day+'T20:00')),day);
+    assert.ok(result.removed>0);
+    // The fixture has no night programmes, so its nights are one long station card.
+    assert.deepEqual(auditSchedule(rows,f.db.listMedia(),f.app).errors.filter(e=>!e.startsWith('Static logo')),[]);
+    // A booked programme that can no longer air does not hold its place.
+    fs.rmSync(booked[1]!.target.mediaPath);
+    f.db.upsertMedia(f.media.map(m=>m.id===booked[1]!.target.mediaId?{...m,enabled:false}:m));
+    f.app.schedule.seed='third';
+    rebuildFutureSchedule(f.db,f.app,from,{untilMs:ms('2026-10-27T21:00'),keep});
+    assert.deepEqual(same(f.db.currentAt(booked[0]!.target.startsAtMs)!),same(booked[0]!.target));
+    assert.ok(f.db.listSchedule(from,ms('2026-10-27T21:00')).every(e=>!e.playoutPlan?.segments.some(s=>s.type==='content'&&s.mediaId===booked[1]!.target.mediaId)));
+    assert.deepEqual(validateTimeline(f.db.listSchedule(start,end)),[]);
+  }finally{f.close();}
+});
+test('children programming ends exactly where kept programmes begin, also just after a slot',()=>{
+  const f=fixture();try{
+    let planned=0;
+    f.app.children!.adBreakEveryMinutes=30;f.app.station!.profiles.lkp.advertising=true;
+    f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:0,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    const ads=Array.from({length:40},(_,i)=>({id:`a${i}`,title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:9_000+i*1_237,mediaPath:f.media[0]!.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}}));
+    const fillers={ads,clips:readRotationLibrary(f.app),bumpers:[{character:'sisi' as const,mediaPath:f.media[0]!.mediaPath,durationMs:5000}]};
+    // A slot starts at 18:30: every end near it has to be met to the millisecond.
+    for(const offset of [-4000,-245,0,1,245,1000,2500,4000,4999]) {
+      const end=ms('2026-10-26T18:30')+offset;
+      for(const seed of ['a','b','c']) {
+        let rows:ScheduleEntry[];
+        try{rows=buildChildrenSchedule(f.media,seed,ms('2026-10-26T16:54:30'),end,0,[],f.app,fillers);}
+        catch(error){assert.match(String(error),/cannot close|can fill children/);continue;}
+        planned++;assert.equal(rows.at(-1)!.endsAtMs,end,`${seed} ${offset}`);assert.deepEqual(validateTimeline(rows),[]);
+      }
+    }
+    assert.ok(planned>0);
   }finally{f.close();}
 });
 test('atomic age regeneration preserves current, history, Nacht identities and rolls back failure',()=>{
@@ -330,6 +388,10 @@ test('weather replaces normal content in its reserved window, preserving fixed c
     assert.deepEqual(validateTimeline(f.db.listSchedule(from,until)),[]);
     assert.deepEqual(f.db.listSchedule(windowEnd,until).map(({sequence,...e})=>e),old.filter(e=>e.startsAtMs>=windowEnd).map(({sequence,...e})=>e));
     assert.throws(()=>publishWeather({id:'too-long',title:'Too long',edition:'morning',generatedAt:new Date(from).toISOString(),validFrom:new Date(from).toISOString(),validUntil:new Date(ms('2099-10-26T12:00')).toISOString(),durationMs:6*60_000,mediaPath:f.media[0]!.mediaPath,subtitlePath:subtitles,preview:false},f.db,f.app,from));
+    // A later update keeps the edition, including the label that marks its window.
+    const {sequence:_sequence,...edition}=f.db.currentAt(entry.startsAtMs)!;f.app.schedule.seed='later';
+    rebuildFutureSchedule(f.db,f.app,from);
+    const {sequence:_later,...kept}=f.db.currentAt(entry.startsAtMs)!;assert.deepEqual(kept,edition);
   }finally{f.close();}
 });
 test('completed assemblies account for every source once and retain source history after a restart',()=>{
@@ -376,12 +438,12 @@ test('approved ad fillers include WERBUNG and never admit unknown-age ads',()=>{
     const media=f.media.filter(m=>m.showId==='bluey');
     const ad={id:'approved',title:'Approved family ad',sourceUrl:'https://example.test/ad',language:'de',durationMs:25_000,mediaPath:media[0]!.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}};
     const fillers={ads:[ad],clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath:media[0]!.mediaPath,durationMs:5000}]};
-    const rows=buildChildrenSchedule(media,'ads',ms('2026-10-26T09:30'),ms('2026-10-26T10:00'),0,[],f.app,fillers);
+    const rows=buildChildrenSchedule(media,'ads',ms('2026-10-26T09:30'),ms('2026-10-26T09:37:35'),0,[],f.app,fillers);
     const pod=rows.find(e=>e.showId==='lkp-advertising')!;assert.ok(pod);
     assert.equal(pod.playoutPlan!.segments[0]!.type,'ad-ident');
     assert.ok(channelEntryAllowed(pod,undefined,f.app.station!,pod.startsAtMs,f.app.children));
     fillers.ads=[{...ad,ageSuitability:'unknown'}];
-    assert.throws(()=>buildChildrenSchedule(media,'ads',ms('2026-10-26T09:30'),ms('2026-10-26T10:00'),0,[],f.app,fillers),/No playable/);
+    assert.throws(()=>buildChildrenSchedule(media,'ads',ms('2026-10-26T09:30'),ms('2026-10-26T09:37:35'),0,[],f.app,fillers),/No playable/);
   }finally{f.close();}
 });
 
@@ -392,8 +454,8 @@ test('Christmas ad fillers are admitted only on December 1–25 and retain the c
     const ad={id:'christmas',title:'Christmas family ad',sourceUrl:'https://example.test/ad',language:'de',durationMs:25_000,mediaPath:media[0]!.mediaPath,enabled:true,tags:['christmas'],ageSuitability:'all-ages',sourceMetadata:{}};
     const fillers={ads:[ad],clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath:media[0]!.mediaPath,durationMs:5000}]};
     for(const [date,expected] of [['2026-11-30',false],['2026-12-01',true],['2026-12-25',true],['2026-12-26',false]] as const) {
-      if(!expected) {assert.throws(()=>buildChildrenSchedule(media,'ads',ms(`${date}T09:30`),ms(`${date}T10:00`),0,[],f.app,fillers),/No playable/);continue;}
-      const rows=buildChildrenSchedule(media,'ads',ms(`${date}T09:30`),ms(`${date}T10:00`),0,[],f.app,fillers);
+      if(!expected) {assert.throws(()=>buildChildrenSchedule(media,'ads',ms(`${date}T09:30`),ms(`${date}T09:37:35`),0,[],f.app,fillers),/No playable/);continue;}
+      const rows=buildChildrenSchedule(media,'ads',ms(`${date}T09:30`),ms(`${date}T09:37:35`),0,[],f.app,fillers);
       const spots=rows.flatMap(e=>e.playoutPlan?.segments ?? []).filter(s=>s.type==='ad');
       assert.equal(spots.length>0,expected,date);
       for(const spot of spots) assert.deepEqual(spot.tags,['christmas']);
@@ -424,12 +486,13 @@ test('curated unlabelled ads form pods and intermissions never touch across comp
     const media=f.media.filter(m=>m.showId==='bluey');
     const ads=[15_000,20_000,25_000].map((durationMs,i)=>({id:`ad-${i}`,title:`Curated ad ${i}`,sourceUrl:'https://example.test/ad',language:'de',durationMs,mediaPath:media[0]!.mediaPath,enabled:true,tags:[],sourceMetadata:{}}));
     const fillers={ads,clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath:media[0]!.mediaPath,durationMs:5000}]};
-    const from=ms('2026-10-26T09:30'),end=ms('2026-10-26T10:00');
+    const from=ms('2026-10-26T09:30'),end=ms('2026-10-26T09:38:05');
     const rows=buildChildrenSchedule(media,'pods',from,end,0,[],f.app,fillers);
     assert.ok(rows.some(e=>e.playoutPlan!.segments.filter(s=>s.type==='ad').length>1));
     assert.deepEqual(validateTimeline(rows),[]);
     assert.ok(rows.every((e,i)=>e.showId!=='lkp-intermissions'||rows[i-1]?.showId!=='lkp-intermissions'));
-    const tail=buildChildrenSchedule(media,'pods',end,end+60_000,rows.length,rows,f.app,fillers);
+    const tail=buildChildrenSchedule(media,'pods',end,end+7*60_000,rows.length,rows,f.app,fillers);
+    assert.equal(tail[0]?.showId,'bluey');
     assert.ok(tail.every((e,i)=>e.showId!=='lkp-intermissions'||(tail[i-1]??rows.at(-1))?.showId!=='lkp-intermissions'));
     f.db.insertSchedule(rows);childrenSettings(f.db,f.app);
     const previous=rows.find(e=>e.showId==='lkp-intermissions');
@@ -455,11 +518,12 @@ test('weather generation selects reserved windows, skipping ordinary programmes 
 
 test('a tight hard handover keeps whole programmes and leaves room for real ads',()=>{
   const f=fixture();try {
+    f.app.children!.slots=[];
     f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:30,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
     const media=f.media.filter(m=>m.showId==='bluey');
-    const ads=[15_000,20_000,25_000].map((durationMs,i)=>({id:`hard-ad-${i}`,title:`Curated ad ${i}`,sourceUrl:'https://example.test/ad',language:'de',durationMs,mediaPath:media[0]!.mediaPath,enabled:true,tags:[],sourceMetadata:{}}));
+    const ads=[15_000,20_000,25_000,115_205].map((durationMs,i)=>({id:`hard-ad-${i}`,title:`Curated ad ${i}`,sourceUrl:'https://example.test/ad',language:'de',durationMs,mediaPath:media[0]!.mediaPath,enabled:true,tags:[],sourceMetadata:{}}));
     const fillers={ads,clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath:media[0]!.mediaPath,durationMs:5000}]};
-    for(const duration of [7*60_000+7_000,14*60_000+7_000,7*60_000+17_000,7*60_000+5_205,30*60_000+5_205]) {
+    for(const duration of [7*60_000+5_000,14*60_000+11_000,7*60_000+22_000,7*60_000+11_000,30*60_000+5_205]) {
       const start=ms('2026-10-26T07:30'),end=start+duration;
       const rows=buildChildrenSchedule(media,'tight-hard-tail',start,end,0,[],f.app,fillers);
       assert.equal(rows.at(-1)!.endsAtMs,end);assert.deepEqual(validateTimeline(rows),[]);
@@ -470,18 +534,35 @@ test('a tight hard handover keeps whole programmes and leaves room for real ads'
 });
 
 
-test('hard filler lookahead closes three whole ad pods followed by one film',()=>{
+test('hard filler closes with consecutive spots and a single default ident',()=>{
   const f=fixture();try {
     f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:30,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
     const media=f.media.filter(m=>m.showId==='bluey');
-    const ad={id:'only-ad',title:'Curated ad',sourceUrl:'https://example.test/ad',language:'de',durationMs:25_000,mediaPath:media[0]!.mediaPath,enabled:true,tags:[],sourceMetadata:{}};
-    const fillers={ads:[ad],clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath:media[0]!.mediaPath,durationMs:5000}]};
+    const ads=[25_000,30_000,36_000].map((durationMs,i)=>({id:`hard-close-${i}`,title:'Curated ad',sourceUrl:'https://example.test/ad',language:'de',durationMs,mediaPath:media[0]!.mediaPath,enabled:true,tags:[],sourceMetadata:{}}));
+    const fillers={ads,clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:(['haluschka','sisi','schalinka','knurpsi'] as const).map(character=>{
+      const mediaPath=path.join(f.root,character+'.mp4');fs.writeFileSync(mediaPath,'');return {character,mediaPath,durationMs:5000};
+    })};
     const start=ms('2026-10-26T07:30'),end=start+7*60_000+101_000;
-    const rows=buildChildrenSchedule(media,'three-pod-close',start,end,0,[],f.app,fillers);
+    const rows=buildChildrenSchedule(media,'three-spot-close',start,end,0,[],f.app,fillers);
     assert.deepEqual(validateTimeline(rows),[]);assert.equal(rows.at(-1)!.endsAtMs,end);
-    assert.equal(rows.filter(e=>e.showId==='lkp-advertising').length,3);
-    assert.equal(rows.filter(e=>e.showId==='lkp-intermissions').length,1);
+    assert.equal(rows.filter(e=>e.showId==='lkp-advertising').length,1);
+    assert.equal(rows.filter(e=>e.showId==='lkp-intermissions').length,0);
     assert.equal(rows[0]!.showId,'bluey');
+    const pods = rows.filter(e=>e.showId==='lkp-advertising');
+    assert.deepEqual(pods[0]!.playoutPlan!.segments.map(s=>s.type),['ad-ident','ad','ad','ad','intermission']);
+    const legacy = pods.map(e=>{
+      const row = structuredClone(e), first = row.playoutPlan!.segments[0]!;
+      if (first.type !== 'ad-ident') throw Error('Missing bumper');
+      first.character='haluschka';first.mediaPath=row.mediaPath=fillers.bumpers[0]!.mediaPath;
+      return row;
+    });
+    const restore = (entry:ScheduleEntry) => presentedBreaks(entry, f.app.channel.timezone,
+      () => [...fillers.bumpers].reverse(), (_from,to) => legacy.filter(row=>row.startsAtMs<to));
+    assert.deepEqual(legacy.map(restore),pods);
+    assert.deepEqual(restore(structuredClone(legacy[0]!)),pods[0],'cold restart can resolve the break independently');
+    assert.equal(new Set(legacy.map(e=>e.mediaPath)).size,1,'committed rows remain untouched');
+    assert.deepEqual(presentedBreaks(legacy[0]!, f.app.channel.timezone,
+      () => [{character:'sisi',mediaPath:'wrong-length.mp4',durationMs:4000}], () => []),legacy[0]);
   }finally{f.close();}
 });
 
@@ -490,15 +571,21 @@ test('operation state reports day progress and does not repeat short songs as fl
   const f=fixture();try {
     Object.assign(f.app.children!,{minimumFlexibleEpisodeSeconds:180,minimumEpisodeRepeatHours:24,maximumEpisodePlaysPerDay:2,balanceShows:true});
     f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:30,max:90},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    const manifest=f.app.intermissions!.manifest;
+    const library=JSON.parse(fs.readFileSync(manifest,'utf8'));
+    library.clips.push({...library.clips[1],id:'long-film',durationMs:120_000});
+    fs.writeFileSync(manifest,JSON.stringify(library));
     const bumper={character:'sisi',mediaPath:f.media[0]!.mediaPath,durationMs:5000};
     fs.writeFileSync(f.app.advertising.bumperManifest,JSON.stringify({version:1,bumpers:[bumper]}));
-    for(const [i,durationMs] of [10_000,15_000,20_000].entries())f.db.upsertAd({id:`quality-${i}`,title:'Curated ad',sourceUrl:`https://example.test/ad-${i}`,language:'de',durationMs,mediaPath:f.media[i]!.mediaPath,enabled:true,tags:[],sourceMetadata:{}});
+    for(const [i,durationMs] of Array.from({length:23},(_,i)=>10_000+i*5000).entries())f.db.upsertAd({id:`quality-${i}`,title:'Curated ad',sourceUrl:`https://example.test/ad-${i}`,language:'de',durationMs,mediaPath:f.media[i]!.mediaPath,enabled:true,tags:[],sourceMetadata:{}});
     const from=ms('2026-10-26T06:00'),to=ms('2026-10-28T06:00');
     const progress:{date:string;events:number}[]=[];
     const planning={...schedulePlanning(f.db,f.app),onProgress:(p:{date:string;events:number})=>progress.push(p)};
-    const rows=buildScheduleEntries(f.media,'progress',from,to,0,[],planning);
+    const catalogue=[...f.media,...f.media.filter(m=>m.durationMs>=180_000 && m.durationMs<=300_000)
+      .map(m=>({...m,id:m.id+'-extra'}))];
+    const rows=buildScheduleEntries(catalogue,'progress',from,to,0,[],planning);
     assert.deepEqual(validateTimeline(rows),[]);assert.ok(progress.length>=2);assert.ok(progress.at(-1)!.events>0);
-    const media=new Map(f.media.map(m=>[m.id,m]));
+    const media=new Map(catalogue.map(m=>[m.id,m]));
     for(const e of rows.filter(e=>e.playoutPlan?.assembly?.slot==='flexible'))for(const source of e.playoutPlan!.assembly!.sources)assert.ok(media.get(source.mediaId)!.durationMs>=180_000 || media.get(source.mediaId)!.showId==='der-kleine-maulwurf');
   }finally{f.close();}
 });
@@ -559,5 +646,30 @@ test('Christmas films use flexible programme boundaries, keep clock anchors and 
     assert.equal(locatePlayoutPosition(current.playoutPlan!,17_000)?.offsetMs,17_000);
     const outside=buildScheduleEntries(f.media,'christmas',ms('2026-12-26T06:00'),ms('2026-12-27T06:00'),0,[],schedulePlanning(f.db,f.app));
     assert.ok(outside.every(e=>!holidayIds.some(id=>e.mediaId===`intermission-${id}`)));
+  }finally{f.close();}
+});
+
+test('touching episodes alternate the full ident with the corner logo animation',()=>{
+  const f=fixture();try {
+    f.app.children!.identBetweenEpisodes=true;
+    const rows=buildChildrenSchedule(f.media,'joins',ms('2026-10-26T09:30'),ms('2026-10-26T12:30'),0,[],f.app);
+    assert.deepEqual(validateTimeline(rows),[]);
+    let idents=0,motions=0;
+    for(const e of rows){
+      const parts=e.playoutPlan!.segments;
+      assert.equal(parts.reduce((sum,x)=>sum+x.durationMs,0),e.durationMs);
+      const joins=parts.flatMap((x,i)=>i && x.type==='content' ? [parts[i-1]!.type==='intermission'?'ident':episodeMotion(parts,i)==='always'?'logo':'nothing'] : []);
+      assert.ok(joins.every((x,i)=>x!=='nothing' && x!==joins[i-1]),joins.join());
+      idents+=joins.filter(x=>x==='ident').length;motions+=joins.filter(x=>x==='logo').length;
+    }
+    assert.ok(idents>1 && motions>1);
+    // Two programmes never touch without one of the two, and an ident needs no second flourish.
+    rows.forEach((e,i)=>{
+      const before=rows[i-1];if(!before?.playoutPlan?.assembly?.sources.length || !e.playoutPlan!.assembly!.sources.length)return;
+      assert.equal(programmeMotion(before,e),'always');
+    });
+    const ident={...rows[0]!,showId:'lkp-intermissions',mediaId:'intermission-01-channel-ident'};
+    assert.equal(programmeMotion(ident,rows[1]!),false);
+    assert.ok(rows.every((e,i)=>e.showId!=='lkp-intermissions'||rows[i-1]?.showId!=='lkp-intermissions'));
   }finally{f.close();}
 });

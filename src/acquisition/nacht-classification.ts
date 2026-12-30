@@ -11,6 +11,8 @@ import { AiService, smallClassificationModel } from '../ai/service.js';
 import { ChatGptAuth } from '../ai/auth.js';
 import { CredentialStore } from '../ai/storage.js';
 import { aiConfig } from '../ai/config.js';
+import { ClaudeCli } from '../ai/claude.js';
+import { AiError, type AiErrorKind } from '../ai/errors.js';
 import { extractorArgs, youtubeEstimatedBytes, youtubeQualityArgs } from './adapters.js';
 import { execute } from './io.js';
 
@@ -64,29 +66,62 @@ export function deterministicNacht(c: Candidate, s: Subscription): NachtClassifi
     descriptionDe: news ? 'Die Břeclavská televize berichtet aus Břeclav. Tschechische Originalfassung.' : 'Ungewöhnliche und überraschende Internetmomente aus der nummerierten Reihe von UnusualVideos.' };
 }
 
+export interface NachtProviderId { provider: 'chatgpt' | 'claude'; model: string }
 /** Provider boundary: the acquisition source never chooses or authenticates a model. */
-export interface NachtClassifierProvider { decide(input: string): Promise<NachtClassification> }
+export interface NachtClassifierProvider { decide(input: string, decidedBy?: (id: NachtProviderId) => void): Promise<NachtClassification> }
 class NachtBudgetExhausted extends Error {}
+
+export interface NachtBackend extends NachtProviderId { decide(input: string): Promise<NachtClassification> }
+// The other provider can help with these; bad configuration or output must surface.
+const fallbackKinds: AiErrorKind[] = ['allowance', 'rate-limit', 'service', 'authentication'];
+/** Picks a provider at random per request and tries the other when the first is unavailable. */
+export function randomWithFallback(backends: NachtBackend[], random: () => number = Math.random): NachtClassifierProvider {
+  return { async decide(input, decidedBy) {
+    const first = Math.min(backends.length - 1, Math.floor(random() * backends.length));
+    const ordered = [backends[first]!, ...backends.filter((_, i) => i !== first)];
+    for (const [i, backend] of ordered.entries()) {
+      try {
+        const result = validateNachtClassification(await backend.decide(input));
+        // ChatGPT reports the pinned or auto-selected slug only as configured here.
+        decidedBy?.({ provider: backend.provider, model: backend.model });
+        return result;
+      } catch (error) {
+        if (i === ordered.length - 1 || !(error instanceof AiError && fallbackKinds.includes(error.kind))) throw error;
+      }
+    }
+    throw new AiError('configuration');
+  } };
+}
 export function configuredNachtProvider(app: AppConfig, db: Database.Database): NachtClassifierProvider {
   const config = aiConfig(app.projectRoot), selected = app.station?.classifier.model ?? config.model;
   if (!smallClassificationModel(selected)) throw new Error('LN metadata classification requires a configured small model');
   const service = new AiService(db, new ChatGptAuth(new CredentialStore(config.credentialsDirectory)));
-  return { decide: input => service.structured<NachtClassification>({ model: selected, instructions: nachtPrompt,
-    version: nachtPromptVersion, input, cacheIdentity: `ln:${crypto.createHash('sha256').update(input).digest('hex')}`,
-    format: { name: 'lundenburg_nacht', schema: nachtSchema } }) };
+  const backends: NachtBackend[] = [{ provider: 'chatgpt', model: selected, decide: input => service.structured<NachtClassification>({ model: selected,
+    instructions: nachtPrompt, version: nachtPromptVersion, input, cacheIdentity: `ln:${crypto.createHash('sha256').update(input).digest('hex')}`,
+    format: { name: 'lundenburg_nacht', schema: nachtSchema } }) }];
+  if (config.claude.enabled) {
+    const claude = new ClaudeCli(db, config.claude);
+    backends.push({ provider: 'claude', model: config.claude.model, decide: async input =>
+      await claude.structured({ instructions: nachtPrompt, input, schema: nachtSchema }) as NachtClassification });
+  }
+  return randomWithFallback(backends);
 }
 export class NachtClassifier {
   constructor(private db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS nacht_classifications (
       source TEXT NOT NULL, source_id TEXT NOT NULL, version TEXT NOT NULL, metadata_hash TEXT NOT NULL,
       result_json TEXT NOT NULL, classified_at_ms INTEGER NOT NULL, PRIMARY KEY(source,source_id,version,metadata_hash));
+      CREATE TABLE IF NOT EXISTS nacht_classification_providers (
+      source TEXT NOT NULL, source_id TEXT NOT NULL, version TEXT NOT NULL, metadata_hash TEXT NOT NULL,
+      provider TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY(source,source_id,version,metadata_hash));
       CREATE TABLE IF NOT EXISTS nacht_classification_overrides (
       source TEXT NOT NULL,source_id TEXT NOT NULL,result_json TEXT NOT NULL, PRIMARY KEY(source,source_id));`);
   }
   override(c: Candidate, value: NachtClassification): void {
     this.db.prepare('INSERT OR REPLACE INTO nacht_classification_overrides VALUES(?,?,?)').run(c.source, c.sourceId, JSON.stringify(validateNachtClassification(value)));
   }
-  async classify(c: Candidate, s: Subscription, provider: NachtClassifierProvider, admitRequest: () => boolean): Promise<NachtClassification> {
+  async classify(c: Candidate, s: Subscription, provider: NachtClassifierProvider, admitRequest: () => boolean,
+    decidedBy?: (id: NachtProviderId, cached: boolean) => void): Promise<NachtClassification> {
     const override = this.db.prepare('SELECT result_json FROM nacht_classification_overrides WHERE source=? AND source_id=?').get(c.source, c.sourceId) as { result_json: string } | undefined;
     if (override) return validateNachtClassification(JSON.parse(override.result_json));
     const deterministic = deterministicNacht(c, s);
@@ -95,10 +130,20 @@ export class NachtClassifier {
       regionalRelevance: c.relevance, invalidReason: c.invalidReason });
     const hash = crypto.createHash('sha256').update(input).digest('hex');
     const row = this.db.prepare('SELECT result_json FROM nacht_classifications WHERE source=? AND source_id=? AND version=? AND metadata_hash=?').get(c.source, c.sourceId, nachtPromptVersion, hash) as { result_json: string } | undefined;
-    if (row) return validateNachtClassification(JSON.parse(row.result_json));
+    if (row) {
+      const id = this.db.prepare('SELECT provider,model FROM nacht_classification_providers WHERE source=? AND source_id=? AND version=? AND metadata_hash=?')
+        .get(c.source, c.sourceId, nachtPromptVersion, hash) as NachtProviderId | undefined;
+      if (id) decidedBy?.(id, true);
+      return validateNachtClassification(JSON.parse(row.result_json));
+    }
     if (!deterministic && !admitRequest()) throw new NachtBudgetExhausted();
-    const result = validateNachtClassification(deterministic ?? await provider.decide(input));
+    let used: NachtProviderId | undefined;
+    const result = validateNachtClassification(deterministic ?? await provider.decide(input, id => { used = id; }));
     this.db.prepare('INSERT OR REPLACE INTO nacht_classifications VALUES(?,?,?,?,?,?)').run(c.source, c.sourceId, nachtPromptVersion, hash, JSON.stringify(result), Date.now());
+    if (used) {
+      this.db.prepare('INSERT OR REPLACE INTO nacht_classification_providers VALUES(?,?,?,?,?,?)').run(c.source, c.sourceId, nachtPromptVersion, hash, used.provider, used.model);
+      decidedBy?.(used, false);
+    }
     return result;
   }
 }
@@ -113,6 +158,8 @@ export async function classifyNachtPending(context: { app: AppConfig; store: Acq
   const { app, store } = context, config = app.station?.classifier;
   if (!config) return 0;
   const classifier = new NachtClassifier(store.catalogue.db);
+  let configured: NachtClassifierProvider | undefined;
+  const fallback: NachtClassifierProvider = { decide: (input, decidedBy) => (configured ??= configuredNachtProvider(app, store.catalogue.db)).decide(input, decidedBy) };
   let requests = 0, metadataRequests = 0, classified = 0;
   const admit = () => {
     const dayKey = `nacht-classifier:${new Date().toISOString().slice(0, 10)}`;
@@ -149,7 +196,11 @@ export async function classifyNachtPending(context: { app: AppConfig; store: Acq
         }
         Object.assign(c, JSON.parse(saved)); c.originalTitle = c.title;
       }
-      const result = await classifier.classify(c, s, provider ?? { decide: input => configuredNachtProvider(app, store.catalogue.db).decide(input) }, admit);
+      delete c.nachtProvider;
+      const result = await classifier.classify(c, s, provider ?? fallback, admit, (id, cached) => {
+        c.nachtProvider = id;
+        if (!cached) store.event(row.id, 'nacht-classified', `provider=${id.provider} model=${id.model}`);
+      });
       c.nachtClassification = result;
       if (result.confidence >= config.confidence && result.eligible && result.standalone) {
         c.broadcastPolicy = nachtPolicy(c, s, result);

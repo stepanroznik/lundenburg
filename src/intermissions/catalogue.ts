@@ -13,7 +13,7 @@ export const soapDialogue = [
 export const catalogue: Skit[] = [
   ...christmasSkits,
   { id: '01-channel-ident', title: 'Lundenburg! Kids! Preeemiuuum!', scene: 'ident', kind: 'ident', cast: ['knurpsi', 'schalinka', 'sisi'], lead: 0, tail: 0,
-    synopsis: 'Das ursprüngliche Regenbogen-L dreht sich ins Bild, KIDS hüpft von rechts herein und das Plus schwingt über sein Ziel hinaus.',
+    synopsis: 'Aus einem bunten L wird Lundenburg. Ein Stern hüpft auf das i und das Premium-Band stupst das s an.',
     lines: [line('knurpsi', 'Lundenburg!', .04), line('schalinka', 'Kids!', .04), line('sisi', 'Preeemiuuum!', .05)] },
   { id: '02-mydlo', title: 'Die Seife', scene: 'soap', kind: 'voiced', cast: ['haluschka', 'schalinka'], lead: 1.2, tail: 1.4,
     synopsis: 'Haluschka duscht mit einem Stück Seife. Schalinka bevorzugt die Svratka; Haluschka blickt lange in die Kamera.',

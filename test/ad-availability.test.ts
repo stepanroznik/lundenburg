@@ -50,8 +50,10 @@ test('embedded breaks use the actual spot time and retain restrictions in persis
     minimumBreakpointScore: 12, bumperManifest: '/bumpers.json' };
   const bumpers = (['knurpsi', 'sisi', 'schalinka', 'haluschka'] as const)
     .map(character => ({ character, mediaPath: '/bumper.mp4', durationMs: 5_000 }));
+  // Every advertising break ends with the station ident.
+  const ident = { id: 'ident', title: 'LKP ident', kind: 'ident' as const, mediaPath: '/ident.mp4', durationMs: 4_000, languages: ['zxx'], synopsis: 'Station ident' };
   const make = (date: string) => buildPlayoutPlan({ eventId: 'event', eventStartMs: ms(date),
-    media, advertising, ads: [spot('x')], bumpers, seed: 'seed', programmeOrdinal: 1 });
+    media, advertising, ads: [spot('x')], bumpers, intermissions: [ident], seed: 'seed', programmeOrdinal: 1 });
   const december = make('2026-11-30T23:50');
   const ad = december.segments.find(segment => segment.type === 'ad');
   assert.ok(ad);

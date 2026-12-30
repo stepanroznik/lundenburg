@@ -78,14 +78,14 @@ export function loadConfig(explicitPath?: string): AppConfig {
       decoderThreads: video.decoderThreads === undefined ? 2 : numberValue(video, 'decoderThreads'),
       filterThreads: video.filterThreads === undefined ? 1 : numberValue(video, 'filterThreads'),
       encoderThreads: numberValue(video, 'encoderThreads'), cpuAffinity: stringValue(video, 'cpuAffinity'),
+      ...(video.nice === undefined ? {} : { nice: numberValue(video, 'nice') }),
       audioBitrate: stringValue(video, 'audioBitrate'),
       muxRate: numberValue(video, 'muxRate'),
     },
     logo: {
       path: resolveFromProject(projectRoot, stringValue(logo, 'path')), width: numberValue(logo, 'width'),
       left: numberValue(logo, 'left'), top: numberValue(logo, 'top'), opacity: numberValue(logo, 'opacity'),
-      transitionDurationMs: numberValue(logo, 'transitionDurationMs'), transitionRotations: numberValue(logo, 'transitionRotations'),
-      transitionZoom: numberValue(logo, 'transitionZoom'),
+      transitionDurationMs: numberValue(logo, 'transitionDurationMs'),
     },
     epg: {
       output: resolveFromProject(projectRoot, process.env.LKP_EPG_OUTPUT ?? stringValue(epg, 'output')), language: stringValue(epg, 'language'),
@@ -97,6 +97,7 @@ export function loadConfig(explicitPath?: string): AppConfig {
       frequencyHz: numberValue(broadcast, 'frequencyHz'), gainDb: Number(process.env.LKP_GAIN_DB ?? numberValue(broadcast, 'gainDb')),
       amplitude: numberValue(broadcast, 'amplitude'), fifo: resolveFromProject(projectRoot, stringValue(broadcast, 'fifo')),
       transmitter: resolveFromProject(projectRoot, stringValue(broadcast, 'transmitter')),
+      ...(broadcast.cpuAffinity === undefined ? {} : { cpuAffinity: stringValue(broadcast, 'cpuAffinity') }),
     },
     internet: {
       bind: stringValue(internet, 'bind'), port: numberValue(internet, 'port'),
@@ -159,11 +160,13 @@ export function loadConfig(explicitPath?: string): AppConfig {
   if (!Number.isInteger(result.internet.playlistSegments) || result.internet.playlistSegments < 3 || result.internet.playlistSegments > 30) throw new Error('internet.playlistSegments must be between 3 and 30');
   if (!Number.isInteger(result.video.encoderThreads) || result.video.encoderThreads < 1) throw new Error('video.encoderThreads must be a positive integer');
   if (!/^[0-9,-]+$/.test(result.video.cpuAffinity)) throw new Error('video.cpuAffinity must be a CPU list such as 0,1');
+  if (result.video.nice !== undefined && !(Number.isInteger(result.video.nice) && result.video.nice >= 0 && result.video.nice <= 19)) throw new Error('video.nice must be between 0 and 19');
+  if (result.broadcast.cpuAffinity !== undefined && !/^[0-9,-]+$/.test(result.broadcast.cpuAffinity)) throw new Error('broadcast.cpuAffinity must be a CPU list such as 2,3');
   for (const key of ['decoderThreads', 'filterThreads'] as const) {
     if (!Number.isInteger(result.video[key]) || result.video[key] < 1) throw new Error(`video.${key} must be a positive integer`);
   }
   if (!Number.isInteger(result.logo.width) || result.logo.width < 1) throw new Error('logo.width must be a positive integer');
-  if (result.logo.transitionDurationMs <= 0 || result.logo.transitionZoom < 1) throw new Error('Logo transition requires positive duration and zoom >= 1');
+  if (result.logo.transitionDurationMs <= 0) throw new Error('Logo transition requires positive duration');
   if (result.logo.opacity < 0 || result.logo.opacity > 1) throw new Error('logo.opacity must be between 0 and 1');
   return result;
 }

@@ -1,12 +1,17 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { hasProgrammeText, suitableFrames, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
-import { matchesTrailerPlacement, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
+import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, savedTrailerFootage, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
+import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
+import { introducedShows, trailerVoice } from '../src/intermissions/trailers/intros.js';
+import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
 import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
+import { joinTrailerSpeech, spokenTime, trailerSpeechAtoms } from '../src/intermissions/trailers/speech.js';
+import { sourceMarkBottom } from '../src/logo-cover.js';
 import type { ScheduleEntry } from '../src/types.js';
 import { config, item } from './helpers.js';
 
@@ -24,9 +29,11 @@ test('a same-day trailer uses a real whole intermission and the scheduled civil 
   assert.equal(plan.unplaced.length, 0);
   const chosen = plan.placements[0]!;
   assert.equal(chosen.trailer.time, '08:25');
+  assert.equal(trailerSpec({ ...target, startsAtMs: targetStart - 2_000 }, slot, zone)?.time, '08:25');
+  assert.equal(trailerSpec({ ...target, startsAtMs: targetStart + 39_000 }, slot, zone)?.time, '08:25');
   assert.equal(chosen.trailer.language, 'cs');
   assert.equal(chosen.trailer.presenter, 'schalinka');
-  assert.match(chosen.trailer.line, /Dnes v 08:25/);
+  assert.match(chosen.trailer.line, /Dnes v 8:25/);
   assert.equal(chosen.trailer.frames, 300);
   assert.equal(matchesTrailerPlacement(slot, target, chosen, zone), true);
   assert.notEqual(trailerSpec({ ...target, startsAtMs: targetStart + 60_000 }, slot, zone)?.id, chosen.trailer.id);
@@ -82,11 +89,133 @@ test('shot selection excludes editorial ranges, slates and text, and narration m
   const motion = Buffer.concat([95, 98, 102, 106, 109].map(luma => Buffer.alloc(160 * 90, luma)));
   assert.equal(suitableFrames(motion), true);
   const header = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
-  assert.equal(hasProgrammeText(`${header}\n5\t1\t1\t1\t1\t1\t32\t34\t22\t46\t93.5\tKONEC`), true);
-  assert.equal(hasProgrammeText(`${header}\n5\t1\t1\t1\t1\t1\t32\t34\t22\t46\t13.5\t??`), false);
+  const still = (...words: Array<[string, number]>) => [header, ...words.map(([word, confidence]) =>
+    `5\t1\t1\t1\t1\t1\t32\t34\t22\t46\t${confidence}\t${word}`)].join('\n');
+  assert.equal(hasProgrammeText([still(), still(['KONEC', 93.5]), still(['Konec.', 88])]), true);
+  assert.equal(hasProgrammeText([still(['Die', 90], ['Sendung', 91], ['beginnt', 85])]), true);
+  assert.equal(hasProgrammeText([still(['BIN', 85], ['au', 80]), still(['au', 82]), still(['SEEN', 62]), still(['??', 95])]), false);
   const spec = trailerSpec(target, slot, zone)!;
-  assert.equal(fitTrailerSpeech(spec, { key: 'valid', audio: 'valid.wav', duration: 5,
-    cues: [{ start: .1, end: 4.8, value: 'open' }] }).speed, 1);
-  assert.throws(() => fitTrailerSpeech(spec, { key: 'late', audio: 'late.wav', duration: 12,
-    cues: [{ start: .1, end: 11.9, value: 'open' }] }), /too long/);
+  const recording = (end: number) => ({ key: 'k', audio: 'k.wav', duration: end + .2, cues: [{ start: .1, end, value: 'open' as const }] });
+  const joined = joinTrailerSpeech(recording(4), recording(1.6));
+  assert.ok(Math.abs(joined.timeStart - 4.305) < .01 && joined.cues[1]!.start >= joined.timeStart);
+  assert.equal(fitTrailerSpeech(spec, joined).speed, 1);
+  assert.throws(() => fitTrailerSpeech(spec, joinTrailerSpeech(recording(9), recording(2))), /too long/);
+});
+
+test('later arrivals are announced for two weeks, while the initial library is not', () => {
+  const now = slotStart - 1000;
+  const first = findAnnouncements(undefined, [target], [programme], now);
+  assert.equal(first.announcements.size, 0);
+  assert.equal(findAnnouncements(first.seen, [target], [programme], now).announcements.size, 0);
+
+  const sequel = item('tom-and-jerry', 2, 120_000);
+  sequel.season = (programme.season ?? 1) + 1;
+  const airing: ScheduleEntry = { ...target, mediaId: sequel.id };
+  const season = findAnnouncements(first.seen, [airing], [programme, sequel], now);
+  assert.deepEqual(season.announcements.get(target.id), { kind: 'new-season', season: sequel.season });
+
+  const fresh = findAnnouncements({ version: 1, shows: {}, seasons: {} }, [target], [programme], now);
+  assert.deepEqual(fresh.announcements.get(target.id), { kind: 'new-show' });
+  assert.deepEqual(findAnnouncements(fresh.seen, [target], [programme], now + 1000).announcements.get(target.id), { kind: 'new-show' });
+  assert.equal(findAnnouncements(fresh.seen, [target], [programme], now + announcementWindowMs).announcements.size, 0);
+});
+
+test('an announcement has its own line and master, and an approved ordinary trailer stays until it is approved', () => {
+  const ordinary = trailerSpec(target, slot, zone)!;
+  const announced = new Map([[target.id, { kind: 'new-season' as const, season: 2 }]]);
+  const earlier: ScheduleEntry = { ...slot, id: 'slot-0', startsAtMs: slotStart - minimumTrailerSpacingMs,
+    endsAtMs: slotStart - minimumTrailerSpacingMs + slot.durationMs };
+  const plan = planTrailers([earlier, slot, target], [programme], zone, earlier.startsAtMs, new Set([ordinary.id]), announced);
+  assert.equal(plan.placements.length, 2);
+  const news = plan.placements.find(placement => placement.trailer.announcement)!;
+  assert.match(news.trailer.line, /^Nové díly: .+! Dnes v 8:25\.$/);
+  assert.notEqual(news.trailer.id, ordinary.id);
+  assert.notEqual(trailerSpec(target, slot, zone, { kind: 'new-season', season: 3 })?.id,
+    trailerSpec(target, slot, zone, { kind: 'new-season', season: 2 })?.id);
+  assert.ok(plan.placements.some(placement => placement.trailer.id === ordinary.id));
+  const newsSlot = news.slotId === slot.id ? slot : earlier;
+  assert.equal(matchesTrailerPlacement(newsSlot, target, news, zone), true);
+});
+
+test('every introduced show says what it is, and the whole line fits the shortest slot', () => {
+  const shortest = { ...slot, durationMs: minimumSlotMs, endsAtMs: slotStart + minimumSlotMs };
+  for (const { showId, presenter, language } of introducedShows()) {
+    const spec = trailerSpec({ ...target, showId, showTitle: 'Die Sendung mit dem Elefanten', audioLanguage: language }, shortest, zone)!;
+    assert.equal(spec.presenter, presenter);
+    assert.ok(spec.line.length <= 122, `${showId}: ${spec.line}`);
+    assert.match(spec.line.slice(spec.timeAt), /^(Heute|Dnes)/);
+    assert.ok(spec.timeAt > spec.title.length + 20, showId);
+  }
+  assert.equal(trailerSlot({ ...slot, durationMs: 5_000, endsAtMs: slotStart + 5_000 }), false);
+  const rachel = trailerSpec({ ...target, showId: 'ms-rachel', showTitle: 'Ms Rachel / Songs for Littles', audioLanguage: 'en' }, slot, zone)!;
+  assert.equal(rachel.title, 'Ms Rachel');
+  assert.equal(rachel.line, 'Ms Rachel! Spievame, tlieskame a učíme sa prvé anglické slová. Dnes o 8:25.');
+  assert.equal(rachel.presenter, 'haluschka');
+});
+
+test('footage loses side bars and the broadcaster logo in one 16:9 crop', () => {
+  const marked16 = (showId: string) => sourceMarkBottom({ ...programme, showId, technical: {} });
+  assert.equal(marked16('servus-kasperl'), 140);
+  assert.equal(marked16('bluey'), 0);
+  assert.deepEqual(cleanCrop(0, 0), { x: 0, y: 0, width: 1920, height: 1080 });
+  for (const [bars, mark] of [[0, 124], [.125, 124], [.14, 0], [.125, 154]] as const) {
+    const crop = cleanCrop(bars, mark);
+    assert.ok(crop.y >= mark && crop.y + crop.height <= 1080);
+    assert.ok(crop.x >= bars * 1920 - 1 && crop.x + crop.width <= 1920 - bars * 1920 + 1);
+    assert.ok(Math.abs(crop.width / crop.height - 16 / 9) < .01);
+  }
+  const picture = (bar: number) => Buffer.concat([0, 1, 2, 3].map(frame => Buffer.from(Array.from({ length: 160 * 90 },
+    (_, i) => i % 160 < bar || i % 160 >= 160 - bar ? (Math.floor(i / 160) < 45 ? 60 : 200) : 40 + (i * 7 + frame * 30) % 120))));
+  assert.equal(sideBars(picture(20)), 23 / 160);
+  assert.equal(sideBars(picture(0)), 0);
+  const marked = picture(20);
+  marked.fill(255, 5 * 160 + 12, 5 * 160 + 30);
+  assert.equal(sideBars(marked), 0);
+  assert.equal(sideBars(marked, 124), 23 / 160);
+});
+
+test('presenters share the shows evenly and keep their own language', () => {
+  const counts = new Map<string, number>();
+  for (const { presenter } of introducedShows()) counts.set(presenter, (counts.get(presenter) ?? 0) + 1);
+  assert.equal(counts.size, 4);
+  assert.ok(Math.max(...counts.values()) - Math.min(...counts.values()) <= 2);
+  assert.deepEqual(trailerVoice('bluey', 'en'), { presenter: 'haluschka', language: 'sk' });
+  assert.deepEqual(trailerVoice('der-kleine-maulwurf', 'zxx'), { presenter: 'schalinka', language: 'cs' });
+  assert.equal(trailerVoice('bluey', 'de')?.language, 'de');
+  assert.equal(trailerVoice('anything', 'fr'), undefined);
+  assert.equal(trailerVoice('anything'), undefined);
+});
+
+test('Czech and Slovak times are spoken in words, while the screen keeps digits', () => {
+  const say = (language: string, time: string) => spokenTime(trailerSpec({ ...target, showId: 'unknown', audioLanguage: language,
+    startsAtMs: Date.parse(`2026-12-12T${time}:00+01:00`) }, slot, zone)!);
+  assert.equal(say('cs', '19:00'), 'Dnes v devatenáct hodin.');
+  assert.equal(say('cs', '15:29'), 'Dnes v patnáct dvacet devět.');
+  assert.equal(say('cs', '12:54'), 'Dnes ve dvanáct padesát čtyři.');
+  assert.equal(say('cs', '14:05'), 'Dnes ve čtrnáct nula pět.');
+  assert.equal(say('cs', '09:12'), 'Dnes v devět dvanáct.');
+  assert.equal(say('sk', '13:00'), 'Dnes o trinástej hodine.');
+  assert.equal(say('sk', '07:30'), 'Dnes o siedmej tridsať.');
+  assert.equal(say('sk', '13:45'), 'Dnes o trinástej štyridsaťpäť.');
+  assert.equal(say('de', '18:50'), 'Heute um 18 Uhr 50.');
+  const spec = trailerSpec(target, slot, zone)!;
+  assert.match(spec.line, /8:25\.$/);
+  assert.equal(trailerSpeechAtoms(spec)[0].text, spec.line.slice(0, spec.timeAt - 1));
+});
+
+test('a saved clip is reused only when it is intact, long enough and not for a new season', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-trailer-clip-'));
+  try {
+    const spec = trailerSpec(target, slot, zone)!;
+    const out = path.join(dir, 'public');
+    fs.mkdirSync(out);
+    fs.writeFileSync(path.join(dir, `${spec.showId}.mp4`), 'clip');
+    fs.writeFileSync(path.join(dir, `${spec.showId}.json`), JSON.stringify({ showId: spec.showId, mediaId: 'm',
+      sourceStartMs: 1000, sourceDurationMs: 9234, sha256: createHash('sha256').update('clip').digest('hex') }));
+    assert.equal(savedTrailerFootage(spec, dir, 9234, out)?.mediaId, 'm');
+    assert.equal(savedTrailerFootage(spec, dir, 11_000, out), undefined);
+    assert.equal(savedTrailerFootage({ ...spec, announcement: { kind: 'new-season', season: 2 } }, dir, 9234, out), undefined);
+    fs.writeFileSync(path.join(dir, `${spec.showId}.mp4`), 'changed');
+    assert.equal(savedTrailerFootage(spec, dir, 9234, out), undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

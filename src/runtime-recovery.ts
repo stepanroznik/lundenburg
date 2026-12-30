@@ -1,4 +1,6 @@
-import { rotationClipAt } from './intermissions/rotation.js';
+import { DateTime } from 'luxon';
+import { bumperFor } from './advertising/rotation.js';
+import { defaultIntermission, rotationClipAt } from './intermissions/rotation.js';
 import fs from 'node:fs';
 import type {AdAsset,AppConfig,MediaItem,ScheduleEntry,PlayoutSegment} from './types.js';
 import {eligibleFor,profileWindow} from './channels.js';
@@ -28,12 +30,18 @@ export function playableRecovery(template:ScheduleEntry,from:number,until:number
  let media=candidates.filter(m=>editedDuration(m)<=budget).sort(order)[0];
  let segments:PlayoutSegment[]=[];let duration=0,showId='',title='',mediaId='';
  if(media){duration=editedDuration(media);showId=media.showId;title=media.episodeTitle;mediaId=media.id;segments=programmeSegments(media);}
- if(!media&&profile==='lkp'&&config.advertising?.enabled){
-  const bumper=bumpers.find(b=>fs.existsSync(b.mediaPath));
-  const ad=ads.filter(a=>a.enabled&&(!a.ageSuitability||/^(all(?:-ages)?|family|children|toddler|preschool|0\+?)$/i.test(a.ageSuitability))&&bumper&&a.durationMs+bumper.durationMs<=budget&&adAvailableAt(a,from+bumper.durationMs)&&fs.existsSync(a.mediaPath)).sort((a,b)=>(state.uses.get(a.id)??0)-(state.uses.get(b.id)??0)||a.id.localeCompare(b.id))[0];
-  if(ad&&bumper){duration=ad.durationMs+bumper.durationMs;showId='lkp-advertising';title=ad.title;mediaId=ad.id;segments=[{type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character},{type:'ad',mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]}];}
+ if(!media&&profile==='lkp'&&config.advertising?.enabled&&state.lastShow!=='lkp-advertising'){
+  const outro=defaultIntermission(clips.filter(clip=>fs.existsSync(clip.mediaPath)));
+  const bumper=bumperFor(bumpers.filter(b=>fs.existsSync(b.mediaPath)),DateTime.fromMillis(from,{zone:config.channel.timezone}).toISODate()!,template.sequence);
+  const ad=ads.filter(a=>a.enabled&&(!a.ageSuitability||/^(all(?:-ages)?|family|children|toddler|preschool|0\+?)$/i.test(a.ageSuitability))&&bumper&&outro&&a.durationMs+bumper.durationMs+outro.durationMs<=budget&&adAvailableAt(a,from+bumper.durationMs)&&fs.existsSync(a.mediaPath)).sort((a,b)=>(state.uses.get(a.id)??0)-(state.uses.get(b.id)??0)||a.id.localeCompare(b.id))[0];
+  if(ad&&bumper&&outro){
+   duration=ad.durationMs+bumper.durationMs+outro.durationMs;showId='lkp-advertising';title=ad.title;mediaId=ad.id;
+   segments=[{type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character},
+    {type:'ad',mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]},
+    {type:'intermission',mediaPath:outro.mediaPath,durationMs:outro.durationMs,intermissionId:outro.id}];
+  }
  }
- if(!duration&&profile==='lkp'&&state.lastShow!=='lkp-intermissions'){
+ if(!duration&&profile==='lkp'&&state.lastShow!=='lkp-intermissions'&&state.lastShow!=='lkp-advertising'){
   const clip=clips.filter(c=>c.durationMs<=budget&&rotationClipAt(c,from)&&fs.existsSync(c.mediaPath)).sort((a,b)=>(state.uses.get(a.id)??0)-(state.uses.get(b.id)??0)||b.durationMs-a.durationMs)[0];
   if(clip){duration=clip.durationMs;showId='lkp-intermissions';title=clip.title;mediaId=clip.id;segments=[{type:'intermission',intermissionId:clip.id,mediaPath:clip.mediaPath,durationMs:duration}];}
  }

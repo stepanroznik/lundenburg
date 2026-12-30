@@ -1,3 +1,4 @@
+import { usableCores, encoderCommand, transmitterCommand } from '../src/playout.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,6 +8,7 @@ import { test } from 'node:test';
 import { LkpDatabase } from '../src/database.js';
 import { hlsPlaylistStale, runBroadcast } from '../src/playout.js';
 import { OutputHeartbeat, startSystemdWatchdog } from '../src/playout-watchdog.js';
+import { loadConfig } from '../src/config.js';
 import { config, item } from './helpers.js';
 
 const ffmpegAvailable = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -103,3 +105,34 @@ exec '${realFfmpeg.replaceAll("'", "'\\''")}' "$@"
       assert.match(attempt?.error ?? '', /Programme encoder produced no transport/);
     } finally { db.close(); }
   });
+
+test('the encoder yields to the modulator on the core they share', () => {
+  const c = config('/tmp/lkp-encoder');
+  c.video.cpuAffinity = '1,3';
+  assert.deepEqual(encoderCommand(c, ['-i', 'x'], '0-3'), { command: 'taskset', args: ['--cpu-list', '1,3', 'ffmpeg', '-i', 'x'] });
+  c.video.nice = 10;
+  assert.deepEqual(encoderCommand(c, ['-i', 'x'], '0-3'), { command: 'nice', args: ['-n', '10', 'taskset', '--cpu-list', '1,3', 'ffmpeg', '-i', 'x'] });
+  c.video.cpuAffinity = ''; delete c.video.nice;
+  assert.deepEqual(encoderCommand(c, ['-i', 'x'], '0-3'), { command: 'ffmpeg', args: ['-i', 'x'] });
+});
+
+test('a preview held to core 0 does not ask for the cores of the broadcast', () => {
+  const c = config('/tmp/lkp-preview');
+  c.video.cpuAffinity = '1,3'; c.broadcast.cpuAffinity = '2,3';
+  assert.deepEqual([usableCores('1,3', '0'), usableCores('1,3', '0-3'), usableCores('0-2', '1-3'), usableCores('', '0-3')], [undefined, '1,3', '1,2', undefined]);
+  assert.equal(encoderCommand(c, [], '0').command, 'ffmpeg');
+  assert.equal(transmitterCommand(c, '0').command, 'python3');
+});
+
+test('the modulator is pinned to its own cores when configured', () => {
+  const c = config('/tmp/lkp-affinity');
+  assert.deepEqual(transmitterCommand(c, '0-3'), { command: 'python3', args: [] });
+  c.broadcast.cpuAffinity = '2,3';
+  assert.deepEqual(transmitterCommand(c, '0-3'), { command: 'taskset', args: ['--cpu-list', '2,3', 'python3'] });
+});
+
+test('nothing between playout and the outputs lies on the system card', () => {
+  const live = loadConfig(path.resolve('config/lkp.yaml'));
+  assert.match(live.broadcast.fifo, /^\/dev\/shm\//);
+  assert.match(live.internet.hlsDirectory, /^\/dev\/shm\//);
+});

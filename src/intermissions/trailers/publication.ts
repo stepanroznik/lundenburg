@@ -122,6 +122,15 @@ export function publishTrailers(config: AppConfig, db: Pick<LkpDatabase, 'curren
   return slots.length;
 }
 
+/** From each booked trailer to the end of the start it announces, for schedule updates to leave alone. */
+export function bookedTrailerTimes(config: AppConfig, now = Date.now()): Array<{ fromMs: number; toMs: number }> {
+  try {
+    const file = path.join(trailerRoot(config), 'published.json');
+    return readPublished(file, fs.statSync(file)).filter(slot => slot.placement.slotEndMs > now)
+      .map(({ placement }) => ({ fromMs: placement.slotStartMs, toMs: placement.targetStartMs + 1 }));
+  } catch { return []; }
+}
+
 /**
  * Substitution never reserves air time. Revalidate the actual schedule at each
  * encoder preparation and handoff, even if a previously generated plan said yes.

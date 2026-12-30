@@ -8,7 +8,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {SilentScene} from '../src/intermissions/video/Silent.js';
 import {VoicedScene} from '../src/intermissions/video/Voiced.js';
-import {Logo} from '../src/intermissions/video/Logo.js';
+import {renderSet,outputRoot} from '../src/intermissions/render.js';
 import type {Film} from '../src/intermissions/model.js';
 import {christmasMapBeats,christmasMapCue,type ChristmasMapMark} from '../src/intermissions/christmas-timing.js';
 
@@ -38,9 +38,18 @@ for(const file of fs.readdirSync('runtime/intermissions/manifests').filter(f=>f.
     seconds=[.5,film.cues[2]!.from/30+1,film.cues[5]!.from/30+1,film.cues[7]!.from/30+1,p-.1,p+.25,p+1.1,end(permit)+.4];
   }
   if(film.skit.scene==='quiet')seconds=[1,end(1),end(1)+1,end(1)+3,end(1)+6,end(1)+7.3,film.cues[2]!.from/30+.5,film.cues[4]!.from/30+.5];
+  if(film.skit.kind==='ident'){
+    seconds=[0,.7,1.3,1.63,2.1,2.447,2.65,3.8];
+    await renderSet([film.skit.id],{stills:true,scale:.5,preview:film.preview,seconds});
+  }
   for(const [i,t] of seconds.entries()){
     const frame=Math.round(t*30);
-    const scene=film.skit.kind==='ident'?<Logo frame={frame} starts={film.cues.map(c=>c.from)}/>:<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" style={{fontFamily:'DejaVu Sans'}}>{film.skit.kind==='silent'?<SilentScene film={film} frame={frame}/>:<VoicedScene film={film} frame={frame}/>}<rect width="190" height="44" fill="#fff"/><text x="10" y="31" fill="#334c49" fontSize="25">{film.skit.id.slice(0,2)} · {t.toFixed(2)}s</text></svg>;
+    if(film.skit.kind==='ident'){
+      fs.copyFileSync(path.join(outputRoot,'stills',`${film.skit.id}.preview-f${frame}.png`),
+        path.join(root,`${film.skit.id}-${String(i).padStart(2,'0')}.png`));
+      continue;
+    }
+    const scene=<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" style={{fontFamily:'DejaVu Sans'}}>{film.skit.kind==='silent'?<SilentScene film={film} frame={frame}/>:<VoicedScene film={film} frame={frame}/>}<rect width="190" height="44" fill="#fff"/><text x="10" y="31" fill="#334c49" fontSize="25">{film.skit.id.slice(0,2)} · {t.toFixed(2)}s</text></svg>;
     const stem=path.join(root,`${film.skit.id}-${String(i).padStart(2,'0')}`);
     fs.writeFileSync(`${stem}.svg`,renderToStaticMarkup(scene));
     execFileSync('ffmpeg',['-v','error','-y','-i',`${stem}.svg`,'-vf','scale=640:360','-frames:v','1',`${stem}.png`]);

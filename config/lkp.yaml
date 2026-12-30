@@ -36,19 +36,22 @@ video:
   decoderThreads: 2
   filterThreads: 1
   encoderThreads: 2
-  cpuAffinity: 0,1
+  # Core 2 is left to the modulator, which shares core 3 (broadcast.cpuAffinity);
+  # the encoder yields there. Demanding 60 fps programmes need almost 1.5 cores, so
+  # the encoder may also use core 0. Everything else runs there too, but the
+  # broadcast has ten times its weight (broadcast.slice).
+  cpuAffinity: 0,1,3
+  nice: 10
   audioBitrate: 192k
   muxRate: 4976471
 
 logo:
   path: ./assets/logo/lkp-logo.svg
-  width: 120
+  width: 92
   left: 96
   top: 54
   opacity: 0.88
-  transitionDurationMs: 1100
-  transitionRotations: 3
-  transitionZoom: 1.08
+  transitionDurationMs: 9300
 
 # Live German programme strip; no schedule rows or programme files are changed.
 comingUp:
@@ -72,14 +75,19 @@ broadcast:
   frequencyHz: 634000000
   gainDb: 16
   amplitude: 0.8
-  fifo: ./runtime/lkp.ts
+  # In memory, never on the system card: every write to a pipe also updates its
+  # time there, and that waits for seconds while the card is busy.
+  fifo: /dev/shm/lkp-broadcast.ts
   transmitter: ./scripts/transmit.py
+  cpuAffinity: 2,3
 
 internet:
   # Loopback is deliberate: Tailscale Funnel supplies public HTTPS.
   bind: 127.0.0.1
   port: 8080
-  hlsDirectory: ./runtime/internet/hls
+  # In memory: two minutes of video, written all day. On the system card, other
+  # writes made the relay wait for seconds.
+  hlsDirectory: /dev/shm/lkp-hls
   segmentSeconds: 4
   # Two minutes available for delayed clients; normal live start is unchanged.
   playlistSegments: 30

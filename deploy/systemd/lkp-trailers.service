@@ -5,11 +5,11 @@ ConditionPathIsMountPoint=/mnt/lkp-media
 [Service]
 Type=oneshot
 WorkingDirectory=/home/lundenburg/lundenburg
-ExecStart=/usr/bin/node --import tsx src/intermissions/trailers/cli.ts refresh --publish --render-limit 2
+ExecStart=/usr/bin/node --import tsx src/intermissions/trailers/cli.ts refresh --publish
 Nice=19
 CPUSchedulingPolicy=idle
 IOSchedulingClass=idle
-CPUAffinity=0 1
+CPUAffinity=0
 CPUQuota=40%
 MemoryHigh=1G
 MemoryMax=1500M

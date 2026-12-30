@@ -11,7 +11,7 @@ fi
 mkdir -p "$tools" runtime/youtube
 if [ "$deno_source" != "$tools/deno" ]; then cp "$deno_source" "$tools/deno"; fi
 python3 -m venv "$tools/venv"
-"$tools/venv/bin/python" -m pip install 'yt-dlp[default]==2026.10.21' 'bgutil-ytdlp-pot-provider==2.0.2'
+"$tools/venv/bin/python" -m pip install 'yt-dlp[default]==2026.12.12' 'bgutil-ytdlp-pot-provider==2.0.2'
 if [ ! -d "$tools/bgutil-provider" ]; then
   git clone --depth 1 --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git "$tools/bgutil-provider"
 fi

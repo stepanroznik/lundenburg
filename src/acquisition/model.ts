@@ -1,5 +1,5 @@
 import type { AppConfig, MediaBroadcastPolicy, ProfileId, Retention } from '../types.js';
-import type { NachtClassification } from './nacht-classification.js';
+import type { NachtClassification, NachtProviderId } from './nacht-classification.js';
 import type { Classification, EditorialRank } from './classification.js';
 export type Language = 'de' | 'en' | 'cs' | 'neutral';
 export interface Subscription {
@@ -29,7 +29,7 @@ export interface AcquisitionConfig {
 }
 export interface Candidate {
   subtitleSources?: Array<{ language: string; url: string }>;
-  channelId?: string; nachtClassification?: NachtClassification; broadcastPolicy?: MediaBroadcastPolicy;
+  channelId?: string; nachtClassification?: NachtClassification; nachtProvider?: NachtProviderId; broadcastPolicy?: MediaBroadcastPolicy;
   tags?: string[]; categories?: string[]; transcript?: string; relevance?: number;
   source: 'mediathek' | 'ct' | 'manual' | 'youtube'; sourceId: string; sourceUrl: string; showId: string;
   originalTitle?: string; invalidReason?: string; classification?: Classification;

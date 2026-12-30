@@ -68,8 +68,8 @@ local runtime directory:
 - `videos/*.srt` / `*.vtt`: optional original-language subtitles; no burned-in captions.
 - `catalogue.json`: machine-readable media inventory with meteorological season tags.
 - `manifests/*.json`: precise speech timing, lip-sync cues and animation input.
-- `brand/lkp-premium.svg`: standalone vector logo with embedded Fredoka font and the original rainbow L geometry.
-- `brand/channel-icon.svg`: original icon.
+- `brand/lkp-premium.svg`: outlined 6F signature with a yellow ribbon tip and transparent Premium lettering. No font installation is required.
+- `brand/channel-icon.svg`: the selected 01 rainbow L at rest. The corner animation lives in `src/branding/flow/corner.js`. The five-second ident in `src/branding/flow/ident.js` starts with a single slide. The spoken ident reveals the name at the three voice cues (0, 1.14 and 1.745 seconds), and the ribbon taps the s at 2.447 seconds. Its jingle is composed in `src/intermissions/ident-music.ts` from modelled kalimba, marimba, celesta and bass, with every accent on a visible landing. Keep noise effects out of the ident. Skits and trailers end over their own last picture: `SceneEnding` in `src/intermissions/video/Logo.tsx` softens the frozen scene within eight frames, while the whole name stands on a cream outline from the first one. Full-screen signatures fill about 73% of the picture width. WERBUNG cards keep their larger inset.
 - `stills/`: three story frames and the ending of every short.
 - `SCRIPTS.md`: final dialogue and factual references.
 
@@ -122,7 +122,7 @@ There are **no fixed Christmas clock slots**. The children’s compiler prefers 
 
 **Canon:** Jeschischek *is* Ježíšek, the Christmas hedgehog. There is no other Ježíšek in LKP: in Czechia he brings the presents himself, and in Slovakia, where he is called Ježiško, too. Never write him as a hedgehog standing in for, helping or representing a different Ježíšek. Other countries' gift-bringers (Christkind, Weihnachtsmann, Joulupukki, the Polish bringers) are his friends and colleagues. The map film states customs plainly, without on-screen disclaimers. Tió de Nadal stays at home: children feed and cover the log, sing and tap it, and it **poops small gifts or sweets** beneath the blanket. The dialogue explains the joke directly. Sources are attached to the catalogue entry and exported scripts. Country outlines use public-domain Natural Earth data; a local marker identifies Catalonia rather than treating all Spain as one tradition.
 
-The approved character uses a small rounded face inset into the brown quills, a fur collar, and a wing emerging from the cape's shoulder seam. Gift attachment points are shared by the rig and packing scene. Preserve these proportions when extending the animation.
+The approved A2 design in `src/characters/Hedgehog.tsx` keeps Ježíšek in profile with a small cream face, a single eye with a bright highlight, and a slim back with swept brown quills down to his heel. His cream-and-gold wing emerges at the shoulder of a red cape with one gold snowflake. A round clasp closes the fur collar over his plain green coat. Gift attachment points are shared by the rig and packing scene. Preserve these proportions when extending the animation.
 
 Beat sheets: presents float from a packing table onto the spines with a visible magic trail, followed by failed wingbeats, removal of the tiny parcel and sudden takeoff. Presents plays at Christmas Eve dusk (tinted winter set, first stars, moon, lit cottage) with no title text. The fireplace is an evening room lit by the fire: the four friends share a blanket on the sofa, Jeschischek sits on a cushion by the hearth, five stockings hang on the mantel, snow falls past the window and cocoa steams on the low table; the camera pushes in slowly, a log throws sparks at about 5 s, Haluschka dozes off against Schalinka from about 9 s, and at 13 s Jeschischek's wing sends a few sparkles to the tree star, which then glows. Letters use one room, four illustrated wishes without caption words, the "Milý Ježíšku…" letter and an envelope/drawing reveal; the fireplace sits at the right edge so Jeschischek no longer stands in front of its opening. The map is a framed parchment map beside a story panel with one caption per chapter (the gift-bringer's name); chapters and action beats are found by line text (`christmasMapMarks` in `src/intermissions/christmas-timing.ts`), not by cue index. It uses static gift-bringer illustrations, region highlights (Czechia, then Czechia and Slovakia together), a domestic Tió demonstration with three timed stick contacts and gifts emerging beneath its blanket, and a navigation star that points into a visible wardrobe. Foley follows the same locked cue timings as the action.
 
@@ -153,6 +153,15 @@ For an explicitly authorized background finish on the Pi, run `node --import tsx
 
 ## Schedule-matched show trailers
 
+A show that appears in the schedule for the first time, or with a new season,
+gets an announcement trailer for two weeks ("Neu bei uns: …" or "Neue Folgen
+von …"), placed ahead of the ordinary ones and reviewed the same way. New
+season footage comes from that season. The history is in `trailers/seen.json`
+next to the review folder. `refresh --publish` or `--render-limit` writes it,
+and the first such run records the whole library as already known, so only
+later arrivals are announced. Until an announcement is approved, an approved
+ordinary trailer for the show keeps airing.
+
 `npm run trailers -- plan` reads the next seven days of SQLite and proposes one
 placement per scheduled regular LKP show and spoken language where an existing
 whole, hidden intermission can accommodate it. Placements are at least 30
@@ -162,10 +171,21 @@ or slots. Each variant is keyed by the programme, title, language, presenter,
 Prague clock time and frame length. The same approved variant can be used again
 on another date if those details match.
 
+Each line gives the title, one sentence about the show and the time. The
+sentences live in `src/intermissions/trailers/intros.ts`; add one with every new
+show, or its trailer has only the title and time. Slots shorter than nine
+seconds are not used. Footage is cropped once to 16:9, which removes side bars
+and the broadcaster's logo. The show
+plays on a framed screen beside a large presenter on the cream channel
+background. Trailers end on the plain logo card. The sentence and the time are
+separate recordings; Czech and Slovak times are spoken in words.
+
 The renderer uses the shared character rig, lip sync, Fredoka and end logo.
-Knurpsi and Sisi share German coverage, Schalinka speaks Czech, and Haluschka
-speaks Slovak. English editions use Sisi with English synthesis. Neutral
-programmes use German station continuity. Candidate footage comes from early
+Each show has its own presenter, chosen by personality in `intros.ts`, with the
+four about equally busy. Everyone keeps their language: Knurpsi and Sisi German,
+Schalinka Czech and Haluschka Slovak. German, Czech and Slovak shows get a
+presenter of that language. English and wordless shows can go to anyone, as
+nobody speaks English. Candidate footage comes from early
 episodes and is limited to the first third. The selector excludes known
 intro, recap and credits regions, tests motion and black/white frames, and
 rejects text found by Tesseract. These checks guide selection. Review each
@@ -177,6 +197,10 @@ Install the freely available `tesseract-ocr` package for the renderer.
 `tesseract-ocr-deu`, `tesseract-ocr-ces` and `tesseract-ocr-slk` improve scans
 in those languages. English OCR data is the fallback. Chromium, FFmpeg and the
 existing speech cache are shared with regular intermissions.
+
+A reviewed clip kept as `trailers/footage/<showId>.mp4`, with its source and
+SHA-256 in `<showId>.json`, is used again when only the time changes. It needs no
+text check, so Tesseract is only needed for a show without a saved clip.
 
 ```bash
 npm run trailers -- plan
@@ -202,8 +226,9 @@ programme moved, the asset changed, or no approval matches, the original
 intermission plays. Programme times and EPG entries stay as scheduled.
 
 The optional Pi user units `lkp-trailers.service` and `lkp-trailers.timer`
-refresh placements four times daily, publishing approved matches and staging
-up to two new cache-ready masters per run. A changed slot may create a
-different review candidate. Missing cache entries and the reason a show
-cannot be placed are included in the unit's journal report. Enable the units
+refresh placements four times daily and publish approved matches. They never
+render: the Pi's encoder needs the capacity, so new masters are rendered and
+reviewed on the PC. A changed programme time or slot length needs a new master.
+Missing cache entries and the reason a show cannot be placed are included in
+the unit's journal report. Enable the units
 only on the production checkout with access to the existing speech cache.

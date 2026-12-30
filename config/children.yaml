@@ -8,6 +8,9 @@ maximumEpisodePlaysPerDay: 2
 maximumAdPlaysPerDay: 3
 adBreakEveryMinutes: 30
 balanceShows: true
+# Where two episodes or programmes touch, the full channel ident alternates with
+# the corner logo's unwrap animation (played by playout wherever no ident is planned).
+identBetweenEpisodes: true
 targetAgeYears: 3
 ageToleranceYears: 1
 policies:

@@ -304,6 +304,45 @@ export class LkpDatabase {
     })(entries);
   }
 
+  /**
+   * Make room for `count` entries between `sequence` and the retained entry, by
+   * moving the later ones up. Works from the end in short transactions: order
+   * stays right throughout, playout never waits long for the database, and the
+   * pauses keep the disk free for the broadcast. The slack makes this a rare event.
+   */
+  makeScheduleRoom(sequence: number, count: number, retainedId: string,
+    { slack = 100_000, chunk = 100, pauseMs = 100, onProgress = () => {} }: { slack?: number; chunk?: number; pauseMs?: number; onProgress?: () => void } = {}): void {
+    const at = this.db.prepare('SELECT sequence FROM schedule_entries WHERE id=?').pluck();
+    const first = at.get(retainedId) as number | undefined;
+    if (first === undefined || first - sequence >= count) return;
+    const shift = count - (first - sequence) + slack;
+    const lowest = this.db.prepare('SELECT MIN(sequence) FROM (SELECT sequence FROM schedule_entries WHERE sequence>=? AND sequence<? ORDER BY sequence DESC LIMIT ?)').pluck();
+    const move = this.db.prepare('UPDATE schedule_entries SET sequence=sequence+? WHERE sequence=?');
+    const inChunk = this.db.prepare('SELECT sequence FROM schedule_entries WHERE sequence>=? AND sequence<? ORDER BY sequence DESC').pluck();
+    let end = Number.MAX_SAFE_INTEGER;
+    for (;;) {
+      const from = lowest.get(first, end, chunk) as number | null;
+      if (from === null) return;
+      const rows = inChunk.all(from, end) as number[];
+      // One by one from the top, because every number must stay unique.
+      this.db.transaction(() => { for (const row of rows) move.run(shift, row); }).immediate();
+      end = from;
+      onProgress();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pauseMs);
+    }
+  }
+
+  /** Replace the entries from `sequence` up to the retained one, and leave the later ones as they are. */
+  replaceSchedule(sequence: number, rows: ScheduleEntry[], retainedId?: string): void {
+    this.db.transaction(() => {
+      const retained = retainedId === undefined ? Number.MAX_SAFE_INTEGER
+        : this.db.prepare('SELECT sequence FROM schedule_entries WHERE id=?').pluck().get(retainedId) as number | undefined;
+      if (retained === undefined || retained - sequence < rows.length) throw new Error('No room for the replaced schedule');
+      this.db.prepare('DELETE FROM schedule_entries WHERE sequence>=? AND sequence<?').run(sequence, retained);
+      this.insertSchedule(rows.map((row, index) => ({ ...row, sequence: sequence + index })));
+    })();
+  }
+
   clearSchedule(): void { this.db.prepare('DELETE FROM schedule_entries').run(); }
 
   currentAt(atMs: number): ScheduleEntry | undefined {
@@ -366,13 +405,13 @@ export class LkpDatabase {
 
   }
 
-  finishPlayback(id: string, status: PlaybackEvent['status'], error?: string): void {
-    this.db.prepare('UPDATE playback_log SET actual_end_ms=?, status=?, error=? WHERE id=?').run(Date.now(), status, error ?? null, id);
+  finishPlayback(id: string, status: PlaybackEvent['status'], error?: string, endedAtMs = Date.now()): void {
+    this.db.prepare('UPDATE playback_log SET actual_end_ms=?, status=?, error=? WHERE id=?').run(endedAtMs, status, error ?? null, id);
     if (status === 'completed') this.db.transaction(() => {
       const assembly=this.db.prepare('SELECT media_id FROM playback_assembly_sources WHERE playback_id=? AND completed=0').all(id) as {media_id:string}[];
       const media=this.db.prepare('SELECT media_id FROM playback_media WHERE playback_id=? AND completed=0').get(id) as {media_id:string}|undefined;
       if(!media) return;
-      for(const source of assembly.length ? assembly : [media]) this.db.prepare('INSERT INTO media_rotation_history VALUES(?,1,?) ON CONFLICT(media_id) DO UPDATE SET played_count=played_count+1,last_played_at_ms=excluded.last_played_at_ms').run(source.media_id,Date.now());
+      for(const source of assembly.length ? assembly : [media]) this.db.prepare('INSERT INTO media_rotation_history VALUES(?,1,?) ON CONFLICT(media_id) DO UPDATE SET played_count=played_count+1,last_played_at_ms=excluded.last_played_at_ms').run(source.media_id,endedAtMs);
       this.db.prepare('UPDATE playback_assembly_sources SET completed=1 WHERE playback_id=?').run(id);
       this.db.prepare('UPDATE playback_media SET completed=1 WHERE playback_id=?').run(id);
     })();

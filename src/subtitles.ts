@@ -1,14 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import type { AppConfig, MediaItem, ScheduleEntry, SubtitleTrack } from './types.js';
 import { assertMediaStorage } from './media-storage.js';
 import { acquireWeatherLock } from './weather/lock.js';
 import { removedDuration, retimeAss, type SponsorCut } from './acquisition/sponsorblock.js';
 import { retainedTimeline } from './sponsor-timeline.js';
+import { captionFont, captionStyle, normalizeAss, repairSrt } from './subtitle-style.js';
 
-const revision = 'dvb-libass-v1';
+const revision = 'dvb-libass-v2';
 export const dvbLanguage = (language: string): string => ({ cs: 'ces', de: 'deu', en: 'eng', sk: 'slk' })[language] ?? language;
 const languages = new Set(['cs', 'de', 'en', 'sk']);
 const textCodecs = new Set(['subrip', 'srt', 'ass', 'ssa', 'mov_text', 'webvtt']);
@@ -21,8 +23,11 @@ export function sourceSubtitleCuts(media: MediaItem | undefined): readonly Spons
 interface Prepared { revision: string; path: string; language: string; width: number; height: number }
 const rendererHashes = new Map<string, { modified: number; hash: string }>();
 function rendererPath(config: AppConfig): string { return path.join(config.storage.runtimeDirectory, 'tools/dvb-subtitles/render'); }
-function rendererHash(config: AppConfig): string {
-  const file = rendererPath(config), modified = fs.statSync(file).mtimeMs;
+const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const fontDirectory = path.join(sourceRoot.endsWith(`${path.sep}dist`) ? path.dirname(sourceRoot) : sourceRoot, captionFont.directory);
+const rendererHash = (config: AppConfig): string => fileHash(rendererPath(config));
+function fileHash(file: string): string {
+  const modified = fs.statSync(file).mtimeMs;
   const cached = rendererHashes.get(file);
   if (cached?.modified === modified) return cached.hash;
   const hash = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -45,17 +50,35 @@ export function textSubtitleTracks(entry: Pick<ScheduleEntry, 'mediaPath'>, medi
   return [...selected.values()];
 }
 
+export const repairedText = (track: SubtitleTrack): string | undefined =>
+  track.path && path.extname(track.path).toLowerCase() === '.srt' ? repairSrt(fs.readFileSync(track.path, 'utf8')) : undefined;
+
 type FileStat = { size: number; mtimeMs: number };
-export function subtitleCacheDirectory(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig, mediaStat?: FileStat, cuts?: readonly SponsorCut[]): string {
+export function subtitleCacheDirectory(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig, mediaStat?: FileStat, cuts?: readonly SponsorCut[],
+    made: { revision: string; renderer: string; font?: string; style?: string } = { revision, renderer: rendererHash(config), font: fileHash(path.join(fontDirectory, captionFont.file)), style: captionStyle }): string {
   const input = track.path ?? entry.mediaPath;
   const stat = !track.path && mediaStat ? mediaStat : fs.statSync(input);
-  const hash = createHash('sha256').update(JSON.stringify({ revision, input, size: stat.size, modified: stat.mtimeMs,
+  // Only repaired files get a new identity: all others stay valid.
+  const repaired = made.revision === revision && repairedText(track) !== undefined;
+  const hash = createHash('sha256').update(JSON.stringify({ revision: made.revision, input, size: stat.size, modified: stat.mtimeMs,
     content: track.path ? createHash('sha256').update(fs.readFileSync(track.path)).digest('hex') : undefined,
     index: track.streamIndex, language: track.language, width: config.video.width, height: config.video.height,
-    renderer: rendererHash(config),
+    renderer: made.renderer, font: made.font, style: made.style,
+    ...(repaired ? { repairedText: 1 } : {}),
     ...(cuts ? { sourceCuts: cuts, cutRevision: 1 } : {}),
   })).digest('hex');
   return path.join(config.media.generatedRoot, 'lkp-subtitles', hash);
+}
+
+/**
+ * The text an earlier renderer already took out of this file, if it is still
+ * here. Reading it again means reading a whole film from the media drive.
+ */
+export function earlierCaptionText(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig, earlierRenderer: string): string | undefined {
+  const renderer = createHash('sha256').update(fs.readFileSync(earlierRenderer)).digest('hex');
+  const directory = subtitleCacheDirectory(entry, track, config, undefined, undefined, { revision: 'dvb-libass-v1', renderer });
+  const text = path.join(directory, 'source.ass');
+  return fs.existsSync(path.join(directory, 'ready.json')) && fs.existsSync(text) ? text : undefined;
 }
 
 export function preparedSubtitleTracks(entry: ScheduleEntry, media: MediaItem | undefined, config: AppConfig): SubtitleTrack[] {
@@ -117,7 +140,7 @@ async function run(command: string, args: string[]): Promise<string> {
 }
 
 export async function prepareSubtitle(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig,
-    sourceDurationMs: number, runCommand = run, cuts?: readonly SponsorCut[]): Promise<string> {
+    sourceDurationMs: number, runCommand = run, cuts?: readonly SponsorCut[], captionText?: string): Promise<string> {
   assertMediaStorage(config);
   if (cuts) {
     let end = 0;
@@ -142,14 +165,23 @@ export async function prepareSubtitle(entry: Pick<ScheduleEntry, 'mediaPath'>, t
     const normalized = path.join(directory, 'source.ass');
     const partial = path.join(directory, 'subtitles.partial.mkv');
     const output = path.join(directory, 'subtitles.mkv');
-    await runCommand('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', track.path ?? entry.mediaPath,
+    // Text extracted earlier has already lost what the repair brings back.
+    const repaired = repairedText(track), input = repaired === undefined ? track.path ?? entry.mediaPath : path.join(directory, 'repaired.srt');
+    if (repaired !== undefined) fs.writeFileSync(input, repaired);
+    if (captionText && repaired === undefined) fs.copyFileSync(captionText, normalized);
+    else await runCommand('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', input,
       '-map', `0:${track.path ? 's:0' : track.streamIndex}`, '-c:s', 'ass', '-f', 'ass', normalized]);
-    if (cuts?.length) fs.writeFileSync(normalized, retimeAss(fs.readFileSync(normalized, 'utf8'), cuts));
-    await runCommand(renderer, [normalized, partial, String(config.video.width), String(config.video.height), String(Math.round(sourceDurationMs - (cuts ? removedDuration(cuts) : 0))), dvbLanguage(track.language)]);
+    let captions = fs.readFileSync(normalized, 'utf8');
+    if (cuts?.length) captions = retimeAss(captions, cuts);
+    const styled = path.join(directory, 'styled.ass');
+    fs.writeFileSync(styled, normalizeAss(captions));
+    await runCommand(renderer, [styled, partial, String(config.video.width), String(config.video.height), String(Math.round(sourceDurationMs - (cuts ? removedDuration(cuts) : 0))), dvbLanguage(track.language), fontDirectory]);
     // Decode the actual bitmap payload before exposing this cache to playout.
-    const verified = JSON.parse(await runCommand(renderer, ['--verify', partial])) as { nonempty: number; maxDepth: number };
+    const verified = JSON.parse(await runCommand(renderer, ['--verify', partial])) as { nonempty: number; maxDepth: number; sharedRows?: number; maxBytes?: number };
     if (!verified.nonempty) throw new Error('DVB renderer produced no visible captions');
     if (verified.maxDepth !== 4) throw new Error('DVB renderer did not produce TV-compatible 4-bit regions');
+    if (verified.sharedRows) throw new Error('DVB renderer put regions side by side, which TVs may drop');
+    if ((verified.maxBytes ?? 0) > 60_000) throw new Error('DVB renderer made a display set too large for one PES packet');
     const probe = JSON.parse(await runCommand(config.media.ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', partial])) as { streams: Array<{ codec_name: string; tags?: { language?: string } }> };
     if (probe.streams.length !== 1 || probe.streams[0]!.codec_name !== 'dvb_subtitle' || probe.streams[0]!.tags?.language !== dvbLanguage(track.language)) throw new Error('DVB cache failed codec/language validation');
     fs.renameSync(partial, output);
@@ -162,7 +194,7 @@ export async function prepareSubtitle(entry: Pick<ScheduleEntry, 'mediaPath'>, t
 
 /** Build off-air; never block the live encoder waiting for this work. */
 export async function prepareSplicedSubtitle(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig,
-    sourceDurationMs: number, cuts: readonly SponsorCut[], runCommand = run): Promise<string> {
+    sourceDurationMs: number, cuts: readonly SponsorCut[], runCommand = run, captionText?: string): Promise<string> {
   if (track.kind === 'dvb-bitmap') throw new Error('Native DVB bitmap subtitles cannot be source-cut rendered');
-  return prepareSubtitle(entry, track, config, sourceDurationMs, runCommand, cuts);
+  return prepareSubtitle(entry, track, config, sourceDurationMs, runCommand, cuts, captionText);
 }

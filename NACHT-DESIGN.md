@@ -35,8 +35,7 @@ internal workflow labels never appear in the films.
 The standard programme bug is static and transparent. Initial proposed width is
 180–220 pixels at 1080p, positioned using the existing broadcaster's safe margins
 and opacity. Fullscreen idents and bumpers carry their own identity and must
-suppress the live bug. LKP's three-rotation transition remains its own behaviour;
-LN does not borrow it.
+suppress the live bug. LKP uses the selected 01 rainbow L with transparent crossings and its occasional unwrap. LN stays static.
 
 ## Motion grammar
 

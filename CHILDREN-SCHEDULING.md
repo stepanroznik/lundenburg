@@ -13,6 +13,12 @@ It rebuilds Nacht as well as daytime, correcting inherited clock drift. Use a ne
 dates, event count, elapsed time, validation and backup paths. Run long checks
 detached and verify startup once.
 
+To put lost SponsorBlock cuts back without replanning everything, run
+`node scripts/restore-sponsor-cuts.mjs [--days N]`. It regenerates only the blocks
+that would air a known sponsor segment. Without `--apply` it works on a copy of the
+database. Prepare the cut captions first: the planner leaves out programmes that
+lack them.
+
 Static logo cards have a five-second ceiling, including decoder recovery. The
 original ten-second handover films and audio remain intact. Whole programmes,
 finite animated idents and announced ad pods fit the hard profile clock. Night
@@ -104,13 +110,20 @@ running. Whole short shows, explicitly all-ages approved ads with a WERBUNG iden
 and published seasonal intermissions fill the remaining time. No holding screen
 or looping "Eine kleine Pause" is generated. The following programme starts
 immediately if it is a few seconds early; a whole filler can finish a few seconds
-late. Ads require advertising to be enabled and an available WERBUNG bumper. Enabled
+late. Ads require advertising to be enabled, a WERBUNG bumper and the default
+LKP channel ident. Enabled
 entries are the curated station ad library, including older ingests without an
 optional age label. Explicit unknown/incompatible age labels remain excluded.
-Pods contain up to three distinct whole spots under one bumper. Seasonal windows
-are checked at each spot’s actual start. No two LKP intermissions may touch,
+Pods contain up to three distinct whole spots under one bumper, followed by
+the default channel ident. Seasonal windows are checked at each spot’s actual
+start. No two LKP intermissions may touch,
 including across clock slots, rebuild boundaries and weather publication. A
 SQLite trigger also rejects stale acquisition workers that try to reintroduce them.
+
+With `identBetweenEpisodes`, episodes in a block and programmes that touch are
+always set apart: every other join gets the full channel ident, the others the
+corner logo's unwrap animation. The scheduler plans the idents and playout adds
+the animation at every join without one.
 
 Nacht handovers and already committed weather boundaries remain immutable. Only
 a finite published station ident may be bounded there. Programmes and ads are never truncated to hit the clock. If no eligible

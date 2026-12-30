@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+root="$PWD"
 tools_dir="$PWD/runtime/tools/dvb-subtitles"
 mkdir -p "$tools_dir/headers"
 if [ ! -f "$tools_dir/headers/usr/include/ass/ass.h" ]; then
@@ -10,7 +11,7 @@ cd "$packages_dir"
 apt-get download libavcodec-dev=7:7.1.5-0+deb13u1 libavformat-dev=7:7.1.5-0+deb13u1 libavutil-dev=7:7.1.5-0+deb13u1 libass-dev
 for package in "$packages_dir"/*.deb; do dpkg-deb -x "$package" "$tools_dir/headers"; done
 fi
-cd /home/lundenburg/lundenburg
+cd "$root"
 gcc -O2 -Wall -Wextra -Werror -I "$tools_dir/headers/usr/include" \
   -I "$tools_dir/headers/usr/include/aarch64-linux-gnu" \
   scripts/dvb-subtitles.c -o "$tools_dir/render" \

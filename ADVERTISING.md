@@ -25,6 +25,14 @@ The list includes enabled and disabled spots with IDs, durations, languages and
 titles. `npm run add-ad -- URL` remains available as a compatibility alias.
 Use `npm run` to see all shortcuts and `npm run ads:add -- --help` for add options.
 
+## Food advertisements
+
+When selecting new food spots, prioritize products sold in at least one of
+Czechia, Slovakia, or Austria. Verify local availability and current brand
+ownership before approval. Exclude every brand owned by Agrofert, including
+brands it owns through subsidiaries. Hold a spot for review if ownership is
+unclear.
+
 ## Seasonal tags
 
 The `christmas` tag restricts the whole spot to December 1–25 each year; the
@@ -47,9 +55,10 @@ The CLI automatically uses `runtime/tools/yt-dlp/bin/yt-dlp` when present, so th
 ## YouTube attestation and cookies
 
 For YouTube playback attestation and account authentication, use the maintained
-ad downloader. It uses the `mweb`/`web_safari` clients and the upstream-listed
-BgUtils PO-token provider, bound only to `127.0.0.1:4416`. Tokens stay in memory
-and helper output is discarded. Install its isolated dependencies with:
+ad downloader. It asks yt-dlp's default clients as well as `mweb`/`web_safari`,
+because YouTube may offer the latter two only a 360p file. It uses the
+upstream-listed BgUtils PO-token provider, bound only to `127.0.0.1:4416`. Tokens
+stay in memory and helper output is discarded. Install its isolated dependencies with:
 
 ```bash
 LKP_DENO=/path/to/deno bash scripts/setup-youtube-ads.sh
@@ -94,7 +103,17 @@ Transfer this file privately to the Pi's matching path; do not commit it.
 The four five-second bumpers use the weather/intermission character rig, cached
 alignment-driven lip sync, a held prop for each presenter, original Foley, the
 pale weather-stage palette and the animated channel-ident logo. Characters stay
-visible throughout. Review action frames before rendering masters. Speech is
+visible throughout. Each break advances the WERBUNG presenter through Knurpsi,
+Sisi, Schalinka and Haluschka. The starting presenter changes each Prague day.
+For existing schedules, `src/advertising/rotation.ts` selects an equal-length
+bumper at playback. Stored times, programmes and spots stay intact.
+
+New ad breaks start with one WERBUNG animation, play the spots consecutively,
+and close with the default LKP channel ident before programming resumes.
+At a fixed handover, the scheduler may shorten the closing ident to keep the
+handover on time. Every spot plays in full.
+
+Review action frames before rendering masters. Speech is
 cache-only by default; TTS is only needed if a one-word voice is missing:
 
 ```bash

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AppConfig, MediaItem, ScheduleEntry, SubtitleTrack } from './types.js';
 import { assertMediaStorage } from './media-storage.js';
-import { textSubtitleTracks } from './subtitles.js';
+import { repairedText, textSubtitleTracks } from './subtitles.js';
 import { execute } from './acquisition/io.js';
 
 export interface TeletextCue { fromMs: number; toMs: number; text: string }
@@ -11,7 +11,7 @@ export interface TeletextSubtitles { language: string; cues: TeletextCue[] }
 
 function cacheFile(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig): string {
   const input = track.path ?? entry.mediaPath, stat = fs.statSync(input);
-  const key = createHash('sha256').update(JSON.stringify([1, input, stat.size, stat.mtimeMs, track.streamIndex, track.language])).digest('hex');
+  const key = createHash('sha256').update(JSON.stringify([1, input, stat.size, stat.mtimeMs, track.streamIndex, track.language, ...(repairedText(track) === undefined ? [] : ['repaired'])])).digest('hex');
   return path.join(config.media.generatedRoot, 'lkp-teletext', key.slice(0, 2), `${key}.json`);
 }
 
@@ -36,7 +36,8 @@ export async function prepareTeletextSubtitle(entry: Pick<ScheduleEntry, 'mediaP
   assertMediaStorage(config);
   const cache = cacheFile(entry, track, config);
   if (fs.existsSync(cache)) return cache;
-  const srt = await execute('ffmpeg', ['-nostdin', '-v', 'error', '-threads', '1', '-i', track.path ?? entry.mediaPath,
+  // FFmpeg would lose the lines that the repair keeps, so read those directly.
+  const srt = repairedText(track) ?? await execute('ffmpeg', ['-nostdin', '-v', 'error', '-threads', '1', '-i', track.path ?? entry.mediaPath,
     '-map', track.path ? '0:s:0' : `0:${track.streamIndex}`, '-c:s', 'srt', '-f', 'srt', 'pipe:1'], guard, 120_000);
   const cues = teletextCues(srt, durationMs);
   if (!cues.length) throw new Error('No timed text for teletext');

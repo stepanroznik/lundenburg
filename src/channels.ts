@@ -110,7 +110,11 @@ export function channelEntryAllowed(entry: ScheduleEntry, media: MediaItem | und
       return Boolean(asset?.fullScreen && asset.path && path.resolve(asset.path) === path.resolve(entry.mediaPath));
     } catch { return false; }
   }
-  if(entry.showId==='lkp-advertising') return window.profile==='lkp' && Boolean(entry.playoutPlan?.segments.length && entry.playoutPlan.segments[0]?.type==='ad-ident' && entry.playoutPlan.segments.some(s=>s.type==='ad') && entry.playoutPlan.segments.every(s=>(s.type==='ad' || s.type==='ad-ident') && fs.existsSync(s.mediaPath)));
+  if(entry.showId==='lkp-advertising') {
+    const segments=entry.playoutPlan?.segments ?? [];
+    return window.profile==='lkp' && segments[0]?.type==='ad-ident' && segments[1]?.type==='ad' &&
+      segments.every((s,i)=>(i===0 || s.type==='ad' || i===segments.length-1 && s.type==='intermission') && fs.existsSync(s.mediaPath));
+  }
   if (entry.showId === 'lkp-weather' || entry.showId === 'lkp-intermissions') return window.profile === 'lkp';
   return Boolean(media && media.mediaPath === entry.mediaPath && eligibleFor(media, window.profile, station, atMs));
 }
@@ -118,9 +122,7 @@ export function channelEntryAllowed(entry: ScheduleEntry, media: MediaItem | und
 export function profileConfig(config: AppConfig, id: ProfileId): AppConfig {
   const p = config.station?.profiles[id];
   if (!config.station?.enabled || !p) return config;
-  return { ...config, logo: { ...config.logo, path: p.logo, width: p.logoWidth,
-    transitionRotations: p.animateProgrammeLogo ? config.logo.transitionRotations : 0,
-    transitionZoom: p.animateProgrammeLogo ? config.logo.transitionZoom : 1 },
+  return { ...config, logo: { ...config.logo, path: p.logo, width: p.logoWidth },
     ...(id === 'ln' ? { comingUp: { enabled: false, minProgrammeMinutes: 16, leadSeconds: 60, durationSeconds: 20 } } : {}),
     ...(config.advertising ? { advertising: { ...config.advertising, enabled: p.advertising && config.advertising.enabled } } : {}) };
 }

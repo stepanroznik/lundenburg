@@ -33,8 +33,8 @@ test('a SponsorBlock join is an eligible editorial ad opportunity', () => {
   const media={...item('film',1,36*60_000),creditsPolicy:'full' as const,
     technical:{acquisition:{sponsorBlock:{timelineMode:'source',sourceDurationMs:36*60_000,cuts:[cut]}}}};
   const bumpers=(['knurpsi','sisi','schalinka','haluschka'] as const).map(character=>({character,mediaPath:`/bumper/${character}`,durationMs:2500}));
-  const plan=buildPlayoutPlan({eventId:'event',eventStartMs:0,media,advertising:policy,ads:[ad('a',30_000)],bumpers,seed:'seed',programmeOrdinal:1});
-  assert.deepEqual(plan.segments.map(part=>part.type),['content','ad-ident','ad','content']);
+  const plan=buildPlayoutPlan({eventId:'event',eventStartMs:0,media,advertising:policy,ads:[ad('a',30_000)],bumpers,intermissions:[clip],seed:'seed',programmeOrdinal:1});
+  assert.deepEqual(plan.segments.map(part=>part.type),['content','ad-ident','ad','intermission','content']);
   assert.deepEqual(plan.segments.flatMap(part=>part.type==='content'?[[part.fromMs,part.toMs]]:[]),[[0,cut.startMs],[cut.endMs,media.durationMs]]);
   assert.ok(plan.segments.every(part=>part.type!=='content' || part.spliceSource && JSON.stringify(part.spliceCuts)===JSON.stringify([cut])));
   cut.endMs+=1000;
@@ -45,8 +45,8 @@ test('legacy processed SponsorBlock joins are ad opportunities without a second 
   const media={...item('film',1,36*60_000),creditsPolicy:'full' as const,
     technical:{acquisition:{sponsorBlock:{version:1,sourceDurationMs:36*60_000+20_000,cuts:[cut]}}}};
   const bumpers=(['knurpsi','sisi','schalinka','haluschka'] as const).map(character=>({character,mediaPath:`/bumper/${character}`,durationMs:2500}));
-  const plan=buildPlayoutPlan({eventId:'legacy',eventStartMs:0,media,advertising:policy,ads:[ad('a',30_000)],bumpers,seed:'seed',programmeOrdinal:1});
-  assert.deepEqual(plan.segments.map(part=>part.type),['content','ad-ident','ad','content']);
+  const plan=buildPlayoutPlan({eventId:'legacy',eventStartMs:0,media,advertising:policy,ads:[ad('a',30_000)],bumpers,intermissions:[clip],seed:'seed',programmeOrdinal:1});
+  assert.deepEqual(plan.segments.map(part=>part.type),['content','ad-ident','ad','intermission','content']);
   assert.deepEqual(plan.segments.flatMap(part=>part.type==='content'?[[part.fromMs,part.toMs]]:[]),[[0,cut.startMs],[cut.startMs,media.durationMs]]);
   assert.ok(plan.segments.every(part=>part.type!=='content' || !part.spliceSource));
 });
@@ -96,9 +96,9 @@ test('only every other eligible programme gets ads, followed by an LKP intermiss
   };
   const bumpers = (['knurpsi', 'sisi', 'schalinka', 'haluschka'] as const).map((character) => ({ character, mediaPath: `/bumpers/${character}.mp4`, durationMs: 2_500 }));
   const first = buildPlayoutPlan({ eventId: 'first', eventStartMs: 0, media, advertising: policy, ads: [ad('a', 30_000)], bumpers, intermissions: [clip], seed: 'seed', programmeOrdinal: 0 });
-  const second = buildPlayoutPlan({ eventId: 'second', eventStartMs: 0, media, advertising: policy, ads: [ad('a', 30_000)], bumpers, intermissions: [clip], seed: 'seed', programmeOrdinal: 1 });
+  const second = buildPlayoutPlan({ eventId: 'second', eventStartMs: 0, media, advertising: policy, ads: [ad('a'), ad('b')], bumpers, intermissions: [{...clip, id: 'skit', kind: 'voiced'}, clip], seed: 'seed', programmeOrdinal: 1 });
   assert.ok(first.segments.every((segment) => segment.type === 'content'));
-  assert.deepEqual(second.segments.map((segment) => segment.type), ['content', 'ad-ident', 'ad', 'intermission', 'content']);
+  assert.deepEqual(second.segments.map((segment) => segment.type === 'intermission' ? segment.intermissionId : segment.type), ['content', 'ad-ident', 'ad', 'ad', clip.id, 'content']);
   const adIndex = second.segments.findIndex((segment) => segment.type === 'ad');
   const elapsed = second.segments.slice(0, adIndex).reduce((sum, segment) => sum + segment.durationMs, 0) + 7_000;
   const position = locatePlayoutPosition(second, elapsed)!;

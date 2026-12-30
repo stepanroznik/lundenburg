@@ -12,7 +12,7 @@ Review and apply recommendations with `npm run lkp -- channels ratings` and `npm
 
 ## Identity and rendered assets
 
-The visual system and motion timing are documented in [NACHT-DESIGN.md](NACHT-DESIGN.md). The source mark, palette and reusable Remotion scenes live in `assets/logo/` and `src/branding/`. LKP keeps its rainbow logo and three-rotation transition. LN uses the navy, ivory and champagne identity with a static live logo; both handovers, the station ident, block intros, outro and continuity loops are full-screen pre-rendered assets.
+The visual system and motion timing are documented in [NACHT-DESIGN.md](NACHT-DESIGN.md). The source mark, palette and reusable Remotion scenes live in `assets/logo/` and `src/branding/`. LKP uses the selected 01 rainbow L with transparent crossings and the yellow-ended 6F ribbon in its ident. LN uses the navy, ivory and champagne identity with a static live logo; both handovers, the station ident, block intros, outro and continuity loops are full-screen pre-rendered assets.
 
 Render masters at low priority with `npm run branding:masters`. By default, large files are written to the media drive under `.generated/ln-brand`; they are not kept in Git. Review the contact sheet and short previews before using `channels assets <masters-manifest.json>`. That command checks H.264, 1920×1080, the configured frame rate, `yuv420p`, stereo 48 kHz AAC and exact asset coverage, then atomically updates the small runtime manifest. `channels status` reports whether that inventory is ready.
 
@@ -26,7 +26,7 @@ The runtime guard falls back to profile-approved continuity if an entry is missi
 
 ## Acquisition and storage
 
-`config/nacht-acquisition.yaml` extends the existing acquisition worker. It defines UnusualVideos, Kurzgesagt, Nightshift, Rational Animations, Kraut, the latest-only Břeclav bulletin, regional Mediathek searches, and manual-only sitcom/movie categories. Discovery resolves and persists each canonical YouTube channel ID. UnusualVideos numbering and Břeclav title matching are deterministic; other LN candidates use the configured existing classifier with structured validation, a bounded request budget and cached decisions. Low-confidence items stay pending review.
+`config/nacht-acquisition.yaml` extends the existing acquisition worker. It defines UnusualVideos, Kurzgesagt, Nightshift, Rational Animations, Kraut, the latest-only Břeclav bulletin, regional Mediathek searches, and manual-only sitcom/movie categories. Discovery resolves and persists each canonical YouTube channel ID. UnusualVideos numbering and Břeclav title matching are deterministic; other LN candidates use ChatGPT or Claude Haiku, picked at random with fallback ([AI.md](AI.md#claude-haiku-as-the-second-ln-curation-provider)), with structured validation, a bounded request budget and cached decisions. Low-confidence items stay pending review.
 
 The classifier allowance is 12 requests per batch and 120 per UTC day, configured
 in `config/channels.yaml`. The daily reset is midnight UTC (01:00 Prague time in

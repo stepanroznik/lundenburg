@@ -1,8 +1,11 @@
+# User unit: installed by scripts/install-weather-afternoon-timer.sh, no root
+# needed. The place for all three weather times; the name is older than that.
 [Unit]
-Description=Generate LKP afternoon weather at 14:00 Prague time
+Description=Generate fresh LKP weather at 04:15, 13:15 and 16:30 Prague time
 
 [Timer]
-OnCalendar=*-*-* 14:00:00 Europe/Prague
+OnCalendar=*-*-* 04,13:15:00 Europe/Prague
+OnCalendar=*-*-* 16:30:00 Europe/Prague
 AccuracySec=30s
 Persistent=true
 Unit=lkp-weather-afternoon.service

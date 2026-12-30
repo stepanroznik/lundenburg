@@ -4,7 +4,7 @@ LKP uses its SQLite schedule as the reference television timeline. A cold start 
 
 The application is TypeScript. FFmpeg/ffprobe handle media. The same encoded H.264/MP2 transport stream can feed TSDuck/GNU Radio for DVB-T, a lightweight HLS relay for Internet viewing, or both. RF is never used by tests and requires an explicit acknowledgement. The configured and transmitter-level default gain is **16 dB**.
 
-The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 0–1, leaving cores 2–3 available to GNU Radio and the HackRF path. Weather rendering and content acquisition also run on cores 0–1, at idle CPU and I/O priority. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
+The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s. FFmpeg uses the `ultrafast` x264 preset and is pinned to CPU cores 0, 1 and 3 (`video.cpuAffinity`). GNU Radio is pinned to cores 2 and 3 (`broadcast.cpuAffinity`); it cannot wait, so the encoder runs at a lower priority (`video.nice`). Everything else belongs on core 0, where the broadcast has priority: weather rendering, content acquisition, SSH logins, builds and tests. `sudo bash scripts/install-broadcast-cores.sh` makes the kernel enforce that through `broadcast.slice`; `--undo` turns it off. The same script installs the rewind: `scripts/rewind.sh "2026-12-29 18:50"` plays the schedule from that time and `scripts/rewind.sh off` returns to the live one, both without a password. The logo remains a live overlay, but LKP rasterizes the committed SVG once into a size- and opacity-specific transparent PNG cache before playout; it never renders the SVG for every programme frame.
 
 ## Documentation
 
@@ -32,7 +32,7 @@ The default Raspberry Pi 5 playout profile is 1920×1080 at 30 fps and 3.8 Mb/s.
 - persistent SQLite catalogue, schedule, and actual playout log;
 - deterministic weighted scheduling, episode order, no gaps/overlaps, no adjacent repeat when another show exists, and append-only extension;
 - exact current-event lookup and cold-start seek;
-- live 1080p30 logo overlay, with a three-rotation/ease-out zoom animation only at real programme transitions;
+- live 1080p30 logo overlay, with the 01 rainbow L corner animation only at real programme transitions;
 - stable service/TS/ONID and elementary-stream PID configuration;
 - rolling TSDuck EIT input containing full event times and descriptions;
 - sidecar and embedded subtitle discovery (`cs`, `de`, `en`), with pass-through of genuine DVB bitmap inputs;
@@ -141,13 +141,20 @@ English and Slovak have stable PIDs and explicit language descriptors.
 HD display sets advertise DVB subtitling type `0x14` (HDTV), with matching
 composition/ancillary page IDs; software decoding alone is not a receiver test.
 Caption regions use 16-colour/4-bit encoding for receiver compatibility, with
-white glyphs, black outlines and transparency validated after decoding.
-Large or widely positioned ASS captions are split into cropped regions no larger
-than 256×64 pixels, avoiding oversized DVB objects and transparent pixel buffers.
-Text is rendered at 65% of the source font size (including inline size overrides),
-preserving cue timing and alignment; original subtitle files remain unchanged.
+white glyphs, black outlines and transparency validated after decoding. The 16
+entries are shades of the outline and letter edges, so that text looks smooth.
+Each block of text is one region. EN 300 743 forbids regions that share a scan
+line, and TVs may drop such a region, which once hid second lines. A display set
+stays well below the 64 KiB PES limit; preparation fails if one does not.
+All captions share one font (`assets/subtitles/fonts`, not an installed one), size
+and position (`src/subtitle-style.ts`), whatever
+the source file asks for. Words, line breaks, italics, times and top/bottom placement
+are kept; effects and drawings are not. Original subtitle files remain unchanged.
 Missing or unfinished caches do not appear on air. Caption display sets repeat once per
-second to support tuning and cold-start seeks; editorial content ranges seek
+second, unchanged and with the same version, to support tuning and cold-start seeks. A tiny
+"nothing changed" page fills the time between, blank stretches included, every
+250 ms: FFmpeg holds back live picture and sound until the next subtitle packet.
+Editorial content ranges seek
 the original subtitle timeline, while ads/intermissions have no inherited captions.
 
 ```bash
@@ -157,6 +164,11 @@ bash scripts/build-subtitle-renderer.sh
 npm run subtitles:prepare
 npm run subtitles:prepare -- --id MEDIA_ID
 npm run subtitles:prepare -- --weather-only
+# After a renderer change: reuse text the earlier renderer already extracted,
+# instead of reading every film again. Keep a copy of the old binary for this.
+npm run subtitles:prepare -- --days 3 --earlier-renderer /path/to/old/render
+# Before switching renderers (redeploy the content worker with them): exits 1 and lists what is still missing.
+npx tsx src/subtitles-cli.ts check --days 3
 ```
 
 Run preparation after new library ingest. Weather generation automatically
@@ -168,7 +180,7 @@ carries video/audio only.
 ### Conforming media to the broadcast raster
 
 Playout decodes, scales, frame-rate converts and re-encodes every programme
-live on cores 0–1. Upscaled sources (720p, SD) and 50/60 fps sources can starve
+live on cores 0, 1 and 3. Upscaled sources (720p, SD) and 50/60 fps sources can starve
 that encoder; the DVB-T feed then stalls and the picture freezes. The conform
 job removes that work once, off-air: it re-encodes the programme video to the
 channel raster (1920×1080, 30 fps, yuv420p H.264, `-tune fastdecode`) with the
@@ -208,7 +220,17 @@ original once its replacement is verified and installed.
 
 ## Logo
 
-The supplied SVG is committed at [assets/logo/lkp-logo.svg](assets/logo/lkp-logo.svg). At broadcast startup it is rasterized once into `runtime/graphics`; the cached transparent PNG is then composited live, so source programmes remain untouched and future graphics can use the same live compositor. Width, position, opacity, transition duration, rotations, and zoom are in `config/lkp.yaml`.
+The [LKP mark](assets/logo/lkp-logo.svg) is shared by the player, printed guide and live overlay. The selected variant is 01, the rainbow L with transparent crossings. Its 92×102 px corner occasionally unwraps over 9.3 seconds at about a quarter of eligible starts, and wherever two episodes touch without an ident between them. Cold starts and mid-programme resumes are static, and LN uses a still. Full-screen intermissions and breaks suppress the live overlay.
+
+The corner and ident share the pen in `src/branding/flow/pen.js`. In the five-second ident, Lundenburg slides into place in one motion. The ribbon arrives with Premium already printed on it and taps the s in Kids at 2.447 seconds. The final pose uses the outlined 6F artwork from `src/branding/flow/master.ts`. Short endings show that complete signature immediately, over the blurred last scene of the film.
+
+Prewarm the overlay off air with `node --import tsx scripts/prepare-logo.ts`. Use `LKP_LOGO_BROWSER` to select a local Chromium executable. On a cache miss, playout immediately uses the static SVG. The live encoder never starts Chromium. The script checks both transparent sequences and the exact return to rest.
+
+Off-air preparation caches a finite PNG sequence in `runtime/graphics` for the configured width, opacity and frame rate. Custom artwork stays static. The encoder reads the sequence only at programme changes and holds its final frame. The position and size in `config/lkp.yaml` are the defaults for clean pictures.
+
+For sampled ČT, NDR, ORF, SWR and 3sat programmes, `src/logo-cover.ts` selects the original mark by catalogue ID, acquisition metadata and show. FFmpeg’s `delogo` interpolates the affected pixels from nearby picture edges after scaling and padding. The repaired area then melts into the picture through one round patch around the logo and the source mark: a light blur fades out over 46 px and a strong one sits towards the middle. A long mark makes the patch taller as well as wider. Where a file carries black bars, the bar is painted black again and the logo's light ends at the picture edge. A mark that sat on the bar moves the LKP logo fully into the picture. A faint light in the shape of the logo is applied only behind the repaired marks. The normal transparent station logo then sits over the repaired area at its configured size and opacity. This runs on the outgoing picture only and can soften fine detail. Clean overrides, unknown sources and full-screen breaks skip the repair.
+
+Measure new marks in the padded 1920×1080 frame during the programme and credits. Check for different editions within a series. Use separate regions for separated elements, allow clear edge samples and verify pillarbox boundaries. Add a selection test and inspect the output at rest and during motion.
 
 ## Lundenburg Nacht
 
@@ -405,10 +427,17 @@ Long-running dry-run omits `--once`.
   encoders.
 - **End of file.** A clean EOF advances immediately, without holding the final
   frame or reopening the same item.
-- **Timing recovery.** Early running can replace an upcoming short intermission
-  with a whole, season-appropriate longer published clip; late running can use a
-  shorter one. Programmes, ads and sketches are never cut for timing. If nothing
-  fits, the difference carries forward, possibly to a later intermission.
+- **Timing recovery.** The order of the schedule leads, not the clock. A late
+  programme plays to its end, and the next one starts at its beginning with the
+  encoder that is already waiting. Early running can replace an upcoming short
+  intermission with a whole, season-appropriate longer published clip; late
+  running can use a shorter one, shorten a gap, or leave out an ident that is no
+  longer than the delay. Programmes, ads and trailers are never cut for timing. If
+  nothing fits, the difference carries forward, also over the change between LKP
+  and LN (`src/continuity.ts`). Only from 60 seconds late does playout leave out
+  whole breaks, and if that is not enough, join the schedule at the clock, as it
+  does after a restart. A piece that still runs 60 seconds after its planned end,
+  or 10 seconds after the change of channel, is stopped.
 - **Stall detection.** If no transport leaves the process for 20 seconds, playout
   decides which side is stuck. A silent encoder (for example a read blocked on
   the media drive) is killed and recorded as a failed attempt, and playout
@@ -423,12 +452,16 @@ Long-running dry-run omits `--once`.
   judged by it, and it is inactive outside systemd.
 - **DVB-T clock drift.** The Pi paces the stream on its own clock, while the
   HackRF consumes it on its crystal, which can differ by tens of ppm. The
-  transmitter reads the FIFO into an elastic buffer, about 0.5 s by default
+  transmitter reads the FIFO into an elastic buffer, about 3 s by default
   (`--elastic-target-ms`), that the HackRF clock pulls from. It inserts null
   packets when the backlog runs low and removes input null packets when it
-  grows. Programme packets are never removed or rewritten. If input stops, null
-  packets keep a valid carrier on air and the buffer refills before content
-  resumes. Once a minute the transmitter logs `DVB-T elastic buffer` with its
+  grows, at most two a second. Programme packets are never removed or rewritten.
+  The buffer also hides pauses of playout: after one, playout sends up to 5 s
+  at 1.2 times real time, also into the next piece, and that refills the reserve.
+  If a pause is longer than the reserve, null packets keep a valid carrier on air
+  and content resumes once 0.25 s is buffered. Ten seconds after a start it drops
+  what piled up while the HackRF was opening (`settledPackets`). `lowestMs` is
+  the smallest reserve since the last report. Once a minute the transmitter logs `DVB-T elastic buffer` with its
   level and counters; an `underruns` increase is logged as a warning.
 
 ### Status and logs

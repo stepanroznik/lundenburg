@@ -5,7 +5,8 @@ import { sourceTimeline, withAuditedSponsorTimelines } from '../src/sponsor-time
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppConfig, MediaItem } from '../src/types.js';
+import { airsSponsorCut } from '../src/schedule-audit.js';
+import type { AppConfig, MediaItem, ScheduleEntry } from '../src/types.js';
 
 test('maps edited windows across source-clock cuts', () => {
   const ranges = retainedTimeline(10000, [{ startMs: 0, endMs: 1000 }, { startMs: 4000, endMs: 6000 }, { startMs: 9000, endMs: 10000 }]);
@@ -38,4 +39,17 @@ test('only applies audited cuts to the same unchanged source edition', () => {
     const legacy = { ...item, technical: { acquisition: { source: 'youtube', sourceId: 'abc', sponsorBlock: { cuts: [{ startMs: 1000, endMs: 2000 }] } } } };
     assert.equal(sourceTimeline(withAuditedSponsorTimelines([legacy], config)[0]!), undefined);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('finds scheduled programmes that would show a known sponsor segment', () => {
+  const media = { id: 'one', mediaPath: '/one.mkv', durationMs: 10000, technical: { acquisition: { sponsorBlock: {
+    timelineMode: 'source', sourceDurationMs: 10000, cuts: [{ startMs: 4000, endMs: 6000 }] } } } } as unknown as MediaItem;
+  const byId = new Map([[media.id, media]]);
+  const whole = { mediaId: 'one', mediaPath: '/one.mkv', durationMs: 10000 } as ScheduleEntry;
+  const planned = (...ranges: number[][]) => ({ ...whole, playoutPlan: { segments: ranges.map(([fromMs, toMs]) =>
+    ({ type: 'content', mediaId: 'one', mediaPath: '/one.mkv', fromMs, toMs, durationMs: toMs! - fromMs! })) } }) as unknown as ScheduleEntry;
+  assert.equal(airsSponsorCut(whole, byId), true);
+  assert.equal(airsSponsorCut(planned([0, 10000]), byId), true);
+  assert.equal(airsSponsorCut(planned([0, 4000], [6000, 10000]), byId), false);
+  assert.equal(airsSponsorCut({ ...whole, mediaPath: '/already-cut.mkv' }, byId), false);
 });

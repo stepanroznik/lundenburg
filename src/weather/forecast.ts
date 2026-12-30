@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DateTime } from 'luxon';
@@ -56,17 +57,20 @@ export function normalizeSource(source: LocationResponse[], at: Date, edition: E
   })) as Forecast['cities'];
   return { provider: 'open-meteo', fetchedAt: fetchedAt.toISOString(), broadcastAt: at.toISOString(), stale: false, cities };
 }
+/** On a busy Pi even a small request can take longer than the data does. */
+const requestTimeoutMs = 45_000;
+/** About five minutes of pauses. A start is 105 minutes or more ahead of its slot. */
+const retryPausesMs = [10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000];
+
 export class OpenMeteoProvider implements WeatherProvider {
-  constructor(private c: WeatherConfig, private cacheDirectory: string) {}
+  constructor(private c: WeatherConfig, private cacheDirectory: string, private pausesMs: readonly number[] = retryPausesMs) {}
   async getForecast(at: Date, edition: Edition): Promise<{ forecast: Forecast; source: unknown }> {
     const url = new URL('https://api.open-meteo.com/v1/forecast');
     Object.entries({ latitude: presenters.map(p => p.latitude).join(','), longitude: presenters.map(p => p.longitude).join(','), hourly: 'temperature_2m,weather_code,precipitation_probability,wind_speed_10m', forecast_days: '3', timezone: this.c.timezone, timeformat: 'unixtime', wind_speed_unit: 'kmh' }).forEach(([k, v]) => url.searchParams.set(k, v));
     fs.mkdirSync(this.cacheDirectory, { recursive: true });
     const cache = path.join(this.cacheDirectory, 'last-source.json');
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-      if (!response.ok) throw new Error(`Open-Meteo HTTP ${response.status}`);
-      const source = await response.json() as LocationResponse[];
+      const source = await this.request(url);
       const fetchedAt = new Date();
       const forecast = normalizeSource(source, at, edition, this.c, fetchedAt);
       fs.writeFileSync(`${cache}.tmp`, JSON.stringify({ source, fetchedAt: fetchedAt.toISOString() }));
@@ -80,6 +84,20 @@ export class OpenMeteoProvider implements WeatherProvider {
       const forecast = normalizeSource(cached.source, at, edition, this.c, new Date(cached.fetchedAt));
       forecast.stale = true;
       return { forecast, source: cached.source };
+    }
+  }
+  private async request(url: URL): Promise<LocationResponse[]> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(requestTimeoutMs) });
+        if (!response.ok) throw new Error(`Open-Meteo HTTP ${response.status}`);
+        return await response.json() as LocationResponse[];
+      } catch (error) {
+        const pauseMs = this.pausesMs[attempt];
+        console.warn(`Forecast request ${attempt + 1} of ${this.pausesMs.length + 1} failed (${error instanceof Error ? `${error.name}: ${error.message}` : String(error)})${pauseMs === undefined ? '' : `; next try in ${pauseMs / 1000} s`}`);
+        if (pauseMs === undefined) throw error;
+        await delay(pauseMs);
+      }
     }
   }
 }
