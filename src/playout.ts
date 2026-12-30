@@ -468,6 +468,7 @@ async function transcodeEntry(
     actualClockMs + pastOffsetMs, queue.continuity, timestampOffsetMs,
     () => { lastEmitMs = Date.now(); queue.heartbeat.beat(); },
     queue.teletext?.forPiece(source.target.seekMs, source.teletextSubtitles));
+  if (target.limitMs !== undefined) pacer.plannedEndMs = phase.current.plannedStartMs + phase.current.plannedOffsetMs + target.limitMs + pastOffsetMs;
   const drained = finished(pacer, { cleanup: true });
   void drained.catch(() => {});
   for (const sink of sinks) pacer.pipe(sink, { end: false });
