@@ -388,6 +388,10 @@ test('weather replaces normal content in its reserved window, preserving fixed c
     assert.deepEqual(validateTimeline(f.db.listSchedule(from,until)),[]);
     assert.deepEqual(f.db.listSchedule(windowEnd,until).map(({sequence,...e})=>e),old.filter(e=>e.startsAtMs>=windowEnd).map(({sequence,...e})=>e));
     assert.throws(()=>publishWeather({id:'too-long',title:'Too long',edition:'morning',generatedAt:new Date(from).toISOString(),validFrom:new Date(from).toISOString(),validUntil:new Date(ms('2099-10-26T12:00')).toISOString(),durationMs:6*60_000,mediaPath:f.media[0]!.mediaPath,subtitlePath:subtitles,preview:false},f.db,f.app,from));
+    // A later update keeps the edition, including the label that marks its window.
+    const {sequence:_sequence,...edition}=f.db.currentAt(entry.startsAtMs)!;f.app.schedule.seed='later';
+    rebuildFutureSchedule(f.db,f.app,from);
+    const {sequence:_later,...kept}=f.db.currentAt(entry.startsAtMs)!;assert.deepEqual(kept,edition);
   }finally{f.close();}
 });
 test('completed assemblies account for every source once and retain source history after a restart',()=>{

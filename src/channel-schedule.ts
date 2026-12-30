@@ -96,7 +96,7 @@ export function buildProfileSchedule(catalogue: MediaItem[], seed: string, start
       if (cursor < end) continuity('day-continuity', 'lkp', 'gap', end - cursor);
       if (special && cursor === special.startsAtMs && cursor < targetEndMs) {
         if (special.endsAtMs > windowEnd) throw new Error('Published weather would cross a channel boundary');
-        push({ ...special, sequence, presentation: { profile: 'lkp', kind: 'programme' } });
+        push({ ...special, sequence, presentation: { ...special.presentation, profile: 'lkp', kind: 'programme' } });
       }
       continue;
     }
