@@ -48,7 +48,9 @@ def main():
 
     options = [
         '--js-runtimes', f'deno:{deno}',
-        '--extractor-args', 'youtube:player_client=mweb,web_safari',
+        # YouTube often gives mweb and web_safari only the 360p file. yt-dlp's
+        # own clients list the higher resolutions; the best one found wins.
+        '--extractor-args', 'youtube:player_client=default,mweb,web_safari',
         '--format', 'bv*[height>=360][height<=1080]+ba/b[height>=360][height<=1080]',
         '--format-sort-force', '-S', 'height,vcodec:h264',
         '--limit-rate', '2M', '--no-geo-bypass', '--socket-timeout', '20',
