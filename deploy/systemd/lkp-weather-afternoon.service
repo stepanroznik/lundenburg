@@ -10,7 +10,10 @@ ExecStart=/usr/bin/node --import tsx src/weather/cli.ts auto
 TimeoutStartSec=5400
 Nice=19
 CPUSchedulingPolicy=idle
-CPUWeight=1
+# Ahead of other work in this user's slice (100 each), such as a test run, which
+# at weight 1 left it 6 CPU seconds in 13 minutes. The weight counts only inside
+# the slice: on core 0 the broadcast keeps 1000 against the slice's 100.
+CPUWeight=500
 CPUQuota=100%
 CPUAffinity=0
 IOWeight=1

@@ -121,19 +121,17 @@ unchanged. Weather stays outside the weighted catalogue so it cannot repeat a
 year later. Publishing also checks that shifted weather remains valid. These
 commands must access the same SQLite schedule and media filesystem as playout.
 
-The timer starts generation at **05:00, 14:00 and 17:00 Europe/Prague**, before the reserved 06:05, 15:00 and 18:30 weather slots. The isolated weather
+The user timer `lkp-weather-afternoon.timer` starts generation at **04:15, 13:15 and 16:30 Europe/Prague**, before the reserved 06:05, 15:00 and 18:30 weather slots. The isolated weather
 worker shares the station and audience policies; generation and publication
 select the same reserved window. It fetches fresh data on each run and selects
 a future programme boundary from the existing schedule. If preparation finishes
 late, publication uses the next safe boundary within validity; if none exists,
 ordinary programming continues. When changing the window/lead settings, adjust
-`OnCalendar` in the timer to match. If an existing system timer still runs
-at noon and root access is unavailable, run
-`bash scripts/install-weather-afternoon-timer.sh` on the Pi. It adds a user timer
-at 14:00 with the same renderer resource limits; the system timer keeps its
-morning/evening runs. The noon run finds no due reserved window. Disable
-`lkp-weather-afternoon.timer` in the user manager after upgrading the system timer
-to 14:00, to keep a single afternoon activation. `Persistent=true` checks a missed activation
+`OnCalendar` in the timer to match. Install the user timer
+with `bash scripts/install-weather-afternoon-timer.sh` on the Pi; it needs no
+root. The system timer `lkp-weather.timer` starts later and is a second chance:
+it leaves an edition alone that is scheduled or still being made. A failed
+forecast request is tried again for several minutes. `Persistent=true` checks a missed activation
 after reboot. No weather is inserted until the entire render succeeds.
 
 ## Independent Pi service

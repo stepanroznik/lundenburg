@@ -8,7 +8,7 @@ import { LkpDatabase } from '../src/database.js';
 import { cachedLoudness } from '../src/loudness.js';
 import { maintainLoudness } from '../src/loudness-maintenance.js';
 import { loadWeatherConfig } from '../src/weather/config.js';
-import { editionWindow } from '../src/weather/forecast.js';
+import { editionWindow, OpenMeteoProvider } from '../src/weather/forecast.js';
 import { weatherRendering } from '../src/weather/rendering.js';
 import { config, item } from './helpers.js';
 
@@ -66,4 +66,35 @@ test('every weather start time is accepted by the generator and leaves the forec
     assert.ok(startMs >= window.from.toMillis() - c.generationLeadMinutes * 60_000, `${edition} is due at ${start}`);
     assert.ok(slotMs + 10 * 60_000 <= startMs + c.maxForecastAgeMinutes * 60_000, `${edition} is still valid at ${slot}`);
   }
+});
+
+test('the forecast request is tried again after a failure, and an old forecast is not used when all tries fail', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-weather-first-')), c = loadWeatherConfig();
+  const at = new Date(), hour = Math.floor(at.getTime() / 3_600_000) * 3600, hours = Array.from({ length: 72 }, (_, index) => hour + (index - 12) * 3600);
+  const location = { hourly_units: { temperature_2m: '°C', wind_speed_10m: 'km/h' }, hourly: { time: hours, temperature_2m: hours.map(() => 7), weather_code: hours.map(() => 3),
+    precipitation_probability: hours.map(() => 10), wind_speed_10m: hours.map(() => 9) } };
+  let failures = 2, requests = 0;
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    if (failures-- > 0) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    return new Response(JSON.stringify([location, location, location, location]));
+  });
+  try {
+    const provider = new OpenMeteoProvider(c, root, [1, 1, 1]);
+    assert.equal((await provider.getForecast(at, 'evening')).forecast.stale, false);
+    assert.equal(requests, 3);
+    const cache = path.join(root, 'last-source.json'), saved = JSON.parse(fs.readFileSync(cache, 'utf8'));
+    fs.writeFileSync(cache, JSON.stringify({ ...saved, fetchedAt: new Date(Date.now() - (c.maxForecastAgeMinutes + 1) * 60_000).toISOString() }));
+    failures = Infinity; requests = 0;
+    await assert.rejects(provider.getForecast(at, 'evening'), /cached forecast expired/);
+    assert.equal(requests, 4);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the weather outweighs other work of the same user but keeps yielding inside its group', () => {
+  const unit = fs.readFileSync(path.resolve('deploy/systemd/lkp-weather-afternoon.service'), 'utf8');
+  assert.ok(Number(/^CPUWeight=(\d+)$/m.exec(unit)?.[1]) > 100, 'more than the default of other services');
+  assert.match(unit, /^CPUAffinity=0$/m);
+  assert.match(fs.readFileSync(path.resolve('deploy/systemd/broadcast.slice'), 'utf8'), /^CPUWeight=1000$/m);
 });
