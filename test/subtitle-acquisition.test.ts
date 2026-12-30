@@ -124,12 +124,12 @@ test('a scheduled programme whose captions cannot be prepared does not use up ev
   const { app, db, service, dispose } = fixture();
   try {
     const mediaPath = path.join(app.media.root, 'broken.mkv'), sidecar = path.join(app.media.root, 'broken.de.srt');
-    fs.writeFileSync(mediaPath, 'x'); fs.writeFileSync(sidecar, caption.replace('00:00:02', '00:00:01'));
+    fs.writeFileSync(mediaPath, 'x'); fs.writeFileSync(sidecar, caption);
     db.upsertMedia([{ ...item('broken', 1, 9000), id: 'broken', mediaPath, subtitles: [{ language: 'de', kind: 'sidecar', codec: 'subrip', path: sidecar, syncStatus: 'unknown' }] }]);
     const at = Date.now() + 86_400_000;
     db.insertSchedule([{ id: 'entry', sequence: 0, mediaId: 'broken', showId: 'broken', showTitle: 'x', episodeTitle: 'x', description: 'x',
       startsAtMs: at, endsAtMs: at + 9000, durationMs: 9000, mediaPath, audioLanguage: 'de', subtitleLanguages: ['de'] }]);
-    fs.rmSync(sidecar); // The caption file is gone: preparing it fails.
+    // This fixture has no renderer, so preparing the picture captions fails.
     assert.equal((await service.run({ subtitleBackfill: { limit: 5, localOnly: true } })).assetsVisited, 1);
     const second = await service.run({ subtitleBackfill: { limit: 5, localOnly: true } });
     assert.deepEqual([second.assetsVisited, second.remainingScheduled], [0, 1], 'it still counts as missing');
