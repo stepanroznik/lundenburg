@@ -9,7 +9,7 @@ type Cam = { x: number; y: number; z: number };
 const SEAT_TOP = 700, SOFA_X = 1080, SPACING = 262;
 const seats = [-1.5, -.5, .5, 1.5].map(n => SOFA_X + n * SPACING);
 const cast: CharacterId[] = ['knurpsi', 'sisi', 'schalinka', 'haluschka'];
-const ACTOR_Y = SEAT_TOP - 265, SCALE = 1;
+const ACTOR_Y = SEAT_TOP + 22 - 265, SCALE = 1; // hem sinks into the cushion, feet hang over the front
 const CUSHION_X = 1775;
 
 function key(t: number, frames: [number, number][]): number {
@@ -137,22 +137,22 @@ export function Fireplace({ film, frame }: { film: Film; frame: number }) {
   return <g transform={`translate(960 540) scale(${cam.z}) translate(${-cam.x} ${-cam.y})`}>
     <Room frame={frame} flicker={flicker}/>
     <Sofa part="back"/>
+    <Sofa part="front"/>
     {cast.map((id, i) => {
       const isH = id === 'haluschka', isS = id === 'schalinka';
       return <Actor key={id} film={film} frame={frame} id={id} x={seats[i]!} y={ACTOR_Y} scale={SCALE} shadow={false}
-        crouch={isH ? .18 + .3 * lean : .18} arm={78} leftArm={-6} outfit={isH ? 'scarf' : 'everyday'}
-        {...(isH && haluschkaAsleep || id === 'knurpsi' && t >= B.sleep + .3 || id === 'sisi' && t >= B.sleep + .8 ? { freeze: sleepFrame } : { freeze: frame + i * 31 })}
+        crouch={isH ? .38 + .2 * lean : .38} arm={78} leftArm={-6} outfit={isH ? 'scarf' : 'everyday'}
+        {...(isH && haluschkaAsleep || id === 'knurpsi' && t >= B.sleep + .3 || id === 'sisi' && t >= B.sleep + .8 || id === 'schalinka' && t >= B.sleep + .5 ? { freeze: sleepFrame } : { freeze: frame + i * 31 })}
         bend={isH ? -15 * lean : isS && accepts ? 4 : 0}
         tilt={isH ? nod - 16 * lean : isS ? (accepts ? 8 : noticed ? -3 : -1) : id === 'sisi' ? -4 : 3}
         look={isS ? (noticed ? 6 : -3) : id === 'knurpsi' ? -6 : id === 'sisi' ? (t >= B.arrive ? 5 : -4) : -4}
         emotion={isS && noticed && !accepts ? 'surprised' : 'happy'}
         mouth={id === 'sisi' && t > 1.2 && t < 2 ? 'open' : 'rest'}/>;
     })}
-    <Sofa part="front"/>
     <Blanket t={t}/>
     {/* Floor cushion at the end of the sofa, where Ježíšek settles */}
     <ellipse cx={CUSHION_X} cy="890" rx="150" ry="38" fill="#c78869" stroke={ink} strokeWidth="5"/>
-    {t >= B.enter && <Actor film={film} frame={frame} id="jeschischek" x={jezX} y={sitting ? 640 : 520 - (tiptoe ? Math.abs(Math.sin(t * 6)) * 10 : 0)} scale={.9} flip
+    {t >= B.enter && <Actor film={film} frame={frame} id="jeschischek" x={jezX} y={sitting ? 640 : 618 - (tiptoe ? Math.abs(Math.sin(t * 6)) * 10 : 0)} scale={.9} flip
       shadow={!sitting} parcels={0} walk={tiptoe} stride={t * 6} crouch={sitting ? .3 : tiptoe ? .12 : 0}
       {...(jezAsleep ? { freeze: 170 } : {})}
       {...(t < B.spread ? { rightHand: [96, 150] as [number, number], leftHand: [48, 152] as [number, number],
