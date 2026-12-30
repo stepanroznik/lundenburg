@@ -45,7 +45,12 @@ The initial `targetAgeYears` is 3 and `ageToleranceYears` is 1. Eligibility uses
 exactly once. `maximumTargetAge` is an independent ceiling: Rachel and Josi stay
 out after age 5, even with tolerance. Tom and Jerry has the less restrictive
 editorial range 3–12 and a high-energy daypart penalty near bedtime. Bluey has
-range 2–10, two daily premiere anchors, next-day repeats and a larger weekly target.
+range 2–10, two daily premiere anchors and a larger weekly target.
+
+`weeklyPlaysPerEpisode: 1` caps each show's weekly target at the length of its
+library, so a show with few episodes doesn't come round every other day. The clock
+has no next-day reruns; a slot can still name one with `rerunOf`. Episodes air in
+order of their last airing, taken from the whole playback history.
 
 Policies include `schedulingPriority`, weighted `preferredDayparts`,
 `preferredSlotDurationMinutes`, `targetWeeklyAirtimeMinutes`, `energyLevel`,

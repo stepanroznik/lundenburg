@@ -32,7 +32,7 @@ try {
     // The update ends at the first handover after seven days; nine cover it.
     saveScheduleRows(db,app,'before-acquisition.jsonl.gz',earliest,now+9*86400000);check();
     stage='schedule';
-    rebuildFutureSchedule(db,app,earliest,{check,onProgress:check,untilMs:now+7*86400000,keep:bookedTrailerTimes(app,now)});
+    rebuildFutureSchedule(db,app,earliest,{check,onProgress:check,untilMs:now+7*86400000,keep:bookedTrailerTimes(app,db,now)});
   }
   check();
   stage='epg';

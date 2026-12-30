@@ -8,7 +8,7 @@ import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, savedTrailerFoot
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
 import { introducedShows, trailerVoice } from '../src/intermissions/trailers/intros.js';
 import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
-import { liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
+import { bookedTrailerTimes, liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
 import { joinTrailerSpeech, spokenTime, trailerSpeechAtoms } from '../src/intermissions/trailers/speech.js';
 import { sourceMarkBottom } from '../src/logo-cover.js';
@@ -72,8 +72,11 @@ test('an approved substitution preserves its slot and falls back when the target
     assert.equal(aired.presentation?.block, 'trailer');
     assert.equal(publishTrailers(app, db, { placements: [], unplaced: [] }, slotStart - 1), 1);
     assert.equal(liveTrailers(app, db, () => false)(slot, slotStart), slot);
+    assert.deepEqual(bookedTrailerTimes(app, db, slotStart - 1), [{ fromMs: slotStart, toMs: targetStart + 1 }]);
     activeTarget = { ...target, id: 'target-replanned', startsAtMs: targetStart + 120_000 };
     assert.equal(substitute(slot, slotStart), slot);
+    // Schedule updates have no reason to protect a booking that can no longer air.
+    assert.deepEqual(bookedTrailerTimes(app, db, slotStart - 1), []);
     activeTarget = target;
     fs.appendFileSync(mediaPath, 'changed');
     assert.equal(substitute(slot, slotStart), slot);
