@@ -115,14 +115,17 @@ export function Presents({ film, frame }: { film: Film; frame: number }) {
   // Gift drawn in the paw, in rig units so it matches the parcels on his back.
   const prop: ReactNode = held === undefined ? undefined : <Gift y={-(14 + 24 * hedgehogParcels[held]!.size)} size={hedgehogParcels[held]!.size} color={hedgehogParcels[held]!.color}/>;
 
-  const trembling = t >= B.buckle + .15 && t < t1 || t >= t2 + 1.45 && t < B.lean;
+  const trembling = t >= B.buckle + .15 && t < t1 - .15; // knees only while the load first lands, never during a take-off try
   const trying = t >= t1 && t < t2 + 1.5, strain = trying && ((t - t1) % (t2 - t1)) < 1.1;
   const emotion = t >= B.buckle && t < B.buckle + .9 ? 'surprised' : strain || t >= B.buckle + .9 && t < t1 ? 'thinking' : t >= t2 + 1.2 && t < B.lookUp + .2 ? 'unimpressed'
     : t >= B.lookUp && t < B.lean + .3 ? 'thinking' : t >= B.catch && t < B.catch + .5 ? 'surprised' : t >= B.launch && t < B.gone ? 'surprised' : 'happy';
   // Effort shows in the mouth too: a tight 'o' while straining, a gasp at the buckle and at take-off.
   const mouth = t >= B.buckle && t < B.buckle + .6 || t >= B.launch && t < B.gone ? 'open' : strain || t >= B.buckle + .6 && t < t1 ? 'round' : 'rest';
-  const flapFast = strain && (t - t1) % (t2 - t1) > .35;
-  const wingFlap = flapFast ? Math.sin(t * 46) : t >= B.crouch && t < B.launch ? -key(t, [[B.crouch, 0], [B.launch, 1]]) : t >= B.launch && t < B.gone ? key(t, [[B.launch, -1], [B.launch + .12, 1], [B.gone, .4]])
+  // Each try: the wings start first and build up hard (bigger, faster beats) before and through the lift.
+  const tryAge = t >= t2 ? t - t2 : t - t1, inTry = strain;
+  const flapAmp = inTry ? Math.min(1.35, .45 + tryAge * 1.4) : 0;
+  const flapPhase = inTry ? tryAge * (26 + tryAge * 22) : 0;
+  const wingFlap = inTry ? flapAmp * Math.sin(flapPhase) : t >= t1 + 1.1 && t < t2 || t >= t2 + 1.1 && t < t2 + 1.45 ? .3 * Math.sin(t * 9) * Math.max(0, 1 - (t >= t2 ? t - t2 - 1.1 : t - t1 - 1.1) * 2) : t >= B.crouch && t < B.launch ? -key(t, [[B.crouch, 0], [B.launch, 1]]) : t >= B.launch && t < B.gone ? key(t, [[B.launch, -1], [B.launch + .12, 1], [B.gone, .4]])
     : swooping ? Math.sin(t * 22) : t >= B.buckle + .9 && t < t1 ? Math.max(0, Math.sin((t - B.buckle) * 10)) * .25 : 0;
   const tilt = t >= B.lookUp && t < B.lean + .2 ? -key(t, [[B.lookUp, 0], [B.lookUp + .25, 16]]) : strain ? 6 : 0;
   const look = t < parcelStarts[0] ? 2 + Math.sin(t * 3) : held !== undefined || hand !== REST ? 1.5 : 0;
