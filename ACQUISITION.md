@@ -512,15 +512,16 @@ A stale/late heartbeat from a live broadcaster or unready next asset defers proc
 Exited processes and reused PIDs do not keep acquisition deferred indefinitely. Current
 and next heartbeat events, active playback-log events and a fifteen-minute
 schedule window protect assets from media reads. Schedule regeneration preserves
-that boundary and published weather, takes a rolling SQLite backup, checks for
-concurrent schedule changes and atomically replaces only the future tail through
-the established planner. EPG is written atomically. No broadcaster restart occurs.
+that boundary, published weather and booked trailers (the break and the programme
+it announces), saves the rows it may replace, checks for concurrent schedule
+changes and atomically replaces only those rows through the established planner. EPG is written atomically. No broadcaster restart occurs.
 Failures leave valid programming and pending regeneration in place for a later
 run. Acquisition publication runs in an isolated worker thread with a two-minute
 progress watchdog and a ten-minute total limit. It refreshes the next seven days,
 joining the untouched distant timeline at an existing station handover. Distant
-event IDs, times, plans and EPG IDs remain intact; sequence numbers are adjusted
-atomically. Successful publication is limited to once per thirty minutes and
+event IDs, times, plans and EPG IDs remain intact. When the new rows need more
+sequence numbers, the later rows move up first in short transactions, so the final
+write stays brief. Successful publication is limited to once per thirty minutes and
 refreshes the rolling window daily even when no new item arrives. Failed
 publication retries after an hour without blocking subsequent download batches.
 Filler backtracking detects repeated planning states and fails safely instead of

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { LkpDatabase } from '../database.js';
 import { ensureSchedule,rebuildFutureSchedule } from '../schedule.js';
 import { saveScheduleRows } from '../schedule-backup.js';
+import { bookedTrailerTimes } from '../intermissions/trailers/publication.js';
 import { writeEpgAtomic } from '../epg.js';
 import { readPlayoutStatus } from '../playout-status.js';
 import { BroadcastGuard, Deferred, failureCode, patientCheck } from './io.js';
@@ -31,7 +32,7 @@ try {
     // The update ends at the first handover after seven days; nine cover it.
     saveScheduleRows(db,app,'before-acquisition.jsonl.gz',earliest,now+9*86400000);check();
     stage='schedule';
-    rebuildFutureSchedule(db,app,earliest,{check,onProgress:check,untilMs:now+7*86400000});
+    rebuildFutureSchedule(db,app,earliest,{check,onProgress:check,untilMs:now+7*86400000,keep:bookedTrailerTimes(app,now)});
   }
   check();
   stage='epg';

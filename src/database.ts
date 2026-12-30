@@ -305,19 +305,37 @@ export class LkpDatabase {
   }
 
   /**
-   * Replace the entries from `sequence` up to `retainedFrom` and keep the later
-   * ones in place. Writing the whole year again would lock the database for minutes.
+   * Make room for `count` entries between `sequence` and the retained entry, by
+   * moving the later ones up. Works from the end in short transactions: order
+   * stays right throughout, and playout never waits long for the database.
    */
-  replaceSchedule(sequence: number, rows: ScheduleEntry[], retainedFrom?: number): void {
+  makeScheduleRoom(sequence: number, count: number, retainedId: string, slack = 5000, chunk = 500): void {
+    const at = this.db.prepare('SELECT sequence FROM schedule_entries WHERE id=?').pluck();
+    const first = at.get(retainedId) as number | undefined;
+    if (first === undefined || first - sequence >= count) return;
+    const shift = count - (first - sequence) + slack;
+    const lowest = this.db.prepare('SELECT MIN(sequence) FROM (SELECT sequence FROM schedule_entries WHERE sequence>=? AND sequence<? ORDER BY sequence DESC LIMIT ?)').pluck();
+    const move = this.db.prepare('UPDATE schedule_entries SET sequence=sequence+? WHERE sequence=?');
+    const inChunk = this.db.prepare('SELECT sequence FROM schedule_entries WHERE sequence>=? AND sequence<? ORDER BY sequence DESC').pluck();
+    let end = Number.MAX_SAFE_INTEGER;
+    for (;;) {
+      const from = lowest.get(first, end, chunk) as number | null;
+      if (from === null) return;
+      const rows = inChunk.all(from, end) as number[];
+      // One by one from the top, because every number must stay unique.
+      this.db.transaction(() => { for (const row of rows) move.run(shift, row); }).immediate();
+      end = from;
+    }
+  }
+
+  /** Replace the entries from `sequence` up to the retained one, and leave the later ones as they are. */
+  replaceSchedule(sequence: number, rows: ScheduleEntry[], retainedId?: string): void {
     this.db.transaction(() => {
-      this.db.prepare('DELETE FROM schedule_entries WHERE sequence>=? AND sequence<?').run(sequence, retainedFrom ?? Number.MAX_SAFE_INTEGER);
-      const shift = retainedFrom === undefined ? 0 : sequence + rows.length - retainedFrom;
-      if (shift) {
-        // Through negative numbers, because every single row must stay unique.
-        this.db.prepare('UPDATE schedule_entries SET sequence=-(sequence+?) WHERE sequence>=?').run(shift, retainedFrom);
-        this.db.prepare('UPDATE schedule_entries SET sequence=-sequence WHERE sequence<0').run();
-      }
-      this.insertSchedule(rows);
+      const retained = retainedId === undefined ? Number.MAX_SAFE_INTEGER
+        : this.db.prepare('SELECT sequence FROM schedule_entries WHERE id=?').pluck().get(retainedId) as number | undefined;
+      if (retained === undefined || retained - sequence < rows.length) throw new Error('No room for the replaced schedule');
+      this.db.prepare('DELETE FROM schedule_entries WHERE sequence>=? AND sequence<?').run(sequence, retained);
+      this.insertSchedule(rows.map((row, index) => ({ ...row, sequence: sequence + index })));
     })();
   }
 

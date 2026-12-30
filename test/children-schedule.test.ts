@@ -10,6 +10,7 @@ import { parse } from 'yaml';
 import { config, item } from './helpers.js';
 import { ageEligible, childrenPolicy, loadChildrenConfig } from '../src/children-policy.js';
 import { buildChildrenSchedule, programmeParts } from '../src/children-schedule.js';
+import { auditSchedule } from '../src/schedule-audit.js';
 import { buildScheduleEntries, schedulePlanning, setChildrenAge, validateTimeline,rebuildFutureSchedule } from '../src/schedule.js';
 import { childrenSettings } from '../src/children-settings.js';
 import { channelEntryAllowed, loadStationConfig, profileWindow } from '../src/channels.js';
@@ -271,6 +272,37 @@ test('bounded acquisition publication preserves distant events, EPG identities a
     });
     assert.equal(result.lastMs,end);assert.ok(result.removed>0);
     assert.deepEqual(f.db.listSchedule(unchangedAfter,end).map(omitSequence),original);
+    assert.deepEqual(validateTimeline(f.db.listSchedule(start,end)),[]);
+  }finally{f.close();}
+});
+test('an update plans around booked trailers and keeps their break and programme',()=>{
+  const f=fixture();try{
+    const start=ms('2026-10-26T06:00'),end=ms('2026-10-30T06:00'),from=ms('2026-10-26T10:00');
+    f.db.insertSchedule(buildScheduleEntries(f.media,'before',start,end,0,[],schedulePlanning(f.db,f.app)));
+    const old=f.db.listSchedule(start,end);
+    const booked=['2026-10-26T15:00','2026-10-27T11:00'].map(at=>{
+      const slot=old.find(e=>e.showId==='lkp-intermissions'&&e.startsAtMs>=ms(at))!;
+      return {slot,target:old.find(e=>!e.showId.startsWith('lkp-')&&e.startsAtMs>=slot.endsAtMs+5*60_000)!};
+    });
+    const keep=booked.map(({slot,target})=>({fromMs:slot.startsAtMs,toMs:target.startsAtMs+1}));
+    f.app.schedule.seed='after';
+    const result=rebuildFutureSchedule(f.db,f.app,from,{untilMs:ms('2026-10-27T21:00'),keep});
+    const rows=f.db.listSchedule(start,end),same=({sequence,...e}:ScheduleEntry)=>e;
+    assert.deepEqual(validateTimeline(rows),[]);
+    for(const e of booked.flatMap(b=>[b.slot,b.target]))assert.deepEqual(same(f.db.currentAt(e.startsAtMs)!),same(e));
+    // The rest of both days is new, not just the nights.
+    const ids=new Set(old.map(e=>e.id));
+    for(const day of ['2026-10-26','2026-10-27'])assert.ok(rows.some(e=>e.presentation?.profile==='lkp'&&!ids.has(e.id)&&e.startsAtMs>=ms(day+'T10:30')&&e.startsAtMs<ms(day+'T20:00')),day);
+    assert.ok(result.removed>0);
+    // The fixture has no night programmes, so its nights are one long station card.
+    assert.deepEqual(auditSchedule(rows,f.db.listMedia(),f.app).errors.filter(e=>!e.startsWith('Static logo')),[]);
+    // A booked programme that can no longer air does not hold its place.
+    fs.rmSync(booked[1]!.target.mediaPath);
+    f.db.upsertMedia(f.media.map(m=>m.id===booked[1]!.target.mediaId?{...m,enabled:false}:m));
+    f.app.schedule.seed='third';
+    rebuildFutureSchedule(f.db,f.app,from,{untilMs:ms('2026-10-27T21:00'),keep});
+    assert.deepEqual(same(f.db.currentAt(booked[0]!.target.startsAtMs)!),same(booked[0]!.target));
+    assert.ok(f.db.listSchedule(from,ms('2026-10-27T21:00')).every(e=>!e.playoutPlan?.segments.some(s=>s.type==='content'&&s.mediaId===booked[1]!.target.mediaId)));
     assert.deepEqual(validateTimeline(f.db.listSchedule(start,end)),[]);
   }finally{f.close();}
 });
