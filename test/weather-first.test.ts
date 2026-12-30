@@ -9,7 +9,7 @@ import { cachedLoudness } from '../src/loudness.js';
 import { maintainLoudness } from '../src/loudness-maintenance.js';
 import { loadWeatherConfig } from '../src/weather/config.js';
 import { editionWindow } from '../src/weather/forecast.js';
-import { weatherRendering } from '../src/weather/rendering.js';
+import { waitForWeather, weatherRendering } from '../src/weather/rendering.js';
 import { config, item } from './helpers.js';
 
 test('a weather service counts as rendering only while its control group holds processes', () => {
@@ -23,6 +23,13 @@ test('a weather service counts as rendering only while its control group holds p
     fs.writeFileSync(path.join(groups[1]!, 'cgroup.events'), 'populated 0\nfrozen 0\n');
     assert.equal(weatherRendering(groups), false);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('scheduled downloads wait for a weather render, but not forever', async () => {
+  let checks = 0;
+  await waitForWeather(() => ++checks < 4, 1);
+  assert.equal(checks, 4);
+  await waitForWeather(() => true, 1, 10);
 });
 
 test('the audio job does not start during a weather render and stops cleanly when one begins', async () => {

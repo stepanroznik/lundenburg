@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 
-import { Command } from 'commander';
-import { terminateChildren, failureCode } from './io.js';
-import { registerContent } from './cli.js';
-import { startWorkerHeartbeat } from './supervisor.js';
+import { waitForWeather } from '../weather/rendering.js';
+// Waiting here, before the other modules load, costs almost no processor time.
+// Ending instead would make the timer start the whole program again every ten seconds.
+if (process.argv.includes('--scheduled') && process.env.LKP_ACQUISITION_WORKER !== '1') await waitForWeather();
+const { Command } = await import('commander');
+const { terminateChildren, failureCode } = await import('./io.js');
+const { registerContent } = await import('./cli.js');
+const { startWorkerHeartbeat } = await import('./supervisor.js');
 if(process.env.LKP_ACQUISITION_WORKER==='1')startWorkerHeartbeat();
 const program=new Command().name('lkp-content').option('-c, --config <file>','channel config YAML');
 registerContent(program);

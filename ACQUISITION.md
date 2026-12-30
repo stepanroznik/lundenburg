@@ -516,7 +516,7 @@ that boundary, published weather and booked trailers (the break and the programm
 it announces), saves the rows it may replace, checks for concurrent schedule
 changes and atomically replaces only those rows through the established planner. EPG is written atomically. No broadcaster restart occurs.
 Failures leave valid programming and pending regeneration in place for a later
-run. Acquisition publication runs in an isolated worker thread with a two-minute
+run. A scheduled run waits, before loading anything, while a weather edition renders. Acquisition publication runs in an isolated worker thread with a two-minute
 progress watchdog and a ten-minute total limit. It refreshes the next seven days,
 joining the untouched distant timeline at an existing station handover. Distant
 event IDs, times, plans and EPG IDs remain intact. When the new rows need more
