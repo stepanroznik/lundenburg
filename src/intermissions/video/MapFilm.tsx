@@ -351,7 +351,7 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
   // Left paw: the remote, clicked at every slide; later the star, held high.
   const click = Math.max(0, ...[...beats.slides.map(s => s.at), off].map(at => 1 - Math.abs(t - at + .08) / .14));
   let leftHand: P = [44, 166 + click * 7];
-  if (t > off + .4) leftHand = starOut > 0 ? lerpP([-22, 196], [-52, -34], starOut) : lerpP([44, 166], [-22, 196], toPocket);
+  if (t > off + .4) leftHand = starOut > 0 ? lerpP([-22, 196], [-95, -60], starOut) : lerpP([44, 166], [-22, 196], toPocket);
   const pawL = toWorld(leftHand), starWorld: P = [pawL[0], pawL[1] - 34];
   const starAngle = t < beats.starTurns ? Math.sin(t * 2) * 6 : -450 * spin + Math.sin(t * 2) * 6 * (1 - spin);
 
@@ -399,7 +399,7 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
           <g clipPath={`url(#map-seated-${id})`}>
             <Actor film={film} frame={frame} freeze={frame + i * 29} id={id} x={x} y={ACTOR_Y + Math.sin(t * 1.7 + i * 1.3) * 2} scale={CS} shadow={false}
               crouch={.22} leftHand={leftHand} rightHand={rightHand} outfit={id === 'haluschka' ? 'scarf' : 'everyday'} emotion={emotion}
-              look={look} tilt={talking ? 3 : id === 'sisi' ? -4 : 2}/>
+              look={look} tilt={lerp(id === 'sisi' ? -4 : 2, 3, g)}/>
           </g>
         </g>;
       })}
