@@ -6,13 +6,15 @@ import { Flames, Star } from './Christmas.js';
 import { fireplaceBeats as B } from '../christmas-timing.js';
 
 type Cam = { x: number; y: number; z: number };
-const SEAT_TOP = 700, SOFA_X = 1080, SPACING = 262;
+const SEAT_TOP = 700, SOFA_X = 1080, SPACING = 240;
 const seats = [-1.5, -.5, .5, 1.5].map(n => SOFA_X + n * SPACING);
 const cast: CharacterId[] = ['knurpsi', 'sisi', 'schalinka', 'haluschka'];
 const FUR: Record<string, string> = { knurpsi: '#b97844', sisi: '#ffffff', schalinka: '#77ad82', haluschka: '#fffaf0' };
-/** Hem rests just on the seat; the shared standing legs are clipped off and seated legs drawn instead. */
-const HEM = SEAT_TOP + 8, ACTOR_Y = HEM - 265;
-const CHAIR_X = 1885, JEZ_S = .85, JEZ_FLOOR_Y = 893 - 305 * JEZ_S, JEZ_SEAT_Y = 486;
+/** Cast and Ježíšek at nearly the same scale, so the friends don't tower over him. */
+const CS = .9, JEZ_S = 1;
+/** Hem rests just on the seat; the standing legs are clipped off and only the knees show. */
+const HEM = SEAT_TOP + 8, ACTOR_Y = HEM - 265 * CS, CHEST = ACTOR_Y + 178 * CS;
+const CHAIR_X = 1880, CHAIR_W = 220, JEZ_FLOOR_Y = 893 - 305 * JEZ_S, JEZ_SEAT_Y = HEM + 2 - 265 * JEZ_S;
 
 function key(t: number, frames: [number, number][]): number {
   if (t <= frames[0]![0]) return frames[0]![1];
@@ -29,65 +31,63 @@ function camera(t: number): Cam {
   return { x: k(c => c[1]), y: k(c => c[2]), z: k(c => c[3]) };
 }
 const CAM: [number, number, number, number][] = [
-  [0, 1080, 590, 1.2], [B.pushIn, 1100, 585, 1.22], [B.pushedIn, 1342, 545, 1.72], [B.pullBack, 1342, 545, 1.75],
-  [B.pulledBack, 1280, 590, 1.12], [B.wideOut, 1290, 590, 1.1], [B.wide, 1045, 548, .95],
+  [0, 1080, 590, 1.2], [B.pushIn, 1100, 585, 1.22], [B.pushedIn, 1320, 560, 1.78], [B.pullBack, 1320, 560, 1.81],
+  [B.pulledBack, 1300, 595, 1.14], [B.wideOut, 1310, 595, 1.12], [B.wide, 1110, 555, .95],
 ];
 
-/** Seated legs: thighs over the cushion, shins down the front edge, feet just below it. */
-function SeatedLegs({ x, fur, swing }: { x: number; fur: string; swing: number }) {
-  return <g stroke={ink} strokeWidth="4.5" strokeLinecap="round">
-    {[-1, 1].map(side => { const sx = x + side * 46, foot = HEM + 100 + (side < 0 ? swing : -swing);
-      return <g key={side}>
-        <path d={`M${sx} ${HEM + 22}L${sx + side * 4} ${foot - 8}`} strokeWidth="38" fill="none"/>
-        <path d={`M${sx} ${HEM + 22}L${sx + side * 4} ${foot - 8}`} stroke={fur} strokeWidth="30" fill="none"/>
-        <ellipse cx={sx} cy={HEM + 16} rx="42" ry="27" fill={fur}/>
-        <ellipse cx={sx + side * 6} cy={foot} rx="40" ry="19" fill={fur}/>
+/** Seated: only the knees show, resting on the cushion edge, and they read as feet. */
+function Knees({ x, fur }: { x: number; fur: string }) {
+  return <g stroke={ink} strokeWidth="4.5">{[-1, 1].map(side =>
+    <ellipse key={side} cx={x + side * 42 * CS} cy={HEM + 16} rx={41 * CS} ry={27 * CS} fill={fur}/>)}</g>;
+}
+
+const UPH = { back: '#a24f48', backLight: '#b8625a', pillow: '#bd6a5d', pillowLight: '#d08374', seatTop: '#c97767', seatFront: '#b05c4e', arm: '#a8564c', armFace: '#be6a5c', base: '#7f3d39', wood: '#5f3d2a' };
+
+/** A rolled, scrolled arm: tall rounded column, a fat roll on top and a spiral on its face. */
+function ScrollArm({ x, top }: { x: number; top: number }) {
+  const r = 40, cy = top + 46;
+  return <g>
+    <path d={`M${x - 52} ${SEAT_TOP + 134}V${top + 40}Q${x - 52} ${top - 8} ${x} ${top - 8}Q${x + 52} ${top - 8} ${x + 52} ${top + 40}V${SEAT_TOP + 134}Z`} fill={UPH.arm}/>
+    <circle cx={x} cy={cy} r={r} fill={UPH.armFace}/>
+    <path d={`M${x} ${cy}m-5 0a6 6 0 1 1 10 2a14 14 0 1 1 -22 -6a24 24 0 1 1 36 18`} fill="none" strokeWidth="3.5" strokeLinecap="round"/>
+    <path d={`M${x - 30} ${cy + 62}V${SEAT_TOP + 116}`} fill="none" stroke={UPH.armFace} strokeWidth="8" strokeLinecap="round" opacity=".7"/>
+  </g>;
+}
+
+/**
+ * A camelback couch in two layers: 'back' (frame, plump back pillows, seat tops) behind the sitters,
+ * 'front' (rounded seat fronts with piping, scroll arms, base and turned feet) in front of them.
+ */
+function Couch({ x, seatCount, seatW, part, h = 1 }: { x: number; seatCount: number; seatW: number; part: 'back' | 'front'; h?: number }) {
+  const l = x - seatCount * seatW / 2, r = x + seatCount * seatW / 2, top = SEAT_TOP - 330 * h;
+  const centers = Array.from({ length: seatCount }, (_, i) => l + seatW * (i + .5));
+  if (part === 'back') return <g stroke={ink} strokeWidth="5" strokeLinejoin="round">
+    <path d={`M${l - 16} ${SEAT_TOP}V${top + 70}Q${l - 16} ${top + 18} ${l + 54} ${top + 14}Q${x} ${top - 34 * h} ${r - 54} ${top + 14}Q${r + 16} ${top + 18} ${r + 16} ${top + 70}V${SEAT_TOP}Z`} fill={UPH.back}/>
+    <path d={`M${l + 24} ${top + 36}Q${x} ${top - 8 * h} ${r - 24} ${top + 36}`} fill="none" stroke={UPH.backLight} strokeWidth="12" strokeLinecap="round"/>
+    {centers.map(cx => { const w = seatW / 2;
+      return <g key={cx}>
+        <path d={`M${cx - w + 10} ${SEAT_TOP - 16}Q${cx - w} ${top + 150 * h} ${cx - w + 18} ${top + 72 * h}Q${cx} ${top + 50 * h} ${cx + w - 18} ${top + 72 * h}Q${cx + w} ${top + 150 * h} ${cx + w - 10} ${SEAT_TOP - 16}Z`} fill={UPH.pillow}/>
+        <ellipse cx={cx - w * .34} cy={top + 112 * h} rx={w * .3} ry={24 * h} fill={UPH.pillowLight} stroke="none" opacity=".8"/>
+        <path d={`M${cx - 18} ${top + 160 * h}q18 9 36 0`} fill="none" strokeWidth="3" strokeLinecap="round"/>
       </g>; })}
+    {centers.map(cx => { const w = seatW / 2;
+      return <path key={`s${cx}`} d={`M${cx - w + 4} ${SEAT_TOP + 34}Q${cx - w - 2} ${SEAT_TOP - 16} ${cx - w + 26} ${SEAT_TOP - 22}H${cx + w - 26}Q${cx + w + 2} ${SEAT_TOP - 16} ${cx + w - 4} ${SEAT_TOP + 34}Z`} fill={UPH.seatTop}/>; })}
+  </g>;
+  return <g stroke={ink} strokeWidth="5" strokeLinejoin="round">
+    {centers.map(cx => { const w = seatW / 2;
+      return <g key={cx}>
+        <path d={`M${cx - w + 4} ${SEAT_TOP + 28}H${cx + w - 4}Q${cx + w + 3} ${SEAT_TOP + 60} ${cx + w - 6} ${SEAT_TOP + 92}H${cx - w + 6}Q${cx - w - 3} ${SEAT_TOP + 60} ${cx - w + 4} ${SEAT_TOP + 28}Z`} fill={UPH.seatFront}/>
+        <path d={`M${cx - w + 16} ${SEAT_TOP + 42}H${cx + w - 16}`} fill="none" stroke={UPH.seatTop} strokeWidth="5" strokeLinecap="round"/>
+      </g>; })}
+    <path d={`M${l - 70} ${SEAT_TOP + 88}H${r + 70}V${SEAT_TOP + 126}Q${r + 70} ${SEAT_TOP + 140} ${r + 56} ${SEAT_TOP + 140}H${l - 56}Q${l - 70} ${SEAT_TOP + 140} ${l - 70} ${SEAT_TOP + 126}Z`} fill={UPH.base}/>
+    {[l - 40, r + 40, ...(seatCount > 2 ? [x] : [])].map(fx =>
+      <path key={fx} d={`M${fx - 16} ${SEAT_TOP + 140}h32l-4 10q9 7 0 14l-7 14h-10l-7-14q-9-7 0-14Z`} fill={UPH.wood}/>)}
+    <ScrollArm x={l - 40} top={SEAT_TOP - 178 * h}/>
+    <ScrollArm x={r + 40} top={SEAT_TOP - 178 * h}/>
   </g>;
 }
-
-function Armchair({ part }: { part: 'back' | 'front' }) {
-  const x = CHAIR_X;
-  if (part === 'back') return <g stroke={ink} strokeWidth="5">
-    <path d={`M${x - 125} ${SEAT_TOP}V500Q${x - 125} 440 ${x} 436Q${x + 125} 440 ${x + 125} 500V${SEAT_TOP}Z`} fill="#9c4c46"/>
-    <rect x={x - 100} y="470" width="200" height="225" rx="44" fill="#b25c52"/>
-    <circle cx={x} cy="530" r="6" fill="#7e3a37" strokeWidth="2.5"/>
-    <rect x={x - 110} y={SEAT_TOP - 26} width="220" height="70" rx="26" fill="#c26b5c"/>
-  </g>;
-  return <g stroke={ink} strokeWidth="5">
-    <rect x={x - 110} y={SEAT_TOP + 30} width="220" height="64" rx="22" fill="#b25c52"/>
-    <rect x={x - 130} y={SEAT_TOP + 88} width="260" height="52" rx="16" fill="#8a423e"/>
-    {[x - 110, x + 110].map(fx => <path key={fx} d={`M${fx - 14} ${SEAT_TOP + 138}h28l-5 32h-18Z`} fill="#6b4630"/>)}
-    {[x - 150, x + 150].map((ax, i) => <g key={ax}>
-      <path d={`M${ax - 45} ${SEAT_TOP + 140}V590Q${ax - 45} 540 ${ax} 540Q${ax + 45} 540 ${ax + 45} 590V${SEAT_TOP + 140}Z`} fill="#a9554c"/>
-      <ellipse cx={ax + (i ? -5 : 5)} cy="588" rx="37" ry="40" fill="#bf6658"/>
-    </g>)}
-  </g>;
-}
-
-function Sofa({ part }: { part: 'back' | 'front' }) {
-  const left = SOFA_X - 2 * SPACING - 40, right = SOFA_X + 2 * SPACING + 40;
-  if (part === 'back') return <g stroke={ink} strokeWidth="5">
-    {/* High back with a curved top and one deep cushion per seat */}
-    <path d={`M${left + 30} ${SEAT_TOP}V420Q${left + 30} 330 ${left + 140} 325Q${SOFA_X} 300 ${right - 140} 325Q${right - 30} 330 ${right - 30} 420V${SEAT_TOP}Z`} fill="#9c4c46"/>
-    {seats.map(x => <rect key={x} x={x - 122} y="390" width="244" height="300" rx="46" fill="#b25c52"/>)}
-    {seats.map(x => [-50, 50].map(dx => <circle key={`${x}${dx}`} cx={x + dx} cy="470" r="6" fill="#7e3a37" strokeWidth="2.5"/>))}
-    {/* Seat cushions */}
-    {seats.map(x => <rect key={`s${x}`} x={x - 128} y={SEAT_TOP - 26} width="256" height="70" rx="26" fill="#c26b5c"/>)}
-  </g>;
-  return <g stroke={ink} strokeWidth="5">
-    {/* Cushion fronts, skirt and short wooden feet */}
-    {seats.map(x => <rect key={x} x={x - 128} y={SEAT_TOP + 30} width="256" height="64" rx="22" fill="#b25c52"/>)}
-    <rect x={left + 50} y={SEAT_TOP + 88} width={right - left - 100} height="52" rx="16" fill="#8a423e"/>
-    {[left + 90, right - 90, SOFA_X - 260, SOFA_X + 260].map(x => <path key={x} d={`M${x - 16} ${SEAT_TOP + 138}h32l-5 34h-22Z`} fill="#6b4630"/>)}
-    {/* Rolled armrests */}
-    {[left, right].map((x, i) => <g key={x}>
-      <path d={`M${x - 55} ${SEAT_TOP + 140}V560Q${x - 55} 500 ${x} 500Q${x + 55} 500 ${x + 55} 560V${SEAT_TOP + 140}Z`} fill="#a9554c"/>
-      <ellipse cx={x + (i ? -6 : 6)} cy="555" rx="44" ry="48" fill="#bf6658"/>
-      <path d={`M${x + (i ? -6 : 6)} 530q14 25 0 50q-14-25 0-50`} fill="none" strokeWidth="3"/>
-    </g>)}
-  </g>;
-}
+const Sofa = ({ part }: { part: 'back' | 'front' }) => <Couch x={SOFA_X} seatCount={4} seatW={SPACING} part={part}/>;
+const Armchair = ({ part }: { part: 'back' | 'front' }) => <Couch x={CHAIR_X} seatCount={1} seatW={CHAIR_W} part={part} h={.9}/>;
 
 export function Room({ frame, flicker }: { frame: number; flicker: number }) {
   return <>
@@ -126,30 +126,56 @@ export function Room({ frame, flicker }: { frame: number; flicker: number }) {
   </>;
 }
 
-/** The blanket unrolls from the right end of the sofa to the left, with one twinkling star. */
-function Blanket({ t }: { t: number }) {
-  const u = smooth((t - B.spread) / (B.spreadEnd - B.spread));
-  if (u <= 0) return null;
-  const right = SOFA_X + 2 * SPACING + 20, full = right - (SOFA_X - 2 * SPACING - 20), left = right - full * u;
-  const flutter = (1 - u) * 22 * Math.sin(t * 9);
-  // Top edge rises over each lap and dips between friends; it hangs over the seat front in soft folds.
-  const xs = Array.from({ length: 33 }, (_, i) => right - (right - left) * i / 32);
-  const top = xs.map(x => { const d = Math.min(...seats.map(sx => Math.abs(sx - x))); return 640 + 26 * (d / (SPACING / 2)) ** 2 + flutter * Math.sin(x / 90); });
-  const bottom = xs.map((x, i) => SEAT_TOP + 108 + 10 * Math.sin(x / 55) + (i === 32 ? 0 : 0));
-  const d = `M${xs[0]} ${top[0]}` + xs.map((x, i) => `L${x.toFixed(1)} ${top[i]!.toFixed(1)}`).join('') + `Q${left - 18} ${(top[32]! + bottom[32]!) / 2} ${left + 4} ${bottom[32]}`
-    + [...xs].reverse().map((x, i) => `L${x.toFixed(1)} ${bottom[32 - i]!.toFixed(1)}`).join('') + `Q${right + 20} ${(top[0]! + bottom[0]!) / 2} ${xs[0]} ${top[0]}Z`;
-  const twinkle = t > B.twinkle ? Math.max(0, Math.sin((t - B.twinkle) * 5)) : 0;
+/**
+ * Ježíšek holds two corners and flings the blanket: it sails out leftwards in an arc from his paws,
+ * hangs in the air for a moment, then floats down from the middle outwards and settles over the
+ * friends with its top edge on their chests. The star glints once.
+ */
+function Blanket({ t, paw }: { t: number; paw: [number, number] }) {
+  const len = B.spreadEnd - B.spread;
+  const out = smooth((t - B.spread) / (len * .5));
+  if (out <= 0) return null;
+  const fall = smooth((t - B.spread - len * .38) / (len * .62));
+  const leftEnd = SOFA_X - 2 * SPACING - 26, rightEnd = SOFA_X + 2 * SPACING + 26, N = 48;
+  const release = smooth(fall * 1.6);
+  const rx = paw[0] + (rightEnd - paw[0]) * release;
+  const reach = rx - (rx - leftEnd) * out;
+  const xs = Array.from({ length: N + 1 }, (_, i) => rx - (rx - reach) * i / N);
+  // The far (leading) end lands first, then the sheet drapes back towards him.
+  const settle = (u: number, f: number) => smooth(f * 1.5 - (1 - u) * .5);
+  const top = xs.map((x, i) => {
+    const u = i / N, d = Math.min(...seats.map(sx => Math.abs(sx - x)));
+    const rest = CHEST + 34 * (d / (SPACING / 2)) ** 2;
+    // In the air: a lifting arc from the paws, the leading edge rippling as it flies.
+    // In the air: a thin, billowing sheet that sails up over their heads from his paws.
+    const air = paw[1] - 30 - Math.sin(Math.min(1, u * 1.6) * Math.PI * .5) * 300 + Math.sin(u * 8 - t * 10) * 18 * (1 - fall) * u;
+    const v = settle(u, fall);
+    return air + (rest - air) * v + Math.sin(u * 6 + t * 3) * 6 * v * (1 - v);
+  });
+  const bottom = xs.map((x, i) => {
+    const u = i / N, rest = SEAT_TOP + 104 + 8 * Math.sin(x / 55);
+    const air = top[i]! + 36 + 40 * Math.min(1, u * 2) + Math.sin(u * 7 - t * 9) * 14 * (1 - fall);
+    return air + (rest - air) * settle(u, fall * .97);
+  });
+  const p = (x: number, y: number) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+  const d = `M${p(xs[0]!, top[0]!)}` + xs.map((x, i) => `L${p(x, top[i]!)}`).join('')
+    + `Q${p(reach - 14, (top[N]! + bottom[N]!) / 2)} ${p(reach, bottom[N]!)}`
+    + xs.map((_, j) => { const i = N - j; return `L${p(xs[i]!, bottom[i]!)}`; }).join('')
+    + `Q${p(xs[0]! + 14, (top[0]! + bottom[0]!) / 2)} ${p(xs[0]!, top[0]!)}Z`;
+  const glint = t > B.twinkle && t < B.twinkle + .63 ? Math.sin((t - B.twinkle) * 5) : 0;
+  const starIn = smooth((t - B.spreadEnd + .15) / .3);
   return <g>
     <path d={d} fill="#4f8a74" stroke={ink} strokeWidth="5" strokeLinejoin="round"/>
     <clipPath id="blanket-clip"><path d={d}/></clipPath>
     <g clipPath="url(#blanket-clip)">
-      <g stroke="#e7d39a" strokeWidth="10" opacity=".5">{Array.from({ length: 12 }, (_, i) => <path key={i} d={`M${560 + i * 100} 600V840`}/>)}</g>
-      <g stroke="#2f6655" strokeWidth="14" opacity=".45">{[680, 740].map(y => <path key={y} d={`M500 ${y}H1700`}/>)}</g>
-      {seats.slice(0, 3).map(x => <path key={x} d={`M${x + SPACING / 2} 680q-10 60 6 120`} stroke="#2f6655" strokeWidth="6" fill="none" opacity=".6"/>)}
+      <g stroke="#e7d39a" strokeWidth="10" opacity=".5">{Array.from({ length: 14 }, (_, i) => <path key={i} d={`M${510 + i * 90} 300V900`}/>)}</g>
+      <g stroke="#2f6655" strokeWidth="14" opacity=".45">{[46, 100].map(dy => <path key={dy} d={`M300 ${CHEST + dy}H1900`}/>)}</g>
+      {seats.slice(0, 3).map(x => <path key={x} d={`M${x + SPACING / 2} ${CHEST + 40}q-10 70 6 150`} stroke="#2f6655" strokeWidth="6" fill="none" opacity={.6 * fall}/>)}
+      <path d={`M300 ${CHEST + 10}H1900`} stroke="#fff0cf" strokeWidth="14" opacity={.85 * fall}/>
     </g>
-    {u > .97 && <g>
-      <circle cx={SOFA_X} cy="735" r={28 + 40 * twinkle} fill="#fff4a8" opacity={.5 * twinkle}/>
-      <Star x={SOFA_X} y={735} size={.7 + .15 * twinkle} rotate={twinkle * 20}/>
+    {starIn > 0 && <g opacity={starIn}>
+      {glint > 0 && <circle cx={SOFA_X} cy={SEAT_TOP + 30} r={28 + 40 * glint} fill="#fff4a8" opacity={.5 * glint}/>}
+      <Star x={SOFA_X} y={SEAT_TOP + 30} size={.62 + .15 * glint} rotate={glint * 20}/>
     </g>}
   </g>;
 }
@@ -168,18 +194,22 @@ export function Fireplace({ film, frame }: { film: Film; frame: number }) {
   const asleep: Record<string, boolean> = { haluschka: hClosed, knurpsi: t >= B.sleepKnurpsi, sisi: t >= B.sleepSisi, schalinka: t >= B.sleepSchalinka };
   // Ježíšek: tiptoes in on the floor, spreads the blanket, climbs into his armchair.
   const walkIn = smooth((t - B.enter) / (B.arrive - B.enter)), toChair = smooth((t - B.toChair) / (B.hop - B.toChair)), hop = smooth((t - B.hop) / (B.seated - B.hop));
-  const jx = 2160 + (1730 - 2160) * walkIn + (1790 - 1730) * toChair + (CHAIR_X - 1790) * hop;
+  const jx = 2200 + (1720 - 2200) * walkIn + (1790 - 1720) * toChair + (CHAIR_X - 1790) * hop;
   const tiptoe = t >= B.enter && t < B.arrive || t >= B.toChair && t < B.hop;
   const seated = t >= B.seated, climbing = t >= B.hop && t < B.seated;
   const bob = tiptoe ? (1 - Math.cos(t * 6.5)) * 4 : 0;
   const jy = seated ? JEZ_SEAT_Y + breathe(5) * .5 : climbing ? JEZ_FLOOR_Y + (JEZ_SEAT_Y - JEZ_FLOOR_Y) * hop - Math.sin(hop * Math.PI) * 55 : JEZ_FLOOR_Y - bob;
   const spreading = t >= B.arrive && t < B.spreadEnd + .3;
   const ownBlanket = smooth((t - B.ownBlanket) / .8);
+  // The throw: paws dip, swing up and forward, and let go as the blanket starts to fall.
+  const swing = key(t, [[B.arrive, 0], [B.spread - .05, -1], [B.spread + .45, 1], [B.spreadEnd, .4]]);
+  const throwHand: [number, number] = [100 + 30 * Math.max(0, swing), 120 - 80 * swing];
+  const paw: [number, number] = [jx - throwHand[0] * JEZ_S, JEZ_FLOOR_Y + throwHand[1] * JEZ_S];
   const jezisek = t >= B.enter ? <Actor film={film} frame={frame} id="jeschischek" x={jx} y={jy} scale={JEZ_S} flip shadow={false} parcels={0}
       walk={tiptoe} stride={t * 6.5} crouch={seated ? .2 : tiptoe ? .1 : 0} eyesClosed={t >= B.sleepJez}
       {...(t < B.spread ? { rightHand: [96, 150] as [number, number], leftHand: [48, 152] as [number, number],
         rightProp: <rect x="-10" y="-58" width="70" height="52" rx="10" fill="#4f8a74" stroke={ink} strokeWidth="4"/> }
-        : spreading ? { rightHand: [112, 70] as [number, number], leftHand: [70, 74] as [number, number] }
+        : spreading ? { rightHand: throwHand, leftHand: [throwHand[0] - 40, throwHand[1] + 4] as [number, number] }
         : seated ? { rightHand: [92, 196] as [number, number], leftHand: [40, 200] as [number, number] } : {})}
       emotion="happy" look={2} tilt={seated ? 6 * smooth((t - B.sleepJez + .5) / 1) : tiptoe ? -4 : 0}/> : null;
   return <g transform={`translate(960 540) scale(${cam.z}) translate(${-cam.x} ${-cam.y})`}>
@@ -189,9 +219,9 @@ export function Fireplace({ film, frame }: { film: Film; frame: number }) {
     {cast.map((id, i) => {
       const isH = id === 'haluschka', isS = id === 'schalinka', x = seats[i]!;
       return <g key={id}>
-        <clipPath id={`seated-${id}`}><rect x={x - 400} y="-300" width="800" height={HEM + 2 + 300}/></clipPath>
+        <clipPath id={`seated-${id}`}><rect x={x - 400} y="-300" width="800" height={HEM + 300}/></clipPath>
         <g clipPath={`url(#seated-${id})`}>
-          <Actor film={film} frame={frame + i * 31} id={id} x={x} y={ACTOR_Y + breathe(i)} scale={1} shadow={false}
+          <Actor film={film} frame={frame + i * 31} id={id} x={x} y={ACTOR_Y + breathe(i)} scale={CS} shadow={false}
             crouch={isH ? .22 + .18 * lean : .22} leftHand={[-40, 236]} rightHand={[40, 236]} outfit={isH ? 'scarf' : 'everyday'}
             eyesClosed={asleep[id]!} bend={isH ? -15 * lean : isS ? 4 * sAccept : 0}
             tilt={isH ? nod - 16 * lean : isS ? -1 + 9 * sAccept : id === 'sisi' ? -4 : 3}
@@ -202,16 +232,17 @@ export function Fireplace({ film, frame }: { film: Film; frame: number }) {
       </g>;
     })}
     <Sofa part="front"/>
-    {cast.map((id, i) => <SeatedLegs key={id} x={seats[i]!} fur={FUR[id]!} swing={asleep[id] ? 0 : Math.sin(t * 1.3 + i * 2) * 3}/>)}
-    <Blanket t={t}/>
+    {cast.map((id, i) => <Knees key={id} x={seats[i]!} fur={FUR[id]!}/>)}
+    <Blanket t={t} paw={paw}/>
     {/* Ježíšek's own armchair, and him in it */}
     {!seated && !climbing && t >= B.enter && <Shadow x={jx} y={893} r={95}/>}
     {seated && jezisek}
     <Armchair part="front"/>
     {!seated && jezisek}
     {ownBlanket > 0 && <g opacity={Math.min(1, ownBlanket * 2)} transform={`translate(${CHAIR_X - 8} ${SEAT_TOP + 26 + (1 - ownBlanket) * 50})`} stroke={ink} strokeWidth="4">
-      <path d="M-105-40Q0-58 105-40L112 66Q0 80-112 66Z" fill="#c0504a"/>
-      <g stroke="#f1d39a" strokeWidth="7" opacity=".55">{[-60, -10, 40, 85].map(x => <path key={x} d={`M${x} -46V70`}/>)}<path d="M-108 10H108"/></g>
+      <path d="M-104-86Q0-104 104-86L114 70Q0 84-114 70Z" fill="#c0504a"/>
+      <g stroke="#f1d39a" strokeWidth="7" opacity=".55">{[-60, -10, 40, 85].map(x => <path key={x} d={`M${x} -94V74`}/>)}<path d="M-110-10H110"/></g>
+      <path d="M-104-78Q0-96 104-78" fill="none" stroke="#fff0cf" strokeWidth="10"/>
     </g>}
     <rect x="-400" y="-200" width="2800" height="1500" fill="url(#sofa-firelight)"/>
   </g>;
