@@ -1,5 +1,5 @@
 import { bumperFor } from './advertising/rotation.js';
-import { rotationClipAt } from './intermissions/rotation.js';
+import { defaultIntermission, rotationClipAt } from './intermissions/rotation.js';
 import fs from 'node:fs';
 import { DateTime } from 'luxon';
 import type { AppConfig, MediaItem, ScheduleEntry, PlayoutSegment } from './types.js';
@@ -83,6 +83,8 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   const showWeights=new Map(library.map(m=>[m.showId,policy(m).targetWeeklyAirtimeMinutes]));
   const targetWeight=[...showWeights.values()].reduce((a,b)=>a+b,0);
   const clips=fillers?.clips ?? readRotationLibrary(config);
+  const adOutro=defaultIntermission(clips.filter(clip=>exists(clip.mediaPath)));
+  const adOutroSegment=adOutro && {type:'intermission' as const,mediaPath:adOutro.mediaPath,durationMs:adOutro.durationMs,intermissionId:adOutro.id};
   const toleranceMs=(c.boundaryToleranceSeconds ?? 5)*1000;
   const joinIdent=c.identBetweenEpisodes ? clips.find(clip=>clip.kind==='ident' && !clip.season && !clip.availability && clip.durationMs<=10_000 && exists(clip.mediaPath)) : undefined;
   // Every other join gets the film; playout unwraps the corner logo at the rest.
@@ -96,7 +98,6 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   const account=(e:ScheduleEntry)=>{
     if(e.presentation?.profile==='ln' || state.events.has(e.id)) return;
     state.events.set(e.id,e);
-    state.adRunMs=e.showId==='lkp-advertising'?state.adRunMs+e.durationMs:0;
     const date=localDate(e.startsAtMs);
     if(e.playoutPlan?.assembly && !e.playoutPlan.assembly.rerunOf && e.playoutPlan.assembly.sources.length) {
       const key=e.playoutPlan.assembly.premiereDate+':'+e.playoutPlan.assembly.slot;
@@ -135,8 +136,8 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   const uses=(m:MediaItem,fromMs=0)=>useCounts.get(`${m.id}:${fromMs}`) ?? 0;
   const lastUse=(m:MediaItem)=>lastUses.get(m.id) ?? 0;
   const push = (e: ScheduleEntry) => { result.push(e);account(e);previousShow=e.showId;cursor=e.endsAtMs;sequence++; };
-  const interstitial = (until:number,slot:string,date:string,hard=false,preferSeasonal=false):boolean => {
-    if(previousShow==='lkp-intermissions') return false;
+  const interstitial = (until:number,slot:string,date:string,hard=false,preferSeasonal=false,beforeAd=false):boolean => {
+    if(previousShow==='lkp-intermissions' || previousShow==='lkp-advertising') return false;
     const remaining=until-cursor;
     const eligible=clips.filter(clip=>rotationClipAt(clip,cursor) && exists(clip.mediaPath));
     // Prefer useful short programmes above; these finite published films fill the residual.
@@ -144,14 +145,14 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     const midnight=DateTime.fromMillis(cursor,{zone:'Europe/Prague'}).startOf('day').toMillis();
     const recentHoliday=clips.some(clip=>clip.availability && (fillerLastUse.get(`intermission-${clip.id}`)??0)>cursor-2*3600_000);
     if(preferSeasonal && recentHoliday)return false;
-    const choices=eligible.filter(clip=>preferSeasonal
+    const choices=eligible.filter(clip=>beforeAd ? clip.durationMs<remaining && canCloseWithAd(cursor+clip.durationMs,until,slot,date,hard) : preferSeasonal
       ? Boolean(clip.availability) && clip.durationMs<=remaining && (fillerLastUse.get(`intermission-${clip.id}`)??0)<midnight
       : Math.abs(clip.durationMs-remaining)<=toleranceMs && (!hard || clip.durationMs===remaining));
     choices.sort((a,b)=>((fillerLastUse.get(`intermission-${a.id}`) ?? 0)>cursor-30*60_000?1:0)-((fillerLastUse.get(`intermission-${b.id}`) ?? 0)>cursor-30*60_000?1:0) ||
       (`intermission-${a.id}`===last?1:0)-(`intermission-${b.id}`===last?1:0) ||
       Math.abs(remaining-a.durationMs)-Math.abs(remaining-b.durationMs) || a.id.localeCompare(b.id));
     let clip=choices[0], durationMs=clip?.durationMs;
-    if (!clip && hard && !preferSeasonal) {
+    if (!clip && hard && !preferSeasonal && !beforeAd) {
       // Only the tail of a station ident may be bounded at an immutable station/weather handover.
       // Programmes and ads always run intact; never introduce a loop or a holding screen.
       clip=eligible.filter(c=>c.kind==='ident' && c.durationMs<=10_000 && c.durationMs>=remaining).sort((a,b)=>a.durationMs-b.durationMs || a.id.localeCompare(b.id))[0];
@@ -165,84 +166,75 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     return true;
   };
   const advertisement=(until:number,slot:string,date:string,hard=false,requireClosure=false,variety=false,probe=false):boolean=>{
-    if(!config.advertising?.enabled || !config.station?.profiles.lkp.advertising) return false;
+    if(!config.advertising?.enabled || !config.station?.profiles.lkp.advertising || previousShow==='lkp-advertising') return false;
     const bumper=nextBumper(localDate(cursor));
-    if(!bumper) return false;
+    if(!bumper || !adOutroSegment) return false;
     // Enabled entries are the curated station ad library. Older ingests have no
     // age label; do not discard that library for missing optional metadata.
     let available=(fillers?.ads ?? []).filter(ad=>ad.enabled && (!ad.ageSuitability || /^(?:all(?:-ages)?|children|family|toddler|preschool|0\+?)$/i.test(ad.ageSuitability)) && adAvailableAt(ad,cursor+bumper.durationMs) && exists(ad.mediaPath) && Number.isSafeInteger(ad.durationMs) && ad.durationMs>0);
     if(c.maximumAdPlaysPerDay)available=available.filter(ad=>(dailyAdUses.get(date+':'+ad.id)??0)<c.maximumAdPlaysPerDay!);
-    if(variety){
+    const remaining=until-cursor;
+    const closingGap=remaining<=180_000;
+    if(variety && !closingGap){
       const ranked=[...available].sort((a,b)=>(adUses.get(a.id)??0)-(adUses.get(b.id)??0)||a.id.localeCompare(b.id));
       const short=[...available].sort((a,b)=>a.durationMs-b.durationMs).slice(0,2);
       available=[...new Map([...ranked.slice(0,12),...short].map(ad=>[ad.id,ad])).values()];
     }
-    const remaining=until-cursor, limit=Math.min(remaining+(hard?0:toleranceMs),variety?180_000:Infinity,c.adBreakEveryMinutes?180_000-state.adRunMs:Infinity);
-    if(limit<=0)return false;
-    const candidates:{ads:AdAsset[];durationMs:number;finish:boolean;nextClose?:boolean;recent:number;uses:number;key:string}[]=[];
-    const eligibleClips=clips.filter(clip=>rotationClipAt(clip,cursor) && exists(clip.mediaPath));
-    const canFinish=(duration:number)=>{
-      const rest=remaining-duration;
-      return rest<=toleranceMs && (!hard || rest===0) || eligibleClips.some(clip=>Math.abs(rest-clip.durationMs)<=toleranceMs && (!hard || clip.durationMs===rest)) || hard && eligibleClips.some(clip=>clip.kind==='ident' && clip.durationMs<=10_000 && rest>0 && rest<=clip.durationMs);
-    };
-    const target=config.advertising.targetSeconds.max*1000;
-    const add=(ads:AdAsset[],durationMs:number)=>{
+    const limit=Math.min(remaining+(hard?0:toleranceMs),180_000);
+    const target=closingGap?limit:Math.min(limit,config.advertising.targetSeconds.max*1000);
+    type Pod={ads:AdAsset[];durationMs:number;outroMs:number;finish:boolean;recent:number;uses:number;key:string};
+    const compare=(a:Pod,b:Pod)=>Number(b.finish)-Number(a.finish) ||
+      (variety?a.uses-b.uses || a.recent-b.recent:0) || a.recent-b.recent ||
+      b.outroMs-a.outroMs || Math.abs(remaining-a.durationMs)-Math.abs(remaining-b.durationMs) || a.key.localeCompare(b.key);
+    let pod:Pod|undefined;
+    const add=(ads:AdAsset[],spotsEnd:number)=>{
+      let outroMs=adOutroSegment.durationMs;
+      // At a hard handover, bound the closing ident at the profile boundary.
+      if(hard)outroMs=Math.min(outroMs,remaining-spotsEnd);
+      if(outroMs<=0)return;
+      const durationMs=spotsEnd+outroMs;
       if(durationMs>limit)return;
-      if(c.maximumAdPlaysPerDay && ads.some(ad=>(dailyAdUses.get(date+':'+ad.id)??0)>=c.maximumAdPlaysPerDay!))return;
-      candidates.push({ads,durationMs,key:ads.map(ad=>ad.id).join('|'),finish:canFinish(durationMs),uses:Math.max(...ads.map(ad=>adUses.get(ad.id)??0)),recent:ads.reduce((sum,ad)=>sum+((fillerLastUse.get(`ad-${ad.id}`) ?? 0)>cursor-10*60_000?1:0),0)});
+      const finish=hard ? durationMs===remaining : Math.abs(remaining-durationMs)<=toleranceMs;
+      if((requireClosure || closingGap) && !finish)return;
+      const candidate={ads,durationMs,outroMs,finish,key:ads.map(ad=>ad.id).join('|'),
+        uses:Math.max(...ads.map(ad=>adUses.get(ad.id)??0)),
+        recent:ads.reduce((sum,ad)=>sum+((fillerLastUse.get(`ad-${ad.id}`) ?? 0)>cursor-10*60_000?1:0),0)};
+      if(!pod || compare(candidate,pod)<0)pod=candidate;
     };
-    // A single WERBUNG ident introduces the whole pod, with up to three distinct
-    // intact spots. Evaluate spot validity at its actual position in the pod.
+    // A single bumper introduces the whole pod. A closing gap can use
+    // longer combinations, up to the station's three-minute break limit.
     for(let i=0;i<available.length;i++) {
       const a=available[i]!;
-      if(!adAvailableAt(a,cursor+bumper.durationMs))continue;
       const first=bumper.durationMs+a.durationMs;add([a],first);
-      if(first>=Math.min(limit,target))continue;
+      if(first>=target)continue;
       for(let j=i+1;j<available.length;j++) {
         const b=available[j]!;
         if(!adAvailableAt(b,cursor+first))continue;
         const second=first+b.durationMs;
-        if(second>Math.min(limit,target))continue;
+        if(second>target)continue;
         add([a,b],second);
         for(let k=j+1;k<available.length;k++) {
           const d=available[k]!,third=second+d.durationMs;
-          if(third>Math.min(limit,target)||!adAvailableAt(d,cursor+second))continue;
+          if(third>target||!adAvailableAt(d,cursor+second))continue;
           add([a,b,d],third);
         }
       }
     }
-    const durations=[...new Set(candidates.map(p=>p.durationMs))].sort((a,b)=>a-b);
-    const hasDuration=(from:number,to:number)=>{
-      let low=0,high=durations.length;
-      while(low<high){const middle=(low+high)>>>1;if(durations[middle]!<from)low=middle+1;else high=middle;}
-      return low<durations.length && durations[low]!<=to;
-    };
-    // A closing path may need three pods, for example three 30-second pods
-    // and an 11-second film. Look ahead without committing a partial path.
-    const pairDurations=hard?[...new Set(durations.flatMap(a=>durations.filter(b=>a+b<=limit).map(b=>a+b)))].sort((a,b)=>a-b):[];
-    const hasPairDuration=(from:number,to:number)=>{
-      let low=0,high=pairDurations.length;
-      while(low<high){const middle=(low+high)>>>1;if(pairDurations[middle]!<from)low=middle+1;else high=middle;}
-      return low<pairDurations.length && pairDurations[low]!<=to;
-    };
-    const hasClosingDuration=(from:number,to:number)=>hasDuration(from,to)||hasPairDuration(from,to);
-    const identLimit=Math.max(0,...eligibleClips.filter(c=>c.kind==='ident' && c.durationMs<=10_000).map(c=>c.durationMs));
-    for(const pod of candidates) {
-      const rest=remaining-pod.durationMs;
-      const ceiling=limit-pod.durationMs;
-      pod.nextClose=hasClosingDuration(rest-(hard?identLimit:toleranceMs),Math.min(ceiling,rest+(hard?0:toleranceMs))) || eligibleClips.some(clip=>hasClosingDuration(rest-clip.durationMs-(hard?0:toleranceMs),Math.min(ceiling,rest-clip.durationMs+(hard?0:toleranceMs))));
-    }
-    const compare=(a:typeof candidates[number],b:typeof candidates[number])=>(variety?a.uses-b.uses || a.recent-b.recent:0) || Number(b.finish)-Number(a.finish) || Number(b.nextClose)-Number(a.nextClose) || a.recent-b.recent || Math.abs(remaining-a.durationMs)-Math.abs(remaining-b.durationMs) || (a.key<b.key?-1:a.key>b.key?1:0);
-    let pod:typeof candidates[number]|undefined;
-    for(const candidate of candidates){if((requireClosure || c.adBreakEveryMinutes && remaining<=180_000) && !candidate.finish && !candidate.nextClose)continue;if(!pod || compare(candidate,pod)<0)pod=candidate;}
     if(!pod)return false;
     if(probe)return true;
     const {durationMs}=pod,id=stableId(seed,'ad-filler',...pod.ads.map(ad=>ad.id),cursor);
     for(const ad of pod.ads)fillerLastUse.set(`ad-${ad.id}`,cursor+durationMs);
     push({id,sequence,mediaId:`ad-${pod.ads[0]!.id}`,showId:'lkp-advertising',showTitle:'Werbung',episodeTitle:pod.ads.map(ad=>ad.title).join(' / '),description:pod.ads.map(ad=>ad.title).join(' / '),
       startsAtMs:cursor,endsAtMs:cursor+durationMs,durationMs,mediaPath:bumper.mediaPath,audioLanguage:pod.ads[0]!.language,subtitleLanguages:[],listingVisibility:'hidden',presentation:{profile:'lkp',kind:'programme'},
-      playoutPlan:{version:1,programmeEventId:id,sourceDurationMs:durationMs,durationMs,segments:[{type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character},...pod.ads.map(ad=>({type:'ad' as const,mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]}))],warnings:[],assembly:{slot,premiereDate:date,sources:[]}}});return true;
+      playoutPlan:{version:1,programmeEventId:id,sourceDurationMs:durationMs,durationMs,segments:[{type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character},...pod.ads.map(ad=>({type:'ad' as const,mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]})),{...adOutroSegment,durationMs:pod.outroMs}],warnings:[],assembly:{slot,premiereDate:date,sources:[]}}});return true;
   };
+  const canCloseWithAd=(after:number,until:number,slot:string,date:string,hard:boolean)=>{
+    if(until-after>180_000)return false;
+    const saved=cursor,savedShow=previousShow;cursor=after;previousShow=undefined;
+    try{return advertisement(until,slot,date,hard,true,false,true);}finally{cursor=saved;previousShow=savedShow;}
+  };
+  const closeWithInterstitialAndAds=(until:number,slot:string,date:string,hard:boolean)=>
+    interstitial(until,slot,date,hard,false,true) && advertisement(until,slot,date,hard,true);
   const make = (showId: string | undefined, until: number, slot: string, premiereDate: string,tailMode=false): boolean => {
     const budget = until-cursor;
     const local = DateTime.fromMillis(cursor,{zone}), part = daypart(local.hour+local.minute/60);
@@ -317,9 +309,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       const closes=()=>{
         const after=cursor+budget-remaining,rest=until-after;
         if(rest===0 || until!==endMs&&rest<=toleranceMs || clips.some(clip=>exists(clip.mediaPath)&&rotationClipAt(clip,after)&&(Math.abs(clip.durationMs-rest)<=(until===endMs?0:toleranceMs)||clip.kind==='ident'&&rest>0&&rest<=Math.min(5000,clip.durationMs))))return true;
-        if(rest>180_000)return false;
-        const saved=cursor,savedRun=state.adRunMs;cursor=after;state.adRunMs=0;
-        try{return advertisement(until,slot,premiereDate,until===endMs,true,false,true);}finally{cursor=saved;state.adRunMs=savedRun;}
+        return canCloseWithAd(after,until,slot,premiereDate,until===endMs);
       };
       let fits=closes();
       while(!fits && sources.length>1){const removed=sources.pop()!;remaining+=removed.toMs-removed.fromMs+joinMs(sources.length);fits=closes();}
@@ -333,9 +323,11 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       // seconds that would require a second intermission at a hard handover.
       const identLimit=Math.max(0,...clips.filter(clip=>clip.kind==='ident' && clip.durationMs<=10_000 && exists(clip.mediaPath)).map(clip=>clip.durationMs));
       const bumper=nextBumper(localDate(cursor));
-      const adMinimum=bumper && config.advertising?.enabled && config.station!.profiles.lkp.advertising
-        ? Math.min(Infinity,...(fillers?.ads ?? []).filter(ad=>ad.enabled && (!ad.ageSuitability || /^(?:all(?:-ages)?|children|family|toddler|preschool|0\+?)$/i.test(ad.ageSuitability)) && adAvailableAt(ad,until-ad.durationMs) && exists(ad.mediaPath)).map(ad=>ad.durationMs+bumper.durationMs)) : Infinity;
-      if(Number.isFinite(adMinimum) && remaining>identLimit && !clips.some(clip=>clip.durationMs===remaining && rotationClipAt(clip,until-remaining) && exists(clip.mediaPath)) && remaining<adMinimum && sources.length) {
+      const adMinimum=bumper && adOutroSegment && config.advertising?.enabled && config.station!.profiles.lkp.advertising
+        ? Math.min(Infinity,...(fillers?.ads ?? []).filter(ad=>ad.enabled && (!ad.ageSuitability || /^(?:all(?:-ages)?|children|family|toddler|preschool|0\+?)$/i.test(ad.ageSuitability)) && adAvailableAt(ad,until-adOutroSegment.durationMs-ad.durationMs) && exists(ad.mediaPath)).map(ad=>ad.durationMs+bumper.durationMs+adOutroSegment.durationMs)) : Infinity;
+      if(Number.isFinite(adMinimum) && remaining>identLimit && remaining<adMinimum && sources.length &&
+        !clips.some(clip=>clip.durationMs===remaining && rotationClipAt(clip,until-remaining) && exists(clip.mediaPath)) &&
+        !canCloseWithAd(until-remaining,until,slot,premiereDate,true)) {
         const deferred=sources.pop()!;remaining+=deferred.toMs-deferred.fromMs+joinMs(sources.length);
       }
     }
@@ -369,8 +361,8 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
         if(i===bounds.length-2 || !c.adBreakEveryMinutes || !config.advertising?.enabled || !config.station!.profiles.lkp.advertising || cursor+elapsed-lastPodEnd<c.adBreakEveryMinutes*60_000) continue;
         const maxAdMs=config.advertising.targetSeconds.max*1000;
         const bumper=nextBumper(localDate(cursor), plannedBumpers);
-        if(!bumper) continue;
-        const at=cursor+elapsed+bumper.durationMs, day=localDate(at);
+        if(!bumper || !adOutroSegment) continue;
+        const at=cursor+elapsed+bumper.durationMs;
         const closesHardTail=(pod:number)=>{
           if(until!==endMs)return true;
           const rest=spare-pod;
@@ -379,18 +371,30 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
           return clips.some(clip=>exists(clip.mediaPath) && rotationClipAt(clip,after) &&
             (clip.durationMs===rest || clip.kind==='ident' && clip.durationMs<=10_000 && rest>0 && rest<=clip.durationMs));
         };
-        const ad=(fillers?.ads ?? []).filter(a=>a.enabled && exists(a.mediaPath) && Number.isSafeInteger(a.durationMs) && a.durationMs>0 &&
-          (!a.ageSuitability || /^(?:all(?:-ages)?|children|family|toddler|preschool|0\+?)$/i.test(a.ageSuitability)) &&
-          adAvailableAt(a,at) && (!c.maximumAdPlaysPerDay || (dailyAdUses.get(day+':'+a.id)??0)+(plannedAdUses.get(day+':'+a.id)??0)<c.maximumAdPlaysPerDay) &&
-          bumper.durationMs+a.durationMs<=spare && bumper.durationMs+a.durationMs<=Math.min(180_000,maxAdMs) && closesHardTail(bumper.durationMs+a.durationMs))
-          .sort((a,b)=>(adUses.get(a.id)??0)-(adUses.get(b.id)??0) || a.durationMs-b.durationMs || a.id.localeCompare(b.id))[0];
-        if(!ad) continue;
+        const available=(fillers?.ads ?? []).filter(a=>a.enabled && exists(a.mediaPath) && Number.isSafeInteger(a.durationMs) && a.durationMs>0 &&
+          (!a.ageSuitability || /^(?:all(?:-ages)?|children|family|toddler|preschool|0\+?)$/i.test(a.ageSuitability)))
+          .sort((a,b)=>(adUses.get(a.id)??0)-(adUses.get(b.id)??0) || a.durationMs-b.durationMs || a.id.localeCompare(b.id));
+        const eligibleAt=(ad:AdAsset,startsAt:number)=>{
+          const key=localDate(startsAt)+':'+ad.id;
+          return adAvailableAt(ad,startsAt) && (!c.maximumAdPlaysPerDay || (dailyAdUses.get(key)??0)+(plannedAdUses.get(key)??0)<c.maximumAdPlaysPerDay);
+        };
+        const fits=(duration:number)=>duration<=maxAdMs && duration+adOutroSegment.durationMs<=Math.min(spare,180_000) && closesHardTail(duration+adOutroSegment.durationMs);
+        const first=available.find(ad=>eligibleAt(ad,at) && fits(bumper.durationMs+ad.durationMs));
+        if(!first) continue;
+        const secondAt=at+first.durationMs;
+        const second=available.find(ad=>ad.id!==first.id && eligibleAt(ad,secondAt) && fits(bumper.durationMs+first.durationMs+ad.durationMs));
         plannedBumpers++;
-        const pod=bumper.durationMs+ad.durationMs;
-        segments.push({type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character},
-          {type:'ad',mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]});
-        plannedAdUses.set(day+':'+ad.id,(plannedAdUses.get(day+':'+ad.id)??0)+1);
-        elapsed+=pod;spare-=pod;lastPodEnd=cursor+elapsed;
+        let adAt=at;
+        segments.push({type:'ad-ident',mediaPath:bumper.mediaPath,durationMs:bumper.durationMs,character:bumper.character});
+        for(const ad of second?[first,second]:[first]) {
+          segments.push({type:'ad',mediaPath:ad.mediaPath,durationMs:ad.durationMs,adId:ad.id,tags:[...ad.tags]});
+          const key=localDate(adAt)+':'+ad.id;
+          plannedAdUses.set(key,(plannedAdUses.get(key)??0)+1);
+          adAt+=ad.durationMs;
+        }
+        segments.push(adOutroSegment);
+        const pod=adAt-(cursor+elapsed)+adOutroSegment.durationMs;
+        elapsed+=pod;spare-=pod;lastPodEnd=adAt;
       }
     }
     const durationMs=elapsed;
@@ -406,7 +410,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     const removed=result.pop();if(!removed)return false;
     cursor=removed.startsAtMs;sequence=removed.sequence;
     state.events.delete(removed.id);const retained=[...state.events.values()];state.events.clear();
-    fillerLastUse.clear();useCounts.clear();lastUses.clear();showAirtime.clear();state.totalAirtime.clear();languageAirtime.clear();dailyUses.clear();adUses.clear();dailyAdUses.clear();state.dailyBumpers.clear();state.originals.clear();state.lastAdEnd=0;state.adRunMs=0;
+    fillerLastUse.clear();useCounts.clear();lastUses.clear();showAirtime.clear();state.totalAirtime.clear();languageAirtime.clear();dailyUses.clear();adUses.clear();dailyAdUses.clear();state.dailyBumpers.clear();state.originals.clear();state.lastAdEnd=0;
     retained.forEach(account);
     previousShow=result.at(-1)?.showId ?? previous.at(-1)?.showId;
     return true;
@@ -447,9 +451,13 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
         // Greedy programme/ad selection can strand milliseconds beyond the
         // final ident. Refit generated entries under this same hard boundary;
         // require a complete closing pod path before emitting anything else.
+        if(closeWithInterstitialAndAds(until,slot,date,hard)){closing=true;continue;}
         let recovered=false;
         for(let attempts=0;attempts<4 && result.length>rollbackFloor && rollbackLast();attempts++) {
-          if((!hard || !c.adBreakEveryMinutes || until-cursor<=120_000) && advertisement(until,slot,date,hard,true) || c.adBreakEveryMinutes && make(undefined,until,slot,date,true)) {closing=true;recovered=true;break;}
+          if((!hard || !c.adBreakEveryMinutes || until-cursor<=120_000) && advertisement(until,slot,date,hard,true) ||
+            c.adBreakEveryMinutes && make(undefined,until,slot,date,true) || closeWithInterstitialAndAds(until,slot,date,hard)) {
+            closing=true;recovered=true;break;
+          }
         }
         if(recovered)continue;
         throw new Error(`No playable short programme, approved advertisement or published intermission can fill children programming near ${new Date(cursor).toISOString()}`);
@@ -506,7 +514,8 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
         let nextStart=cursor, lastEnd=state.lastAdEnd, firstAdInPod=false;
         const planned=new Map<string,number>();
         for(const old of originals){
-          for(const segment of old.playoutPlan?.segments ?? []){
+          const segments=old.playoutPlan?.segments ?? [];
+          for(const [index,segment] of segments.entries()){
             if(segment.type==='ad-ident'){
               if(!config.advertising?.enabled || !config.station!.profiles.lkp.advertising || !exists(segment.mediaPath) ||
                 c.adBreakEveryMinutes && nextStart-lastEnd<c.adBreakEveryMinutes*60_000)return false;
@@ -517,7 +526,10 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
               const day=localDate(nextStart), key=day+':'+segment.adId;
               if(!ad || !exists(segment.mediaPath) || !adAvailableAt(ad,nextStart) || !adAvailableAt(segment,nextStart) ||
                 c.maximumAdPlaysPerDay && (dailyAdUses.get(key)??0)+(planned.get(key)??0)>=c.maximumAdPlaysPerDay)return false;
-              if(!firstAdInPod && c.adBreakEveryMinutes && nextStart-lastEnd<c.adBreakEveryMinutes*60_000)return false;
+              if(!firstAdInPod)return false;
+              const next=segments[index+1];
+              if(next?.type!=='ad' && (next?.type!=='intermission' || next.intermissionId!==adOutroSegment?.intermissionId ||
+                next.durationMs!==adOutroSegment.durationMs || next.mediaPath!==adOutroSegment.mediaPath))return false;
               planned.set(key,(planned.get(key)??0)+1);lastEnd=nextStart+segment.durationMs;
               firstAdInPod=true;
             } else if(segment.type!=='ad-ident') firstAdInPod=false;

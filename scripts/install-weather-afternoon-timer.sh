@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unprivileged supplement for an existing system weather timer still using noon.
+# Installs the user timer that starts all three weather editions. No root needed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 test "$(id -un)" = lundenburg

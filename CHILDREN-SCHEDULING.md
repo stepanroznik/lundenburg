@@ -110,11 +110,13 @@ running. Whole short shows, explicitly all-ages approved ads with a WERBUNG iden
 and published seasonal intermissions fill the remaining time. No holding screen
 or looping "Eine kleine Pause" is generated. The following programme starts
 immediately if it is a few seconds early; a whole filler can finish a few seconds
-late. Ads require advertising to be enabled and an available WERBUNG bumper. Enabled
+late. Ads require advertising to be enabled, a WERBUNG bumper and the default
+LKP channel ident. Enabled
 entries are the curated station ad library, including older ingests without an
 optional age label. Explicit unknown/incompatible age labels remain excluded.
-Pods contain up to three distinct whole spots under one bumper. Seasonal windows
-are checked at each spot’s actual start. No two LKP intermissions may touch,
+Pods contain up to three distinct whole spots under one bumper, followed by
+the default channel ident. Seasonal windows are checked at each spot’s actual
+start. No two LKP intermissions may touch,
 including across clock slots, rebuild boundaries and weather publication. A
 SQLite trigger also rejects stale acquisition workers that try to reintroduce them.
 

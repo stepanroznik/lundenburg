@@ -239,6 +239,7 @@ interface EncoderTarget {
   animate: LogoMotion;
   limitMs?: number;
   intermission?: boolean;
+  fixedIntermission?: boolean;
   plannedStartsAtMs?: number;
   plannedOffsetMs?: number;
   programme?: ScheduleEntry;
@@ -341,7 +342,7 @@ class EncoderQueue {
   prepare(target: EncoderTarget | undefined, leadMs: number): void {
     if (this.stopped || !target) return;
     const requested = target;
-    if (target.intermission && !['christmas', 'trailer'].includes(target.programme?.presentation?.block ?? '') && (!this.config.station?.enabled || target.entry.presentation?.profile === 'lkp')) {
+    if (target.intermission && !target.fixedIntermission && !['christmas', 'trailer'].includes(target.programme?.presentation?.block ?? '') && (!this.config.station?.enabled || target.entry.presentation?.profile === 'lkp')) {
       const clip = recoveryIntermission(this.clips, target.entry.durationMs, leadMs, target.entry.startsAtMs);
       if (clip) {
         log('info', 'Recovery intermission prepared', {
@@ -589,6 +590,7 @@ async function transcodePlayout(
       outputOffsetMs: 0, animate: index === 0 ? animate : segmentElapsedMs ? false : episodeMotion(plan.segments, index),
       limitMs: span.durationMs, ...(span.ranges ? { spliceRanges: span.ranges, ...((segment.type === 'content' || segment.type === 'credits') && segment.spliceCuts ? { spliceCuts: segment.spliceCuts } : {}) } : {}),
       intermission: segment.type === 'intermission',
+      fixedIntermission: segment.type === 'intermission' && plan.segments[index - 1]?.type === 'ad',
       plannedStartsAtMs: entry.startsAtMs + cumulativeMs, plannedOffsetMs: segmentElapsedMs,
       programme: entry, programmeOffsetMs: cumulativeMs + segmentElapsedMs,
     };
@@ -597,7 +599,7 @@ async function transcodePlayout(
       const current = phase.current!, lateMs = current.actualStartMs - pastOffsetMs - current.plannedStartMs - current.plannedOffsetMs;
       const ident = plan.segments[followingIndex];
       // An ident between two episodes can make up a delay; the episodes cannot.
-      if (config.station?.enabled && ident?.type === 'intermission' && followingIndex + 1 < plan.segments.length && leaveOut(ident.durationMs, lateMs)) {
+      if (config.station?.enabled && !internal && ident?.type === 'intermission' && followingIndex + 1 < plan.segments.length && leaveOut(ident.durationMs, lateMs)) {
         leftOut.add(followingIndex);
         followingIndex++; startsAtMs += ident.durationMs;
       }
@@ -615,6 +617,7 @@ async function transcodePlayout(
         seekMs: followingInternal ? 0 : following.fromMs, outputOffsetMs: 0, animate: episodeMotion(plan.segments, followingIndex),
         limitMs: followingSpan.durationMs, ...(followingSpan.ranges ? { spliceRanges: followingSpan.ranges, ...((following.type === 'content' || following.type === 'credits') && following.spliceCuts ? { spliceCuts: following.spliceCuts } : {}) } : {}),
         intermission: following.type === 'intermission',
+        fixedIntermission: following.type === 'intermission' && plan.segments[followingIndex - 1]?.type === 'ad',
         programme: entry, programmeOffsetMs: startsAtMs - entry.startsAtMs,
       };
     };

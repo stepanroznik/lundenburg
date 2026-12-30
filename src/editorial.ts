@@ -1,4 +1,4 @@
-import { rotationClipAt } from './intermissions/rotation.js';
+import { defaultIntermission } from './intermissions/rotation.js';
 import { createHash } from 'node:crypto';
 import type {
   AdAsset, AdvertisingConfig, Breakpoint, CreditsPolicy, EditorialMarker, MediaItem,
@@ -172,12 +172,6 @@ export function chooseAds(ads: AdAsset[], eventId: string, breakIndex: number, s
   return selected;
 }
 
-function chooseIntermission(clips: RotationClip[], eventId: string, breakIndex: number, seed: string, atMs: number): RotationClip | undefined {
-  const eligible = clips.filter((clip) => rotationClipAt(clip,atMs)).sort((a, b) => a.id.localeCompare(b.id));
-  if (!eligible.length) return undefined;
-  return eligible[Math.floor(unit(seed, eventId, breakIndex, 'intermission') * eligible.length)];
-}
-
 export function buildPlayoutPlan(input: {
   eventId: string; eventStartMs: number; media: MediaItem; advertising?: AdvertisingConfig; ads?: AdAsset[];
   bumpers?: AdBumper[]; intermissions?: RotationClip[]; seed: string; programmeOrdinal: number;
@@ -212,6 +206,7 @@ export function buildPlayoutPlan(input: {
     warnings.push('Using timed fallback because preferred editorial markers are missing');
   }
   const result: PlayoutSegment[] = [];
+  const intermission = defaultIntermission(input.intermissions ?? []);
   let previousAdId: string | undefined;
   let breakIndex = 0;
   const insertBreak = () => {
@@ -219,13 +214,12 @@ export function buildPlayoutPlan(input: {
     const bumper = input.bumpers?.find((candidate) => candidate.character === character);
     const adStartMs = eventStartMs + result.reduce((sum, part) => sum + part.durationMs, 0) + (bumper?.durationMs ?? 0);
     const ads = chooseAds(input.ads ?? [], eventId, breakIndex, seed, previousAdId, advertising?.targetSeconds.max, adStartMs);
-    if (ads.length && bumper) {
+    if (ads.length && bumper && intermission) {
       result.push({ type: 'ad-ident', mediaPath: bumper.mediaPath, durationMs: bumper.durationMs, character });
       for (const ad of ads) result.push({ type: 'ad', mediaPath: ad.mediaPath, durationMs: ad.durationMs, adId: ad.id, tags: [...ad.tags] });
       previousAdId = ads.at(-1)?.id;
-      const intermission = chooseIntermission(input.intermissions ?? [], eventId, breakIndex, seed, eventStartMs + result.reduce((sum,part)=>sum+part.durationMs,0));
-      if (intermission) result.push({ type: 'intermission', mediaPath: intermission.mediaPath, durationMs: intermission.durationMs, intermissionId: intermission.id, ...(intermission.availability?{availability:intermission.availability}:{}) });
-    } else if (ads.length) warnings.push(`Break ${breakIndex + 1}: WERBUNG bumper unavailable; advertisements omitted`);
+      result.push({ type: 'intermission', mediaPath: intermission.mediaPath, durationMs: intermission.durationMs, intermissionId: intermission.id });
+    } else if (ads.length) warnings.push(`Break ${breakIndex + 1}: ${bumper ? 'default LKP interstitial' : 'WERBUNG bumper'} unavailable; advertisements omitted`);
     breakIndex += 1;
   };
   for (const [rangeIndex,range] of ranges.entries()) {

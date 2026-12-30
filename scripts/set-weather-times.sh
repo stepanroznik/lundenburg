@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Starts the weather editions earlier, so that each is ready before its slot:
-#   morning 04:15 (was 05:00), afternoon 13:15 (was 14:00), evening 16:30 (was 17:00)
-# Each start still uses the same forecast run as the old time. Run on the Pi:
+# Optional: the user timer lkp-weather-afternoon.timer already starts the weather
+# at 04:15, 13:15 and 16:30 without root. This moves the same times to the system
+# timer and turns the user timer off. Run on the Pi:
 #   sudo bash scripts/set-weather-times.sh          turn on
-#   sudo bash scripts/set-weather-times.sh --undo   back to the old times
+#   sudo bash scripts/set-weather-times.sh --undo   back to the user timer
 #
 # It changes only this, and does not touch the broadcast:
 #   /etc/systemd/system/lkp-weather.timer.d/times.conf   the new times
-#   lkp-weather-afternoon.timer (user timer)             off, the system timer makes all three
+#   lkp-weather-afternoon.timer (user timer)             off
 set -euo pipefail
 test "$(id -u)" = 0 || { echo 'Run this with sudo.' >&2; exit 1; }
 user=lundenburg
@@ -21,7 +21,7 @@ if [ "${1:-}" = --undo ]; then
   systemctl daemon-reload
   systemctl restart lkp-weather.timer
   as_user enable --now lkp-weather-afternoon.timer
-  echo 'Done: the old weather times are back.'
+  echo 'Done: the user timer starts the weather again.'
   systemctl list-timers --no-pager lkp-weather.timer
   exit 0
 fi

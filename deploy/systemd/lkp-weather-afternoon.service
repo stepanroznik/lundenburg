@@ -1,5 +1,5 @@
 [Unit]
-Description=Prepare the LKP afternoon forecast at the reserved 15:00 slot
+Description=Prepare and schedule the due LKP weather edition
 After=network-online.target
 
 [Service]

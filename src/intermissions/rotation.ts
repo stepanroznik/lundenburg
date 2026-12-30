@@ -17,6 +17,9 @@ export interface RotationClip {
 export interface PublishedLibrary { version: 1; revision: string; clips: RotationClip[]; }
 export const clipAvailableAt = (clip: RotationClip, atMs: number) => (!clip.season || clip.season === seasonAt(new Date(atMs))) && availableDuring(clip.availability, atMs, clip.durationMs);
 export const rotationClipAt = clipAvailableAt;
+export function defaultIntermission(clips: RotationClip[]): RotationClip | undefined {
+  return clips.find(clip => clip.kind === 'ident' && !clip.season && !clip.availability);
+}
 export function intermissionPlan(clip: RotationClip, eventId: string): PlayoutPlan {
   return {version:1,programmeEventId:eventId,sourceDurationMs:clip.durationMs,durationMs:clip.durationMs,
     segments:[{type:'intermission',mediaPath:clip.mediaPath,durationMs:clip.durationMs,intermissionId:clip.id,...(clip.availability?{availability:clip.availability}:{})}],warnings:[]};

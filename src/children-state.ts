@@ -11,7 +11,7 @@ export function childrenState() {
     originals:new Map<string,ScheduleEntry>(), weeks:new Map<number,number>(),
     policies:new Map<string,ChildrenPolicy>(), paths:new Map<string,boolean>(),
     parts:new Map<string,Array<{media:MediaItem;fromMs:number;toMs:number;part?:number;parts?:number}>>(),
-    seasonal:new Map<string,boolean>(), lastAdEnd:0, adRunMs:0,
+    seasonal:new Map<string,boolean>(), lastAdEnd:0,
   };
 }
 export type ChildrenState=ReturnType<typeof childrenState>;

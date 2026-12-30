@@ -37,6 +37,7 @@ export function auditSchedule(rows:ScheduleEntry[],media:MediaItem[],config:AppC
   if(e.presentation?.profile==='ln' && e.presentation.kind==='programme'){const m=byId.get(e.mediaId);if(m&&isCatalogueMovie(m)){const last=lastMovie.get(m.id);if(last!==undefined && config.station?.minimumMovieRepeatHours && e.startsAtMs-last<config.station.minimumMovieRepeatHours*3600_000)errors.push(`Movie repeats too soon: ${m.id}`);lastMovie.set(m.id,e.startsAtMs);}}
   if(e.presentation?.profile==='lkp') {
    let at=e.startsAtMs;
+   let inAdPod=false;
    for(const segment of e.playoutPlan?.segments??[]) {
     const date=DateTime.fromMillis(at,{zone:config.channel.timezone}).toISODate()!;
     if(segment.type==='content') {
@@ -54,8 +55,9 @@ export function auditSchedule(rows:ScheduleEntry[],media:MediaItem[],config:AppC
      adIds.add(segment.adId);const n=count(ads,date,segment.adId);
      if(config.children?.maximumAdPlaysPerDay && n>config.children.maximumAdPlaysPerDay)errors.push(`Ad daily repeat limit: ${segment.adId} ${date}`);
      if(!adAvailableAt(segment,at))errors.push(`Seasonal ad violation: ${segment.adId}`);
-     if(e.playoutPlan?.segments[0]?.type!=='ad-ident')errors.push(`Unannounced ad block: ${e.id}`);
+     if(!inAdPod)errors.push(`Unannounced ad block: ${e.id}`);
     }
+    if(segment.type!=='ad')inAdPod=segment.type==='ad-ident';
     at+=segment.durationMs;
    }
   }
