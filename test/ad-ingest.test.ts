@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {AdIngestService} from '../src/ads.js';
+import {adEncodeArgs, AdIngestService} from '../src/ads.js';
 import {LkpDatabase} from '../src/database.js';
+import {pictureEndsEarlyMs, type ProbeResult} from '../src/media.js';
 import {config} from './helpers.js';
 
 test('ad fallback requests bounded source quality and never exposes provider stderr',async()=>{
@@ -32,4 +34,19 @@ exit 1
     assert.match(selection,/height>=360/);assert.match(selection,/height<=1080/);
     assert.match(selection,/height,vcodec:h264/);
   }finally{db.close();if(previous===undefined)delete process.env.LKP_YT_DLP;else process.env.LKP_YT_DLP=previous;fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('an ad whose sound outlasts its picture holds the last frame to the end',{skip:spawnSync('ffmpeg',['-version']).status!==0},()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'lkp-ad-ingest-'));
+  try {
+    const source=path.join(root,'source.mkv'),output=path.join(root,'ad.mp4');
+    assert.equal(spawnSync('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=24:duration=2','-f','lavfi','-i','sine=frequency=440:duration=3.2',
+      '-c:v','libx264','-preset','ultrafast','-c:a','aac',source]).status,0);
+    const probe=(file:string)=>JSON.parse(spawnSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',file]).stdout.toString()) as ProbeResult;
+    assert.ok(pictureEndsEarlyMs(probe(source))>1000);
+    const seconds=Number(probe(source).format.duration);
+    assert.equal(spawnSync('ffmpeg',adEncodeArgs(source,output,seconds,config(root))).status,0);
+    assert.ok(Math.abs(Number(probe(output).format.duration)-seconds)<=.04);
+    assert.ok(pictureEndsEarlyMs(probe(output))<=40);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

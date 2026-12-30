@@ -53,13 +53,25 @@ interface ProbeStream {
   channels?: number;
   sample_rate?: string;
   disposition?: { attached_pic?: number };
-  tags?: { language?: string; title?: string };
+  duration?: string;
+  tags?: { language?: string; title?: string; DURATION?: string };
 }
 
 export interface ProbeResult {
   streams: ProbeStream[];
   format: { duration?: string; format_name?: string; bit_rate?: string; tags?: Record<string, string> };
   chapters?: Array<{ start_time?: string; end_time?: string; tags?: { title?: string } }>;
+}
+
+/** Playout ends a piece with its picture. Up to this much is rounding and codec delay. */
+export const earlyPictureToleranceMs = 500;
+/** How long before the end of the file its picture stops, or 0 if the file doesn't say. */
+export function pictureEndsEarlyMs(probe: ProbeResult): number {
+  const video = probe.streams.find(stream => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
+  const tag = /^(\d+):(\d+):([\d.]+)$/.exec(video?.tags?.DURATION ?? '');
+  const picture = Number(video?.duration) || (tag ? Number(tag[1]) * 3600 + Number(tag[2]) * 60 + Number(tag[3]) : 0);
+  const file = Number(probe.format.duration);
+  return picture > 0 && file > picture ? Math.round((file - picture) * 1000) : 0;
 }
 
 function readYaml<T>(file: string): T | undefined {
