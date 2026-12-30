@@ -20,6 +20,7 @@ import { adAvailableAt } from './advertising/availability.js';
 import { stationAssets } from './channel-schedule.js';
 import { locatePlayoutPosition } from './editorial.js';
 import { DetachedOutput, TransportPacer } from './transport.js';
+import { PlaybackLog } from './playback-log.js';
 import { writePlayoutStatus, writePlayoutStatusSoon, type PlayoutStatus } from './playout-status.js';
 import { EncoderStallError, OutputHeartbeat, OutputStallError, startSystemdWatchdog } from './playout-watchdog.js';
 import { afterDelay, lateHandoverMs, leaveOut, maxLateMs, onTimeMs, pieceStartMs, recoveryIntermission } from './continuity.js';
@@ -891,6 +892,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   const following = (entry: ScheduleEntry) => db.currentAt(entry.endsAtMs) ?? db.nextAfter(entry.endsAtMs);
   const follow = (entry: ScheduleEntry, lateMs: number) => ({ lateMs, ...afterDelay(entry, lateMs, following,
     (ident, late) => ident.presentation?.profile !== 'ln' && ident.showId === 'lkp-intermissions' && Boolean(recoveryIntermission(encoderQueue.clips, ident.durationMs, -late, ident.startsAtMs))) });
+  const playbackLog = new PlaybackLog(db, log);
   let planned: ({ after: string } & ReturnType<typeof follow>) | undefined;
   const statusTimer = setInterval(() => publishStatus(), 1000);
   publishStatus();
@@ -968,7 +970,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
       const seekMs = first || config.station?.enabled ? startSeekMs(actualScheduleStartMs - entry.startsAtMs, first) : 0;
       const coldStartResume = first && seekMs > 1000;
       const eventId = randomUUID();
-      db.startPlayback({
+      playbackLog.start({
         id: eventId, scheduleEntryId: entry.id, plannedStartMs: entry.startsAtMs, plannedEndMs: entry.endsAtMs,
         actualStartMs, initialSeekMs: seekMs, coldStartResume, status: 'started',
       });
@@ -1011,16 +1013,16 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
         if (outputFailure) throw outputFailure;
         const realEntryEndMs = entry.endsAtMs + pastOffsetMs;
         if (Date.now() >= serviceDeadline || stopping) {
-          db.finishPlayback(eventId, 'interrupted', 'bounded preview completed');
+          playbackLog.finish(eventId, 'interrupted', 'bounded preview completed');
           break;
         }
         const earlyByMs = realEntryEndMs - result.endedAtMs;
         if (result.code !== 0 && earlyByMs > 1000) throw new Error(`FFmpeg exited ${Math.round(earlyByMs)} ms before boundary (code ${result.code})`);
-        db.finishPlayback(eventId, 'completed');
+        playbackLog.finish(eventId, 'completed');
         aired = entry;
         if (config.station?.enabled && committedProfileEntryId) completedProfileEntries.add(committedProfileEntryId);
       } catch (error) {
-        db.finishPlayback(eventId, 'failed', error instanceof Error ? error.message : String(error));
+        playbackLog.finish(eventId, 'failed', error instanceof Error ? error.message : String(error));
         if (config.station?.enabled && committedProfileEntryId) completedProfileEntries.add(committedProfileEntryId);
         log('error', 'Programme playout failed; wall-clock schedule remains authoritative', { scheduleEntryId: entry.id, error: String(error) });
         if (stopping) break;
@@ -1066,6 +1068,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
     stopping = true;
     for (const stopMonitor of monitors) stopMonitor();
     clearInterval(statusTimer); clearTimeout(guideTimer);
+    playbackLog.close();
     phase.current = undefined;
     await statusWrite;
     publishStatus('stopped');

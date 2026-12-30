@@ -383,13 +383,13 @@ export class LkpDatabase {
 
   }
 
-  finishPlayback(id: string, status: PlaybackEvent['status'], error?: string): void {
-    this.db.prepare('UPDATE playback_log SET actual_end_ms=?, status=?, error=? WHERE id=?').run(Date.now(), status, error ?? null, id);
+  finishPlayback(id: string, status: PlaybackEvent['status'], error?: string, endedAtMs = Date.now()): void {
+    this.db.prepare('UPDATE playback_log SET actual_end_ms=?, status=?, error=? WHERE id=?').run(endedAtMs, status, error ?? null, id);
     if (status === 'completed') this.db.transaction(() => {
       const assembly=this.db.prepare('SELECT media_id FROM playback_assembly_sources WHERE playback_id=? AND completed=0').all(id) as {media_id:string}[];
       const media=this.db.prepare('SELECT media_id FROM playback_media WHERE playback_id=? AND completed=0').get(id) as {media_id:string}|undefined;
       if(!media) return;
-      for(const source of assembly.length ? assembly : [media]) this.db.prepare('INSERT INTO media_rotation_history VALUES(?,1,?) ON CONFLICT(media_id) DO UPDATE SET played_count=played_count+1,last_played_at_ms=excluded.last_played_at_ms').run(source.media_id,Date.now());
+      for(const source of assembly.length ? assembly : [media]) this.db.prepare('INSERT INTO media_rotation_history VALUES(?,1,?) ON CONFLICT(media_id) DO UPDATE SET played_count=played_count+1,last_played_at_ms=excluded.last_played_at_ms').run(source.media_id,endedAtMs);
       this.db.prepare('UPDATE playback_assembly_sources SET completed=1 WHERE playback_id=?').run(id);
       this.db.prepare('UPDATE playback_media SET completed=1 WHERE playback_id=?').run(id);
     })();
