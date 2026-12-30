@@ -108,12 +108,12 @@ const tioLog = (blanket: 'none' | 'on' | 'lifted'): Stroke[] => {
   return [
     S(line([60, 70], [72, 150], 4), BROWN, 15), S(line([-140, 70], [-150, 150], 4), BROWN, 15), S(line([30, 150], [95, 150], 3), BROWN, 12), S(line([-180, 150], [-120, 150], 3), BROWN, 12),
     ...(blanket === 'lifted' ? [
-      ...[[-250, 120, PINK], [-300, 138, BLUE], [-205, 140, YELLOW], [-345, 120, GREEN]].flatMap(([x, y, c]) => [
-        fillEllipse(x as number, y as number, 20, 16, c as string, 8), S(circle(x as number, y as number, 20, 16), c as string, 8),
-        S(closed([[(x as number) - 20, y as number], [(x as number) - 40, (y as number) - 14], [(x as number) - 40, (y as number) + 14]]), c as string, 7),
-        S(closed([[(x as number) + 20, y as number], [(x as number) + 40, (y as number) - 14], [(x as number) + 40, (y as number) + 14]]), c as string, 7)]),
-      fillPoly([[-330, 30], [-250, 30], [-250, 95], [-330, 95]], LGREEN), S(closed([[-330, 30], [-250, 30], [-250, 95], [-330, 95]]), GREEN, 10), S(line([-290, 30], [-290, 95], 4), RED, 9),
-      ...star(-380, 20, 20), ...star(-210, -10, 16),
+      ...[[-270, 120, PINK], [-350, 150, BLUE], [-215, 150, YELLOW], [-430, 125, GREEN], [-500, 160, PINK]].flatMap(([x, y, c]) => [
+        fillEllipse(x as number, y as number, 28, 22, c as string, 9), S(circle(x as number, y as number, 28, 22), c as string, 9),
+        S(closed([[(x as number) - 28, y as number], [(x as number) - 54, (y as number) - 19], [(x as number) - 54, (y as number) + 19]]), c as string, 8),
+        S(closed([[(x as number) + 28, y as number], [(x as number) + 54, (y as number) - 19], [(x as number) + 54, (y as number) + 19]]), c as string, 8)]),
+      fillPoly([[-430, 0], [-320, 0], [-320, 90], [-430, 90]], LGREEN), S(closed([[-430, 0], [-320, 0], [-320, 90], [-430, 90]]), GREEN, 11), S(line([-375, 0], [-375, 90], 4), RED, 10), S(line([-430, 45], [-320, 45], 4), RED, 10),
+      S(curve([[-375, 0], [-400, -30], [-375, -20], [-350, -30], [-375, 0]], 3, .4), RED, 9),
     ] : []),
     fillPoly([[-200, -55], [110, -55], [110, 85], [-200, 85]], LBROWN, 14),
     S(curve([[110, -55], [-200, -55], [-232, 15], [-200, 85], [110, 85]], 8, .8), BROWN, 13),
@@ -125,9 +125,9 @@ const tioLog = (blanket: 'none' | 'on' | 'lifted'): Stroke[] => {
     fillPoly([[62, -55], [168, -55], [140, -118], [60, -126]], LRED), S(curve([[62, -55], [70, -112], [30, -140], [0, -118], [20, -95]], 6, .7), RED, 13), S(curve([[168, -55], [150, -120], [70, -128]], 5, .6), RED, 13),
   ];
 };
-const food: Stroke[] = [fillEllipse(255, 92, 26, 26, ORANGE, 9), S(circle(255, 92, 26), ORANGE, 9), S(line([255, 66], [268, 52], 2), GREEN, 7),
+const food: Stroke[] = move([fillEllipse(255, 92, 26, 26, ORANGE, 9), S(circle(255, 92, 26), ORANGE, 9), S(line([255, 66], [268, 52], 2), GREEN, 7),
   fillEllipse(305, 98, 36, 22, LBROWN, 9), S(circle(305, 98, 36, 22), BROWN, 9),
-  S(curve([[200, 110], [215, 150], [340, 150], [360, 110], [200, 110]], 5, .5), BLUE, 11)];
+  S(curve([[200, 110], [215, 150], [340, 150], [360, 110], [200, 110]], 5, .5), BLUE, 11)], -60, 0);
 
 // ---- The map, in crayon, on the left half of a slide ----
 type MapView = { hi: string[]; center: P; zoom: number; at: P; clip: boolean; dot?: P };
@@ -169,8 +169,9 @@ function CrayonMap({ view, id }: { view: MapView; id: string }) {
 const LABEL: Partial<Record<MapSlide, string>> = { czech: 'Ježíšek', slovakia: 'Ježiško', christkind: 'Christkind', germany: 'Weihnachtsmann', finland: 'Joulupukki', poland: 'Gwiazdor · Aniołek · Mikołaj', tio: 'Tió de Nadal' };
 const ART: Partial<Record<MapSlide, Stroke[]>> = { czech: jezisekDrawing, slovakia: jezisekDrawing, christkind: christkindDrawing, germany: santa(true), finland: joulupukkiDrawing, poland: polandDrawing, tio: tioLog('none') };
 /** Where Tió stands on the flip-book slides: in Ježíšek's reach on the left. */
-const TIO_AT: P = [-230, 70], TIO_S = 1;
-const tioTarget = slideToWorld([TIO_AT[0] - 45 * TIO_S, TIO_AT[1] + 10 * TIO_S]);
+const TIO_AT: P = [-130, 70], TIO_S = 1;
+/** Tió faces left (towards Ježíšek), so the treats come out at the back, in the free right half. */
+const tioTarget = slideToWorld([TIO_AT[0] - 40 * TIO_S, TIO_AT[1] + 10 * TIO_S]);
 
 function Slide({ slide, jiggle }: { slide: MapSlide; jiggle: number }) {
   if (slide === 'europe' || slide === 'ending') return <g>
@@ -178,10 +179,10 @@ function Slide({ slide, jiggle }: { slide: MapSlide; jiggle: number }) {
     <Crayon strokes={[...star(-380, -190, 34), ...star(390, -170, 30), ...star(360, 170, 24), ...star(-400, 160, 22)]}/>
   </g>;
   if (slide.startsWith('tio-')) return <g>
-    <g transform={`translate(${TIO_AT[0]} ${TIO_AT[1]}) scale(${TIO_S}) rotate(${jiggle * 3} -45 80)`}>
+    <g transform={`translate(${TIO_AT[0]} ${TIO_AT[1]}) scale(${-TIO_S} ${TIO_S}) rotate(${jiggle * 3} -45 80)`}>
       <Crayon strokes={[...tioLog(slide === 'tio-feed' ? 'none' : slide === 'tio-blanket' ? 'on' : 'lifted'), ...(slide === 'tio-treats' ? [] : food)]}/>
     </g>
-    <Crayon strokes={slide === 'tio-treats' ? [...star(250, -150, 30), ...star(380, -60, 22), ...star(300, 60, 18)] : [...flake(330, -170, 30), ...flake(420, -60, 24), ...flake(250, -40, 20)]}/>
+    <Crayon strokes={slide === 'tio-treats' ? [...star(330, -170, 34), ...star(440, -60, 26), ...star(200, -150, 22)] : [...flake(330, -170, 30), ...flake(420, -60, 24), ...flake(250, -150, 20)]}/>
   </g>;
   const v = VIEWS[slide]!;
   return <g>
@@ -244,17 +245,17 @@ function Projector({ on }: { on: number }) {
 }
 
 // ---- Seated friends: Fireplace staging, scaled into the sofa ----
-const K = .82, GX = 1495 - K * 1080, GY = 140 - K * 0;
-const SEAT_TOP = 700, CS = .9, HEM = SEAT_TOP + 8, ACTOR_Y = HEM - 265 * CS, SEAT_W = 205;
+const K = .82, GX = 1478 - K * 1080, GY = 140 - K * 0;
+const SEAT_TOP = 700, CS = .9, HEM = SEAT_TOP + 8, ACTOR_Y = HEM - 265 * CS, SEAT_W = 190;
 const FRIENDS: CharacterId[] = ['schalinka', 'knurpsi', 'sisi', 'haluschka'];
 const SEATS = FRIENDS.map((_, i) => 1080 + (i - 1.5) * SEAT_W);
 const FUR: Record<string, string> = { knurpsi: '#b97844', sisi: '#ffffff', schalinka: '#77ad82', haluschka: '#fffaf0' };
 
 // ---- Ježíšek and his rákoska ----
 /** One fixed shot, a little closer than the whole room so the characters are bigger. */
-const CAM = { x: 962, y: 556, z: 1.1 };
+const CAM = { x: 975, y: 556, z: 1.06 };
 const JS = .82, JX = 320, FEET = 975, JY = FEET - 305 * JS;
-const CANE = 560, GRIP = 115, REACH = 445;
+const CANE = 595, GRIP = 115, REACH = 480;
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 const lerpP = (a: P, b: P, u: number): P => [lerp(a[0], b[0], u), lerp(a[1], b[1], u)];
 const sub = (a: P, b: P): P => [a[0] - b[0], a[1] - b[1]];
@@ -290,7 +291,7 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
   const slide = current >= 0 ? beats.slides[current]! : undefined, next = beats.slides[current + 1];
   const slideIn = slide ? 1 - smooth((t - slide.at) / .18) : 0, slideOut = next ? smooth((t - (next.at - .12)) / .12) : 0;
   const dip = Math.max(0, ...beats.slides.map(s => 1 - Math.abs(t - s.at) / .14));
-  const taps = beats.taps.map(at => t < at ? smooth((t - (at - .22)) / .22) : 1 - smooth((t - at) / .16));
+  const taps = beats.taps.map(at => t < at ? smooth((t - (at - .3)) / .3) : 1 - smooth((t - at) / .26));
   const tapPulse = Math.max(0, ...taps), touching = beats.taps.some(at => Math.abs(t - at) < .06);
 
   // Ježíšek: points with the rákoska at each country, taps Tió three times.
@@ -310,14 +311,15 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
   const weights = windows.map(([a, b]) => smooth((t - (a - .6)) / .6) * (1 - smooth((t - b) / .6)));
   const wSum = weights.reduce((s, w) => s + w, 0), pointing = Math.min(1, wSum);
   const aimAt: P = wSum > 0 ? windows.reduce<P>((acc, [, , p], i) => [acc[0] + p[0] * weights[i]! / wSum, acc[1] + p[1] * weights[i]! / wSum], [0, 0]) : tioTarget;
-  const tapOffset: P = t > c(cue('taps')) && t < beats.treats ? [22 * (1 - tapPulse), -30 * (1 - tapPulse)] : [0, 0];
+  const hover = smooth((t - c(cue('taps')) - .8) / .5) * (1 - smooth((t - beats.treats + .3) / .4));
+  const tapOffset: P = [14 * (1 - tapPulse) * hover, -20 * (1 - tapPulse) * hover];
 
   // The ending: projector off, cane leaned on the wall, remote in the pocket, the navigation star out.
   const off = beats.projectorOff, lean = smooth((t - off - .35) / .8), released = t > off + 1.15;
   const toPocket = smooth((t - off - .4) / .5), remoteGone = t > off + .9, starOut = smooth((t - off - 1.2) / .7);
   const spin = smooth((t - beats.starTurns) / 1.2), beam = smooth((t - beats.starTurns - 1) / .4);
   const last = film.cues.length - 1, L0 = c(last);
-  const turn = smooth((t - L0 - .2) / .3), facing = Math.cos(turn * Math.PI) * JS;
+  const turn = smooth((t - L0 - .2) / .3), facing = (turn < .5 ? 1 : -1) * JS, hop = Math.sin(turn * Math.PI) * 12;
   const step = smooth((t - L0 - .5) / .5), jx = lerp(JX, 285, step), walking = t > L0 + .5 && t < L0 + 1;
   const grab = L0 + 1.4, pull = smooth((t - grab - .1) / .8), fling = smooth((t - grab - 1) / .45);
   const dirX = facing >= 0 ? 1 : -1;
@@ -350,7 +352,7 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
   const click = Math.max(0, ...[...beats.slides.map(s => s.at), off].map(at => 1 - Math.abs(t - at + .08) / .14));
   let leftHand: P = [44, 166 + click * 7];
   if (t > off + .4) leftHand = starOut > 0 ? lerpP([-22, 196], [-52, -34], starOut) : lerpP([44, 166], [-22, 196], toPocket);
-  const starWorld = toWorld([leftHand[0] - 18, leftHand[1] - 56]);
+  const pawL = toWorld(leftHand), starWorld: P = [pawL[0], pawL[1] - 34];
   const starAngle = t < beats.starTurns ? Math.sin(t * 2) * 6 : -450 * spin + Math.sin(t * 2) * 6 * (1 - spin);
 
   const jezEmotion = inLine(cue('surprise')) || inLine(cue('surprise') + 1) ? 'happy' : cueIndex === last && t < L0 + 1 ? 'surprised' : 'happy';
@@ -416,17 +418,17 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
     </g>}
     {/* Ježíšek, his cane, the scarf */}
     {loose && <path d={loose} stroke="#c8343f" strokeWidth="26" fill="none" strokeLinecap="round"/>}
-    {loose && <path d={loose} stroke="#fff0cf" strokeWidth="26" fill="none" strokeDasharray="10 34" opacity=".9"/>}
+    {loose && <path d={loose} stroke="#fff0cf" strokeWidth="26" fill="none" strokeDasharray="10 34" strokeLinecap="butt" opacity=".9"/>}
     <ellipse cx={jx} cy={FEET + 4} rx="95" ry="14" fill="#000" opacity=".25"/>
-    <g transform={`translate(${jx} ${JY - (walking ? (1 - Math.cos(t * 12)) * 3 : 0)}) scale(${facing} ${JS})`}>
+    <g transform={`translate(${jx} ${JY - hop - (walking ? (1 - Math.cos(t * 12)) * 3 : 0)}) scale(${facing} ${JS})`}>
       <g transform={`scale(${1 / JS})`}>
         <Actor film={film} frame={frame} id="jeschischek" x={0} y={0} scale={JS} shadow={false} parcels={0} walk={walking} stride={t * 12}
           rightHand={rightHand} leftHand={leftHand} leftProp={t < off + .4 || !remoteGone ? remote : undefined}
           emotion={jezEmotion} look={t > beats.starTurns + .5 && t < L0 ? -3 : 1} tilt={pointing > .5 ? -4 : 0}/>
       </g>
-      {wound && <g opacity={smooth((fling - .6) / .3)} stroke={ink} strokeWidth="4" strokeLinecap="round">
-        <path d="M-44 62Q20 100 98 72" stroke="#c8343f" strokeWidth="34" fill="none"/><path d="M-44 62Q20 100 98 72" stroke="#fff0cf" strokeWidth="34" fill="none" strokeDasharray="9 30" opacity=".9"/>
-        <path d="M70 84Q84 140 70 196" stroke="#c8343f" strokeWidth="30" fill="none"/><path d="M70 84Q84 140 70 196" stroke="#fff0cf" strokeWidth="30" fill="none" strokeDasharray="9 30" opacity=".9"/>
+      {wound && <g opacity={smooth((fling - .6) / .3)}>
+        <path d="M-44 62Q20 100 98 72" stroke="#c8343f" strokeWidth="34" fill="none"/><path d="M-44 62Q20 100 98 72" stroke="#fff0cf" strokeWidth="34" fill="none" strokeDasharray="9 30" strokeLinecap="butt" opacity=".9"/>
+        <path d="M70 84Q84 140 70 196" stroke="#c8343f" strokeWidth="30" fill="none"/><path d="M70 84Q84 140 70 196" stroke="#fff0cf" strokeWidth="30" fill="none" strokeDasharray="9 30" strokeLinecap="butt" opacity=".9"/>
       </g>}
     </g>
     {<g>
@@ -435,20 +437,26 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
       {[.3, .55, .8].map(u => { const p = lerpP(butt, tip, u); return <circle key={u} cx={p[0]} cy={p[1]} r="4.5" fill="#8a5a30"/>; })}
       {!released && <ellipse cx={pawR[0]} cy={pawR[1]} rx={19 * JS} ry={18 * JS} fill="#b17a45" stroke={ink} strokeWidth="4"/>}
     </g>}
-    {/* The navigation star and its ray */}
+    <Projector on={on}/>
+    {/* Low light: darker at the edges, the screen's light in the middle */}
+    <radialGradient id="map-dark" cx="730" cy="330" r="1250" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stopColor="#0b1520" stopOpacity="0"/><stop offset=".45" stopColor="#0b1520" stopOpacity={light * .3}/><stop offset="1" stopColor="#0b1520" stopOpacity={light * .8}/></radialGradient>
+    <rect x="-100" y="-100" width="2120" height="1300" fill="url(#map-dark)"/>
+    {/* The navigation star in his paw, and its ray to the wardrobe (over everything, it glows) */}
     {starOut > 0 && <g>
-      <linearGradient id="map-ray" x1={starWorld[0]} y1={starWorld[1]} x2={GAP[0]} y2={GAP[1] + 100} gradientUnits="userSpaceOnUse"><stop offset="0" stopColor="#ffe27a" stopOpacity=".85"/><stop offset="1" stopColor="#ffe27a" stopOpacity=".45"/></linearGradient>
-      {beam > 0 && t < L0 + .5 && <path d={`M${starWorld[0]} ${starWorld[1] - 8}L${GAP[0] + 26} ${GAP[1] + 40}L${GAP[0] + 26} ${GAP[1] + 190}L${starWorld[0]} ${starWorld[1] + 8}Z`} fill="url(#map-ray)" opacity={beam * (1 - turn)}/>}
-      <circle cx={starWorld[0]} cy={starWorld[1]} r={90 * starOut} fill="#ffe9a0" opacity=".25"/>
+      {beam > 0 && t < L0 + .5 && <g opacity={beam * (1 - turn)}>
+        <linearGradient id="map-ray" x1={starWorld[0]} y1={starWorld[1]} x2={GAP[0]} y2={GAP[1] + 100} gradientUnits="userSpaceOnUse"><stop offset="0" stopColor="#fff1a8" stopOpacity=".95"/><stop offset="1" stopColor="#ffd75e" stopOpacity=".55"/></linearGradient>
+        <path d={`M${starWorld[0] - 10} ${starWorld[1] - 6}L${GAP[0] + 20} ${GAP[1] + 70}Q${GAP[0]} ${GAP[1] + 120} ${GAP[0] + 22} ${GAP[1] + 175}L${starWorld[0] - 10} ${starWorld[1] + 6}Z`} fill="url(#map-ray)"/>
+        <ellipse cx={GAP[0] + 12} cy={GAP[1] + 120} rx="44" ry="70" fill="#fff1a8" opacity=".35"/>
+        {[.25, .5, .75].map(u => { const x = lerp(starWorld[0], GAP[0] + 20, u), y = lerp(starWorld[1], GAP[1] + 120, u) + Math.sin(t * 9 + u * 7) * 6;
+          return <path key={u} d={`M${x} ${y - 9}l2.5 6.5 6.5 2.5-6.5 2.5-2.5 6.5-2.5-6.5-6.5-2.5 6.5-2.5Z`} fill="#fffbe0"/>; })}
+      </g>}
+      <circle cx={starWorld[0]} cy={starWorld[1]} r={80 * starOut} fill="#ffe9a0" opacity=".25"/>
       <g transform={`translate(${starWorld[0]} ${starWorld[1]}) rotate(${starAngle * dirX}) scale(${.4 + .6 * starOut})`} stroke="#b9861f" strokeWidth="4" strokeLinejoin="round">
         <path d={`M0-62L9-14 30-12 13 4 20 26 0 14-20 26-13 4-30-12-9-14Z`} fill="#ffd34d"/>
         <circle r="6" fill="#fff6d0" stroke="none"/>
       </g>
+      <ellipse cx={pawL[0]} cy={pawL[1]} rx={19 * JS} ry={18 * JS} fill="#b17a45" stroke={ink} strokeWidth="4"/>
     </g>}
-    <Projector on={on}/>
-    {/* Low light: darker at the edges, the screen's light in the middle */}
-    <radialGradient id="map-dark" cx="730" cy="330" r="1250" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stopColor="#0b1520" stopOpacity="0"/><stop offset=".35" stopColor="#0b1520" stopOpacity={light * .5}/><stop offset="1" stopColor="#0b1520" stopOpacity={light + .15}/></radialGradient>
-    <rect x="-100" y="-100" width="2120" height="1300" fill="url(#map-dark)"/>
   </g>;
 }
