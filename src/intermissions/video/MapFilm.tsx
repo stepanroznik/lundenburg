@@ -166,7 +166,7 @@ function CrayonMap({ view, id }: { view: MapView; id: string }) {
     {view.clip && <path d="M-480 -250Q-485 -258 -470 -258H-40Q-28 -258 -30 -245V245Q-28 258 -42 256H-470Q-484 258 -482 245Z" fill="none" stroke="#7aa6c8" strokeWidth="6" filter="url(#crayon-grain)"/>}
   </g>;
 }
-const LABEL: Partial<Record<MapSlide, string>> = { czech: 'Ježíšek', slovakia: 'Ježiško', christkind: 'Christkind', germany: 'Weihnachtsmann', finland: 'Joulupukki', poland: 'Gwiazdor · Aniołek · Mikołaj', tio: 'Tió de Nadal' };
+const LABEL: Partial<Record<MapSlide, string>> = { czech: 'Ježíšek', slovakia: 'Ježiško', christkind: 'Christkind', germany: 'Weihnachtsmann', finland: 'Joulupukki', poland: 'Gwiazdor · Andílek · Mikuláš', tio: 'Tió de Nadal' };
 const ART: Partial<Record<MapSlide, Stroke[]>> = { czech: jezisekDrawing, slovakia: jezisekDrawing, christkind: christkindDrawing, germany: santa(true), finland: joulupukkiDrawing, poland: polandDrawing, tio: tioLog('none') };
 /** Where Tió stands on the flip-book slides: in Ježíšek's reach on the left. */
 const TIO_AT: P = [-130, 70], TIO_S = 1;
@@ -288,9 +288,10 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
   // Projector and slides
   const on = smooth((t - beats.projectorOn) / .25) * (1 - smooth((t - beats.projectorOff) / .3));
   const current = beats.slides.reduce<number>((last, s, i) => t >= s.at ? i : last, -1);
-  const slide = current >= 0 ? beats.slides[current]! : undefined, next = beats.slides[current + 1];
-  const slideIn = slide ? 1 - smooth((t - slide.at) / .18) : 0, slideOut = next ? smooth((t - (next.at - .12)) / .12) : 0;
-  const dip = Math.max(0, ...beats.slides.map(s => 1 - Math.abs(t - s.at) / .14));
+  const slide = current >= 0 ? beats.slides[current]! : undefined;
+  // A slide change: the picture and the beam dim almost to dark and come back, with the clunk in the middle.
+  const dip = Math.max(0, ...beats.slides.slice(1).map(s => smooth(1 - Math.abs(t - s.at) / .2)));
+  const glow = on * (1 - .88 * dip);
   const taps = beats.taps.map(at => t < at ? smooth((t - (at - .3)) / .3) : 1 - smooth((t - at) / .26));
   const tapPulse = Math.max(0, ...taps), touching = beats.taps.some(at => Math.abs(t - at) < .06);
 
@@ -364,18 +365,18 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
   const loose = t < grab ? sag(GAP, SCARF_END, 30) : fling < 1 ? sag(pull < 1 ? lerpP(GAP, [GAP[0] + 40, GAP[1] + 60], pull) : [GAP[0] + 40, GAP[1] + 60], pawWorld, 60 - 50 * fling) : undefined;
   const wound = fling > .6;
 
-  const light = on > 0 ? .3 : .22;
+  const light = .22 + .08 * on + .1 * on * dip;
   return <g transform={`translate(960 540) scale(${CAM.z}) translate(${-CAM.x} ${-CAM.y})`}>
     <CrayonDefs/>
     <Room frame={frame}/>
     {/* The image on the screen */}
     <g>
-      <rect x={SCREEN.x0} y={SCREEN.y0} width={SCREEN.x1 - SCREEN.x0} height={SCREEN.y1 - SCREEN.y0} fill="#fbf8ee" opacity={on}/>
+      <rect x={SCREEN.x0} y={SCREEN.y0} width={SCREEN.x1 - SCREEN.x0} height={SCREEN.y1 - SCREEN.y0} fill="#fbf8ee" opacity={on * (1 - .5 * dip)}/>
       <clipPath id="map-screen"><rect x={SCREEN.x0} y={SCREEN.y0} width={SCREEN.x1 - SCREEN.x0} height={SCREEN.y1 - SCREEN.y0}/></clipPath>
       {slide && on > 0 && <g clipPath="url(#map-screen)" opacity={on}>
-        <g transform={`translate(${SLIDE_X + (slideIn * 40 - slideOut * 40) * SLIDE_S} ${SLIDE_Y}) scale(${SLIDE_S})`} opacity={1 - .6 * Math.max(slideIn, slideOut)}>
+        <g transform={`translate(${SLIDE_X} ${SLIDE_Y}) scale(${SLIDE_S})`}>
           <Slide slide={slide.slide} jiggle={tapPulse > .9 ? Math.sin(t * 60) : 0}/></g>
-        <rect x={SCREEN.x0} y={SCREEN.y0} width={SCREEN.x1 - SCREEN.x0} height={SCREEN.y1 - SCREEN.y0} fill="#000" opacity={dip * .55}/>
+        <rect x={SCREEN.x0} y={SCREEN.y0} width={SCREEN.x1 - SCREEN.x0} height={SCREEN.y1 - SCREEN.y0} fill="#1a1a1a" opacity={dip * .85}/>
       </g>}
       {touching && <g transform={`translate(${tioTarget[0]} ${tioTarget[1]})`}><path d="M0-26L6-6 26 0 6 6 0 26-6 6-26 0-6-6Z" fill="#ffe27a" stroke={ink} strokeWidth="3"/></g>}
     </g>
@@ -386,14 +387,17 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
         const x = SEATS[i]!, li = film.cues.findIndex((q, k) => k === cueIndex && q.speaker === id);
         const talking = li >= 0 && inLine(li);
         const g = talking ? smooth((t - c(li) - .1) / .4) * (1 - smooth((t - e(li) + .2) / .4)) : 0;
-        let leftHand: P = [-40, 236], rightHand: P = [40, 236], emotion: 'happy' | 'surprised' | 'thinking' = 'happy';
+        let leftHand: P = [-40, 236], rightHand: P = [40, 236], emotion: 'happy' | 'surprised' | 'thinking' | 'stunned' = 'happy';
         leftHand = lerpP(leftHand, [-92, 160], g);
         if (id === 'schalinka' && inLine(cue('surprise'))) { emotion = 'surprised'; leftHand = lerpP([-40, 236], [-90, 130], g); rightHand = lerpP([40, 236], [90, 130], g); }
         if (id === 'schalinka' && inLine(cue('wardrobe'))) leftHand = lerpP([-40, 236], [-170, 105], g);
         if (id === 'knurpsi' && inLine(cue('tio') + 1)) { leftHand = lerpP([-40, 236], [-95, 130], g); rightHand = lerpP([40, 236], [95, 130], g); }
         if (id === 'knurpsi' && inLine(cue('surprise') + 2)) { emotion = 'thinking'; leftHand = [-40, 236]; rightHand = lerpP([40, 236], [28, 112], g); }
         const sp = speaker && speaker !== id && FRIENDS.includes(speaker) ? SEATS[FRIENDS.indexOf(speaker)]! : undefined;
-        const look = t > beats.starTurns + .8 ? -7 : sp !== undefined && !talking ? (sp > x ? 5 : -5) : -5;
+        const shock = t > e(cue('surprise') + 1) + .15 && t < c(cue('surprise') + 2) + .2;
+        if (shock) emotion = 'stunned';
+        const glance = shock && t > e(cue('surprise') + 1) + .9 ? (i % 2 ? -6 : 6) : -5;
+        const look = t > beats.starTurns + .8 ? -7 : shock ? glance : sp !== undefined && !talking ? (sp > x ? 5 : -5) : -5;
         return <g key={id}>
           <clipPath id={`map-seated-${id}`}><rect x={x - 400} y="-300" width="800" height={HEM + 300}/></clipPath>
           <g clipPath={`url(#map-seated-${id})`}>
@@ -408,7 +412,7 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
         <ellipse key={side} cx={SEATS[i]! + side * 42 * CS} cy={HEM + 16} rx={41 * CS} ry={27 * CS} fill={FUR[id]}/>)}</g>)}
     </g>
     {/* The projector beam (drawn over the room, under Ježíšek and the projector) */}
-    {on > 0 && <g opacity={on}>
+    {on > 0 && <g opacity={glow}>
       <linearGradient id="map-beam" x1={LENS[0]} y1={LENS[1]} x2={(SCREEN.x0 + SCREEN.x1) / 2} y2={SCREEN.y1} gradientUnits="userSpaceOnUse">
         <stop offset="0" stopColor="#fff6d8" stopOpacity=".32"/><stop offset="1" stopColor="#fff6d8" stopOpacity=".06"/></linearGradient>
       <path d={`M${LENS[0]} ${LENS[1]}L${SCREEN.x0 + 20} ${SCREEN.y1 - 18}L${SCREEN.x0 + 20} ${SCREEN.y0 + 18}L${SCREEN.x1 - 20} ${SCREEN.y0 + 18}L${SCREEN.x1 - 20} ${SCREEN.y1 - 18}Z`} fill="url(#map-beam)"/>
@@ -437,7 +441,7 @@ export function MapFilm({ film, frame }: { film: Film; frame: number }) {
       {[.3, .55, .8].map(u => { const p = lerpP(butt, tip, u); return <circle key={u} cx={p[0]} cy={p[1]} r="4.5" fill="#8a5a30"/>; })}
       {!released && <ellipse cx={pawR[0]} cy={pawR[1]} rx={19 * JS} ry={18 * JS} fill="#b17a45" stroke={ink} strokeWidth="4"/>}
     </g>}
-    <Projector on={on}/>
+    <Projector on={glow}/>
     {/* Low light: darker at the edges, the screen's light in the middle */}
     <radialGradient id="map-dark" cx="730" cy="330" r="1250" gradientUnits="userSpaceOnUse">
       <stop offset="0" stopColor="#0b1520" stopOpacity="0"/><stop offset=".45" stopColor="#0b1520" stopOpacity={light * .3}/><stop offset="1" stopColor="#0b1520" stopOpacity={light * .8}/></radialGradient>

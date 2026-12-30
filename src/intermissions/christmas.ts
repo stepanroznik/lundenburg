@@ -44,7 +44,7 @@ export const christmasSkits: Skit[] = [
       line('jeschischek', 'Christkind je moje kamarádka. Ona zvoní zvonečkem a já šustím bodlinkami.', .7),
       line('knurpsi', 'In vielen Familien in Deutschland bringt der Weihnachtsmann die Geschenke. Der mit dem roten Mantel.'),
       line('jeschischek', 'Ve Finsku mu říkají Joulupukki. Ten někdy zaklepe rovnou na dveře!'),
-      line('jeschischek', 'A v Polsku podle kraje naděluje Gwiazdor, Aniołek nebo Święty Mikołaj.'),
+      line('jeschischek', 'A v Polsku podle kraje naděluje Gwiazdor, Andílek nebo svatý Mikuláš.'),
       line('schalinka', 'Tolik jmen! Moje pastelky budou potřebovat větší papír.'),
       line('jeschischek', 'A teď Katalánsko, ve Španělsku. Tam mají doma Tió de Nadal. Dřevěné polínko s obličejem a červenou čepicí.'),
       line('knurpsi', 'Ein Holzklotz? Endlich jemand, der sich mit Holz auskennt!'),

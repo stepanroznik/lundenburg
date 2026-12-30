@@ -19,7 +19,8 @@ export interface CharacterProps {
   prop?: 'none' | 'umbrella' | 'fan' | 'pointer';
   pointing?: boolean; target?: [number, number]; ambient?: 'snow' | 'wind';
   look?: number; tilt?: number; arm?: number; leftArm?: number;
-  emotion?: 'happy' | 'surprised' | 'unimpressed' | 'thinking';
+  /** 'stunned': raised brows and a flat mouth, a quiet shock. */
+  emotion?: 'happy' | 'surprised' | 'unimpressed' | 'thinking' | 'stunned';
   /** Eyes shut (sleeping) without freezing the rest of the pose. */
   eyesClosed?: boolean;
   rightProp?: React.ReactNode; leftProp?: React.ReactNode; walk?: boolean;
@@ -120,7 +121,7 @@ export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest'
       : <g fill="#fff" strokeWidth="3"><ellipse cx="-33" cy="-13" rx="20" ry={blink ? 2 : 26}/><ellipse cx="35" cy="-13" rx="20" ry={blink ? 2 : 26}/></g>}
     {!blink && id === 'sisi' && <g fill="#279bd8" stroke="#176b96" strokeWidth="1.5"><ellipse cx={-31 + iris} cy="-11.5" rx="14" ry="20"/><ellipse cx={37 + iris} cy="-11.5" rx="14" ry="20"/></g>}
     {!blink && <g fill="#283f3d" stroke="none"><ellipse cx={-31 + pupil} cy="-10" rx="9" ry="14"/><ellipse cx={37 + pupil} cy="-10" rx="9" ry="14"/><circle cx={-34 + pupil} cy="-16" r="3" fill="white"/><circle cx={34 + pupil} cy="-16" r="3" fill="white"/></g>}
-    <path d={emotion === 'unimpressed' ? 'M-53-46l34 4M18-42l34-4' : emotion === 'surprised' ? 'M-53-56q19-15 34 0M18-56q19-15 34 0' : emotion === 'thinking' ? 'M-53-55q19-8 34 0M18-42l34-4' : 'M-53-48q19-8 34 0'} fill="none" strokeLinecap="round"/>
+    <path d={emotion === 'unimpressed' ? 'M-53-46l34 4M18-42l34-4' : emotion === 'surprised' || emotion === 'stunned' ? 'M-53-56q19-15 34 0M18-56q19-15 34 0' : emotion === 'thinking' ? 'M-53-55q19-8 34 0M18-42l34-4' : 'M-53-48q19-8 34 0'} fill="none" strokeLinecap="round"/>
     {id === 'knurpsi' ? <BeaverMuzzle mouth={mouth} emotion={emotion}/> : <>
       {id !== 'schalinka' && <path d="M-11 15C-11 7 11 7 11 15Q11 20 0 26Q-11 20-11 15Z" fill={id === 'sisi' ? '#d9a4af' : '#48534a'}/>}
       <g transform={id === 'schalinka' ? 'translate(12 54)' : 'translate(0 54)'}>
@@ -129,7 +130,7 @@ export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest'
             <ellipse rx={lips.rx} ry={lips.ry} fill="#654443"/>
             <path d={lips.detail} fill={mouth === 'teeth' ? 'white' : '#d99691'} stroke="none"/>
           </g>
-          : <path d={emotion === 'unimpressed' ? 'M-18 5h36' : 'M-20-1Q0 12 20-1'} fill="none" strokeLinecap="round"/>}
+          : <path d={emotion === 'unimpressed' ? 'M-18 5h36' : emotion === 'stunned' ? 'M-12 5q12 2 24 0' : 'M-20-1Q0 12 20-1'} fill="none" strokeLinecap="round"/>}
       </g>
     </>}
     {id === 'sisi' && <path d="M-29-85l-5-25 21 11 14-20 13 20 21-11-5 25Z" fill="#edc86d"/>}

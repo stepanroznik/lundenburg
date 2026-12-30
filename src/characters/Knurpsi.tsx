@@ -45,7 +45,7 @@ export function BeaverMuzzle({mouth, emotion}: {mouth: Mouth; emotion: Character
       <path d={mouth === 'open' ? 'M-14 69Q0 60 14 69Q0 79-14 69Z' : 'M-9 71Q0 64 9 71Q0 79-9 71Z'} fill="#d99691" stroke="none"/>}
     <path d="M-15 46Q-7 48 0 43Q7 48 15 46L14 60Q14 63 10 63H4Q1 63 0 61Q-1 63-4 63H-10Q-14 63-14 60ZM0 43V61"
       fill="#fff7df" strokeWidth="2.8"/>
-    {!opening && <path d={emotion === 'unimpressed' || mouth === 'closed'
+    {!opening && <path d={emotion === 'unimpressed' || emotion === 'stunned' || mouth === 'closed'
       ? 'M-24 46H-15M15 46H24'
       : 'M-28 40Q-22 45-15 46M15 46Q22 45 28 40'} fill="none" strokeWidth="3.5"/>}
   </g>;
