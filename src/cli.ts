@@ -23,6 +23,7 @@ import { ageEligible, childrenPolicy } from './children-policy.js';
 import { durationClock, formatLocal, parseDateTime } from './util.js';
 import { AdBumperService, AdIngestService, initialAdUrls } from './ads.js';
 import { maintainLoudness } from './loudness-maintenance.js';
+import { weatherRendering } from './weather/rendering.js';
 
 const program = new Command();
 program.name('lkp').description('Lundenburg Kids Premium channel control').version('1.0.0');
@@ -127,7 +128,7 @@ media.command('conform').description('re-encode media to the native 1080p30 rast
       process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), level: 'info', message, ...fields })}\n`);
     try {
       const settings = { ...defaultConformSettings, cpuList: options.cpus, keepOriginals: !options.deleteOriginals, ...(options.include ? { include: options.include } : {}) };
-      const result = await runConform({ config, db, settings, guard: playoutGuard(config, db), log, stopped: () => stopped,
+      const result = await runConform({ config, db, settings, guard: playoutGuard(config, db), busy: weatherRendering, log, stopped: () => stopped,
         limit: options.limit, untilMs: options.hours ? Date.now() + options.hours * 3_600_000 : undefined, dryRun: options.dryRun, only: options.only, retryFailed: options.retryFailed });
       log('Conform run finished', result);
     } finally { db.close(); }

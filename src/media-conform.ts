@@ -165,6 +165,8 @@ export interface ConformContext {
   config: AppConfig; db: LkpDatabase; settings: ConformSettings;
   /** Throws ConformDeferred while the asset (or playout itself) must not be touched. */
   guard: (file?: string) => void;
+  /** True while other background work goes first: no new file starts and a running encoder pauses. */
+  busy?: () => boolean;
   log: (message: string, fields?: Record<string, unknown>) => void;
   /** Encoder wrapper; the default lowers CPU/I/O priority and pins the configured cores. */
   wrap?: (args: string[]) => [string, string[]];
@@ -178,7 +180,7 @@ function temperatureC(): number | undefined {
   try { return Number(fs.readFileSync('/sys/class/thermal/thermal_zone0/temp', 'utf8')) / 1000; } catch { return undefined; }
 }
 
-/** Run ffmpeg, pausing it (SIGSTOP) while the Pi is hot or playout is unhealthy. */
+/** Run ffmpeg, pausing it (SIGSTOP) while the Pi is hot, playout is unhealthy or other work goes first. */
 async function runFfmpeg(ctx: ConformContext, args: string[], onProgress?: (seconds: number) => void, timeoutMs = Infinity): Promise<string> {
   const [command, argv] = (ctx.wrap ?? idleWrap(ctx.settings))(args);
   const child: ChildProcess = spawn(command, argv, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -195,6 +197,7 @@ async function runFfmpeg(ctx: ConformContext, args: string[], onProgress?: (seco
     let hold = false;
     const temp = temperatureC();
     if (temp !== undefined && temp >= (paused ? ctx.settings.resumeTemperatureC : ctx.settings.maxTemperatureC)) hold = true;
+    if (ctx.busy?.()) hold = true;
     try { ctx.guard(); } catch { hold = true; }
     if (ctx.stopped?.()) { child.kill('SIGCONT'); child.kill('SIGTERM'); return; }
     if (hold !== paused) {
@@ -451,6 +454,7 @@ export async function runConform(ctx: ConformContext & { limit?: number | undefi
   }
   let done = 0, failed = 0, skipped = 0;
   for (const candidate of candidates) {
+    if (ctx.busy?.()) { ctx.log('Conform waits for other background work'); break; }
     if (ctx.stopped?.() || (ctx.limit !== undefined && done + failed >= ctx.limit) || (ctx.untilMs && Date.now() > ctx.untilMs)) break;
     const { item } = candidate;
     const fresh = ctx.db.listMedia(false).find(m => m.id === item.id);
