@@ -26,7 +26,9 @@ policy below continues to apply to the children's library.
 
 Acquisition release activation keeps one SQLite backup on the media drive, in
 `.generated/lkp-schedule-backups/before-content-release.sqlite`. It is copied at a
-limited speed, because a fast copy to the system card stalls the broadcast.
+limited speed, because a fast copy to the system card stalls the broadcast. Hourly
+schedule updates save only the rows they may replace, as gzipped JSON lines in
+`before-acquisition.jsonl.gz` in the same folder.
 Backups made by earlier releases stay in `runtime/acquisition/backups`; the three
 newest are kept there and older ones belong in
 `/mnt/lkp-media/LKP/.backups/acquisition`.

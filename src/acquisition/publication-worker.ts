@@ -2,7 +2,7 @@ import { parentPort,workerData } from 'node:worker_threads';
 import path from 'node:path';
 import { LkpDatabase } from '../database.js';
 import { ensureSchedule,rebuildFutureSchedule } from '../schedule.js';
-import { backupSchedule } from '../schedule-backup.js';
+import { saveScheduleRows } from '../schedule-backup.js';
 import { writeEpgAtomic } from '../epg.js';
 import { readPlayoutStatus } from '../playout-status.js';
 import { BroadcastGuard, Deferred, failureCode, patientCheck } from './io.js';
@@ -28,7 +28,8 @@ try {
     let earliest=Math.max(now+guardSeconds*1000,app.station?.enabled?0:weather.end??0);
     for(const id of ids){const row=db.db.prepare('SELECT ends_at_ms FROM schedule_entries WHERE id=?').get(id) as {ends_at_ms:number}|undefined;if(row)earliest=Math.max(earliest,row.ends_at_ms);}
     stage='backup';
-    await backupSchedule(db,app,'before-acquisition.sqlite',{replace:true,onProgress:check});check();
+    // The update ends at the first handover after seven days; nine cover it.
+    saveScheduleRows(db,app,'before-acquisition.jsonl.gz',earliest,now+9*86400000);check();
     stage='schedule';
     rebuildFutureSchedule(db,app,earliest,{check,onProgress:check,untilMs:now+7*86400000});
   }
