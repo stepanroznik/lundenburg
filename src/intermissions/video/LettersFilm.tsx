@@ -143,9 +143,9 @@ const INSERTS: { who: Cast; base: Stroke[]; adds: Stroke[]; crayon: string }[] =
   { who: 'haluschka', base: [], adds: haluschkaCard, crayon: ORANGE },
 ];
 
-const TABLE_TOP = 700, ACTOR_Y = 548, AS = .85, JEZ_X = 1765, JEZ_Y = 860 - 305 * .85;
+const TABLE_TOP = 700, ACTOR_Y = 548, AS = .85, JEZ_X = 1740, JEZ_Y = 860 - 305 * .85;
 type Cam = { x: number; y: number; z: number };
-const wide: Cam = { x: 1205, y: 600, z: 1.38 };
+const wide: Cam = { x: 1215, y: 600, z: 1.35 };
 const medium = (x: number, y = 610): Cam => ({ x, y, z: 2.05 });
 
 function Table({ papers }: { papers: Partial<Record<Cast, Stroke[]>> }) {
@@ -213,7 +213,7 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   else if (cueIndex === 10) cam = { x: (SEATS.schalinka + JEZ_X) / 2, y: 590, z: 1.7 };
   else if (cueIndex === 12) cam = medium(SEATS.sisi, 600);
   else if (cueIndex === 13) cam = { x: JEZ_X - 110, y: JEZ_Y + 70, z: 2.0 };
-  else if (cueIndex === 0) cam = { x: 1205 + 60 * smooth((t - cueAt(0)) / 6), y: 600, z: 1.38 + .1 * smooth((t - cueAt(0)) / 6) };
+  else if (cueIndex === 0) cam = { x: 1215, y: 600 - 10 * smooth((t - cueAt(0)) / 6), z: 1.35 + .03 * smooth((t - cueAt(0)) / 6) };
 
   // Envelope and the final drawing.
   const giving = cueIndex === 10, gaveAt = cueAt(10) + cueLen(10) * .7;
