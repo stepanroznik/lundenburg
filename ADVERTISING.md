@@ -25,6 +25,14 @@ The list includes enabled and disabled spots with IDs, durations, languages and
 titles. `npm run add-ad -- URL` remains available as a compatibility alias.
 Use `npm run` to see all shortcuts and `npm run ads:add -- --help` for add options.
 
+## Food advertisements
+
+When selecting new food spots, prioritize products sold in at least one of
+Czechia, Slovakia, or Austria. Verify local availability and current brand
+ownership before approval. Exclude every brand owned by Agrofert, including
+brands it owns through subsidiaries. Hold a spot for review if ownership is
+unclear.
+
 ## Seasonal tags
 
 The `christmas` tag restricts the whole spot to December 1–25 each year; the
@@ -98,6 +106,11 @@ visible throughout. Each break advances the WERBUNG presenter through Knurpsi,
 Sisi, Schalinka and Haluschka. The starting presenter changes each Prague day.
 For existing schedules, `src/advertising/rotation.ts` selects an equal-length
 bumper at playback. Stored times, programmes and spots stay intact.
+
+New ad breaks start with one WERBUNG animation, play the spots consecutively,
+and close with the default LKP channel ident before programming resumes.
+At a fixed handover, the scheduler may shorten the closing ident to keep the
+handover on time. Every spot plays in full.
 
 Review action frames before rendering masters. Speech is
 cache-only by default; TTS is only needed if a one-word voice is missing:
