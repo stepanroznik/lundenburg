@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { config, item } from './helpers.js';
+import { pictureEndsEarlyMs } from '../src/media.js';
 import { LkpDatabase } from '../src/database.js';
 import { ContentAcquisition } from '../src/acquisition/service.js';
 import { AcquisitionStore } from '../src/acquisition/store.js';
@@ -486,6 +487,30 @@ test('resumed low-resolution and unknown-height downloads cannot enter the catal
       assert.equal(fs.existsSync(file),true);
     } finally {close();}
   }
+});
+
+test('a download whose picture stops long before its sound cannot enter the catalogue', async () => {
+  const {app,sub,db,service,close}=fixture();
+  try {
+    await service.index(0);
+    const id=service.store.remember({...candidate(sub),durationMs:2000});
+    const dir=path.join(app.media.root,'.acquisition/staging',id);fs.mkdirSync(dir,{recursive:true});
+    const file=path.join(dir,'source.mp4');fs.writeFileSync(file,Buffer.alloc(1000));
+    const stat=fs.statSync(file);
+    db.db.prepare('INSERT INTO acquisition_probe_cache VALUES(?,?,?,?)').run(file,stat.size,stat.mtimeMs,JSON.stringify({format:{duration:'20'},
+      streams:[{index:0,codec_type:'video',codec_name:'h264',height:1080,tags:{DURATION:'00:00:12.000000000'}},{index:1,codec_type:'audio',codec_name:'aac'}]}));
+    await assert.rejects(service.ingest(service.store.candidates()[0]!,undefined), /Picture ends 8 s before/);
+    assert.equal(db.listMedia().length,0);
+    assert.equal(fs.existsSync(file),true);
+  } finally {close();}
+});
+
+test('the end of the picture is read from the stream or its tag, and an unknown one is no fault', () => {
+  const probe=(video:object,duration='100.5')=>({format:{duration},streams:[{index:0,codec_type:'video',...video}]});
+  assert.equal(pictureEndsEarlyMs(probe({duration:'99.4'})),1100);
+  assert.equal(pictureEndsEarlyMs(probe({tags:{DURATION:'00:01:39.400000000'}})),1100);
+  assert.equal(pictureEndsEarlyMs(probe({duration:'101'})),0);
+  assert.equal(pictureEndsEarlyMs(probe({})),0);
 });
 
 test('temporary automatic source failures become monitored and reopen when broadcaster availability changes',()=>{

@@ -61,6 +61,19 @@ async function execute(command: string, args: string[]): Promise<string> {
   }
 }
 
+/** The playout copy of an ad. It lasts as long as its source file, in picture and in sound. */
+export function adEncodeArgs(source: string, output: string, seconds: number, config: AppConfig): string[] {
+  return [
+    '-hide_banner', '-loglevel', 'warning', '-y', '-i', source,
+    '-vf', `scale=${config.video.width}:${config.video.height}:force_original_aspect_ratio=decrease,pad=${config.video.width}:${config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=25,` +
+      // Hold the last frame if the picture ends before the sound: playout ends with the picture.
+      'tpad=stop_mode=clone:stop_duration=5',
+    '-t', seconds.toFixed(3),
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0',
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', output,
+  ];
+}
+
 export class AdIngestService {
   constructor(private readonly config: AppConfig, private readonly db: LkpDatabase) {}
 
@@ -86,20 +99,17 @@ export class AdIngestService {
     ])).split(/\r?\n/).filter(Boolean).at(-1);
     if (!downloaded || !fs.existsSync(downloaded)) throw new Error('yt-dlp completed without a readable source file');
     const sourceProbe = JSON.parse(await execute(this.config.media.ffprobe, [
-      '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', downloaded,
-    ])) as { streams?: Array<{ width?: number; height?: number }> };
+      '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', downloaded,
+    ])) as { format?: { duration?: string }; streams?: Array<{ width?: number; height?: number }> };
     const sourceVideo = sourceProbe.streams?.[0];
     const sourceResolution = Math.min(Number(sourceVideo?.width), Number(sourceVideo?.height));
     if (!Number.isFinite(sourceResolution) || sourceResolution < 360) throw new Error('Advertisement source must be at least 360p before normalization');
+    const sourceSeconds = Number(sourceProbe.format?.duration);
+    if (!(sourceSeconds > 0)) throw new Error('Advertisement source has no duration');
     const output = path.join(playoutRoot, `${metadata.id}.mp4`);
     const partial = `${output}.${process.pid}.partial.mp4`;
     try {
-      await execute('ffmpeg', [
-        '-hide_banner', '-loglevel', 'warning', '-y', '-i', downloaded,
-        '-vf', `scale=${this.config.video.width}:${this.config.video.height}:force_original_aspect_ratio=decrease,pad=${this.config.video.width}:${this.config.video.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=25`,
-        '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0',
-        '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', partial,
-      ]);
+      await execute('ffmpeg', adEncodeArgs(downloaded, partial, sourceSeconds, this.config));
       const probe = JSON.parse(await execute(this.config.media.ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', partial])) as { format?: { duration?: string }; streams?: Array<Record<string, unknown>> };
       const durationMs = Math.round(Number(probe.format?.duration) * 1000);
       const video = probe.streams?.find((stream) => stream.codec_type === 'video');
