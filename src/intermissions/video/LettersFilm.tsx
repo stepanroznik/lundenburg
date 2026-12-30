@@ -50,47 +50,73 @@ const schalinkaCrayons: Stroke[] = [
   S(poly([[478, 90], [520, 70], [500, 110]]), RED, 9),
   S(poly([[40, 140], [0, 200], [30, 220]]), GREEN, 10),
 ];
-const fluffy = (cx: number, cy: number, r: number): P[] => Array.from({ length: 33 }, (_, i) => {
-  const a = -Math.PI / 2 + i / 32 * Math.PI * 2.04, rr = r + Math.sin(i * 2.1) * r * .16;
-  return wob([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr], i, 1);
+/** A smooth hand-drawn curve through the given points (Catmull-Rom), with only a slight wobble. */
+const curve = (pts: P[], n = 8, k = 1.2): P[] => {
+  const out: P[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)]!, p1 = pts[i]!, p2 = pts[i + 1]!, p3 = pts[Math.min(pts.length - 1, i + 2)]!;
+    for (let j = i ? 1 : 0; j <= n; j++) {
+      const u = j / n, u2 = u * u, u3 = u2 * u;
+      const f = (a: number, b: number, c: number, d: number) => .5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3);
+      out.push(wob([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])], out.length, k));
+    }
+  }
+  return out;
+};
+const circle = (cx: number, cy: number, rx: number, ry = rx, n = 30): P[] => Array.from({ length: n + 2 }, (_, i) => { const a = -Math.PI / 2 + i / n * Math.PI * 2; return wob([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry], i, 1); });
+/** A scalloped cloud outline: Haluschka's fleece. */
+const cloud = (cx: number, cy: number, r: number, bumps = 10): P[] => Array.from({ length: bumps * 6 + 1 }, (_, i) => {
+  const a = -Math.PI / 2 + i / (bumps * 6) * Math.PI * 2, rr = r * (1 + .12 * Math.abs(Math.sin(i / 6 * Math.PI)));
+  return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr] as P;
 });
+const dot = (x: number, y: number, color = '#283f3d', w = 14): Stroke => S([[x, y], [x + 1, y + 1]], color, w);
+const smile = (x: number, y: number, w: number, color = '#283f3d'): Stroke => S(curve([[x - w, y], [x, y + w * .55], [x + w, y]], 5, .5), color, 7);
+const flake = (x: number, y: number, r: number): Stroke[] => [0, 60, 120].map(a => { const c = Math.cos(a * Math.PI / 180) * r, d = Math.sin(a * Math.PI / 180) * r; return S([[x - c, y - d], [x + c, y + d]], BLUE, 6); });
+
 /** Haluschka, wrapped up to the nose in a long striped scarf whose end hangs down with fringes. */
 const haluschkaScarf: Stroke[] = [
-  S(fluffy(-40, -110, 150), GREY, 10),
-  S(ring(-205, -150, 30, 22), GREY, 9), S(ring(125, -150, 30, 22), GREY, 9),
-  S(ring(-90, -130, 9), '#283f3d', 10), S(ring(10, -130, 9), '#283f3d', 10),
-  S(wave(-200, 120, -50, 10, 1, 24), BLUE, 40), S(wave(-210, 130, 0, 10, 1, 24), BLUE, 40),
-  ...[-170, -110, -50, 10, 70].map(x => S(line([x, -80], [x + 6, 26], 3), RED, 12)),
-  S(poly([[60, 10], [90, 150], [110, 250]]), BLUE, 52),
-  ...[60, 120, 180].map(y => S(line([62 + y * .2 - 26, y], [62 + y * .2 + 26, y + 4], 3), RED, 12)),
-  ...[-20, -6, 8, 22].map(dx => S(line([110 + dx, 274], [112 + dx * 1.3, 318], 2), BLUE, 7)),
-  S(poly([[-120, 40], [-140, 250], [40, 250], [30, 40]]), PURPLE, 12),
+  S(cloud(-30, -100, 135, 11), GREY, 10),
+  S(curve([[-180, -150], [-235, -170], [-250, -130], [-195, -115]]), GREY, 9), S(curve([[120, -150], [175, -170], [190, -130], [135, -115]]), GREY, 9),
+  dot(-75, -120), dot(15, -120), S(curve([[-95, -148], [-75, -156], [-55, -150]], 4, .5), '#283f3d', 5), S(curve([[-5, -150], [15, -156], [35, -148]], 4, .5), '#283f3d', 5),
+  // The scarf, wound twice round, right up over the nose
+  S(curve([[-170, -70], [-30, -40], [110, -70]], 10, .8), BLUE, 46), S(curve([[-175, -20], [-30, 10], [115, -20]], 10, .8), BLUE, 46),
+  ...[-130, -70, -10, 50].map(x => S(curve([[x, -88], [x + 4, -40], [x + 2, 5]], 4, .5), RED, 11)),
+  // The long end, striped, with fringes
+  S(curve([[80, -10], [110, 90], [125, 210]], 8, .8), BLUE, 56),
+  ...[50, 110, 170].map(y => S(curve([[78 + y * .2, y], [104 + y * .2, y + 4], [130 + y * .2, y + 2]], 3, .4), RED, 11)),
+  ...[-24, -8, 8, 24].map(dx => S(curve([[126 + dx, 240], [128 + dx * 1.25, 280]], 2, .4), BLUE, 7)),
+  S(curve([[-130, 30], [-150, 160], [-145, 250], [40, 250], [60, 160], [45, 30]], 8, .8), PURPLE, 12),
+  ...flake(-360, -200, 34), ...flake(330, -230, 28), ...flake(-380, 140, 26), ...flake(380, 80, 32),
 ];
 const STAR_PTS = (cx: number, cy: number, r: number): P[] => Array.from({ length: 11 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr] as P; });
-/** The fifth letter: all five by the tree, drawn together. Each friend adds themselves; Schalinka adds Ježíšek. */
+const body = (x: number, top: number, color: string, w = 44): Stroke => S(curve([[x - w * .55, top], [x - w, 215], [x + w, 215], [x + w * .55, top]], 6, .6), color, 12);
+/** The fifth letter: all five by the tree, drawn together. Knurpsi starts with his bridge; each adds themselves; Schalinka adds Ježíšek. */
 const groupParts: Stroke[][] = [
-  // Knurpsi starts with a bridge (of course), then himself
-  [S(line([-330, 250], [330, 250], 10), BROWN, 14),
-   S(Array.from({ length: 17 }, (_, i) => wob([-310 + 620 * i / 16, 330 - Math.sin(i / 16 * Math.PI) * 76], i, 2) as P), BROWN, 12),
-   ...[-200, -80, 40, 160].map(x => S(line([x, 250], [x, 330 - Math.sin((x + 310) / 620 * Math.PI) * 76], 3), BROWN, 8)),
-   S(wave(-380, 380, 340, 8, 4, 30), BLUE, 9),
-   S(ring(-400, 20, 50), BROWN, 12), S(ring(-445, -25, 15), BROWN, 9), S(ring(-355, -25, 15), BROWN, 9),
-   S(ring(-414, 14, 5), '#283f3d', 7), S(ring(-386, 14, 5), '#283f3d', 7), S(poly([[-410, 48], [-410, 58], [-390, 58], [-390, 48]]), GREY, 5),
-   S(poly([[-435, 70], [-450, 230], [-350, 230], [-365, 70]]), ORANGE, 12)],
-  // Sisi adds the tree with its star, then herself
-  [S(poly([[0, -250], [-120, -40], [-55, -40], [-160, 120], [160, 120], [55, -40], [120, -40], [0, -250]]), GREEN, 14),
-   S(poly([[-22, 120], [-22, 150], [22, 150], [22, 120]]), BROWN, 10), S(poly(STAR_PTS(0, -275, 34)), YELLOW, 9),
-   S(ring(-245, 30, 45), GREY, 10), S(poly([[-265, -10], [-285, -120], [-250, -14]]), PINK, 9), S(poly([[-228, -12], [-208, -120], [-240, -14]]), PINK, 9),
-   S(zig(-268, -222, -14, 16, 2), YELLOW, 6), S(ring(-258, 24, 5), BLUE, 7), S(ring(-232, 24, 5), BLUE, 7),
-   S(poly([[-275, 76], [-300, 230], [-190, 230], [-215, 76]]), PINK, 12)],
-  [S(fluffy(245, 25, 50), GREY, 10), S(ring(232, 20, 5), '#283f3d', 7), S(ring(258, 20, 5), '#283f3d', 7),
-   S(line([205, 78], [285, 78], 4), ORANGE, 16), S(poly([[212, 92], [200, 230], [290, 230], [278, 92]]), BLUE, 12)],
-  // Schalinka: herself, then Ježíšek in the middle, holding hands with everyone
-  [S(ring(400, 25, 48), GREEN, 12), S(zig(372, 428, -20, 20, 3), YELLOW, 7), S(ring(388, 18, 5), '#283f3d', 7), S(ring(414, 18, 5), '#283f3d', 7),
-   S(poly([[370, 76], [355, 230], [445, 230], [430, 76]]), GREEN, 12), S(wave(445, 500, 215, 14, 1, 10), GREEN, 10),
-   S(zig(-75, 75, 150, 40, 6), BROWN, 10), S(ring(0, 178, 60, 40), BROWN, 12), S(ring(-13, 170, 5), '#283f3d', 7), S(ring(13, 170, 5), '#283f3d', 7),
-   S(poly([[-50, 210], [-66, 240], [66, 240], [50, 210]]), RED, 11),
-   S(wave(-350, -300, 150, 8, 1, 8), GREY, 7), S(wave(-190, -62, 205, 10, 1, 10), GREY, 7), S(wave(62, 200, 205, 10, 1, 10), GREY, 7), S(wave(290, 355, 150, 8, 1, 8), GREY, 7)],
+  // Knurpsi: his bridge (out of place, on purpose), then himself
+  [S(curve([[-330, 252], [330, 252]], 12, 1), BROWN, 14),
+   S(curve([[-310, 330], [-160, 270], [0, 258], [160, 270], [310, 330]], 6, 1), BROWN, 12),
+   ...[-200, -80, 40, 160].map(x => S([[x, 252], [x, 265 + Math.abs(x) * .14]], BROWN, 8)),
+   S(wave(-380, 380, 345, 8, 4, 30), BLUE, 9),
+   S(circle(-390, 30, 46), BROWN, 12), S(circle(-428, -10, 15), BROWN, 9), S(circle(-352, -10, 15), BROWN, 9),
+   dot(-405, 22), dot(-375, 22), S([[-396, 52], [-396, 64], [-384, 64], [-384, 52]], GREY, 5), smile(-390, 42, 14),
+   body(-390, 78, ORANGE)],
+  // Sisi: the tree with its star, then herself
+  [S(curve([[0, -235], [-80, -110], [-40, -110], [-125, 10], [-70, 10], [-160, 120], [160, 120], [70, 10], [125, 10], [40, -110], [80, -110], [0, -235]], 3, 1), GREEN, 13),
+   S([[-20, 120], [-20, 150], [20, 150], [20, 120]], BROWN, 10), S(STAR_PTS(0, -262, 34), YELLOW, 9),
+   S(circle(-230, 30, 44), GREY, 10), S(curve([[-250, -8], [-268, -70], [-255, -120], [-236, -10]], 5, .6), PINK, 9), S(curve([[-212, -10], [-200, -120], [-188, -70], [-206, -8]], 5, .6), PINK, 9),
+   S(zig(-252, -208, -12, 14, 2), YELLOW, 6), dot(-244, 24, BLUE), dot(-216, 24, BLUE), smile(-230, 44, 13), body(-230, 76, PINK)],
+  // Haluschka: herself, and baubles on the tree
+  [S(cloud(230, 28, 44, 9), GREY, 9), dot(216, 24), dot(244, 24), smile(230, 44, 12),
+   S(curve([[190, 78], [230, 86], [270, 78]], 4, .5), ORANGE, 16), body(230, 86, BLUE),
+   ...([[-40, -70, RED], [45, -40, BLUE], [-70, 50, YELLOW], [60, 70, RED], [0, 0, PINK]] as const).map(([x, y, col]) => S(circle(x, y, 10), col, 9))],
+  // Schalinka: herself, then Ježíšek in front of the tree, holding hands with everyone
+  [S(circle(390, 30, 46), GREEN, 12), S(circle(420, 44, 22, 16), GREEN, 8), S(zig(368, 412, -14, 16, 3), YELLOW, 7),
+   dot(378, 22), dot(402, 22), smile(388, 52, 12), body(390, 78, GREEN), S(curve([[432, 200], [470, 210], [492, 190]], 4, .6), GREEN, 10),
+   S(curve([[-62, 150], [-50, 104], [-24, 92], [0, 86], [24, 92], [50, 104], [62, 150]], 4, .8), BROWN, 22),
+   S(circle(0, 140, 42), ORANGE, 10), dot(-14, 134), dot(14, 134), smile(0, 154, 11), S(circle(-38, 146, 5), '#283f3d', 8),
+   S(curve([[-32, 182], [-46, 228], [46, 228], [32, 182]], 4, .6), RED, 12),
+   S(curve([[-346, 130], [-300, 138], [-274, 130]], 3, .5), GREY, 7), S(curve([[-186, 130], [-110, 160], [-44, 196]], 4, .5), GREY, 7),
+   S(curve([[44, 196], [110, 160], [186, 130]], 4, .5), GREY, 7), S(curve([[274, 130], [300, 138], [346, 130]], 3, .5), GREY, 7)],
 ];
 const fiveByTheTree = groupParts.flat();
 
@@ -149,7 +175,9 @@ const GROUP_CRAYON: Record<Cast, string> = { knurpsi: GREEN, sisi: PINK, halusch
 
 // ---- Staging: one fixed shot of the table, Ježíšek comes in from the right ----
 const TABLE_TOP = 700, PAPER_Y = 738, ACTOR_Y = 548, AS = .85, JEZ_X = 1740, JEZ_S = .85, JEZ_Y = 860 - 305 * JEZ_S;
-const PW = .2, PH = .07, HS = .27, PILE_X = 1600, PILE_Y = 744;
+const PW = .2, PH = .07, HS = .36, PILE_X = 1600, PILE_Y = 744;
+/** Held up: they stand tall and hold the big sheet below their chin, paws on its side edges. */
+const RISE = 150, HOLD_Y = 282, HOLD_X = HS * 500 / AS;
 const CAM = { x: 1190, y: 610, z: 1.25 };
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 const clamp01 = (u: number) => Math.max(0, Math.min(1, u));
@@ -169,6 +197,31 @@ const Envelope = ({ sealed = true, open = 0 }: { sealed?: boolean; open?: number
   {sealed && <circle cx="0" cy="6" r="9" fill="#d8333f" strokeWidth="2"/>}
 </g>;
 
+/** Pen position along the strokes, moving through the gaps between strokes instead of jumping. */
+function penAt(strokes: Stroke[], progress: number): P {
+  const segs: [P, P, boolean][] = [];
+  strokes.forEach((st, si) => {
+    if (si) segs.push([strokes[si - 1]!.pts[strokes[si - 1]!.pts.length - 1]!, st.pts[0]!, false]);
+    for (let i = 1; i < st.pts.length; i++) segs.push([st.pts[i - 1]!, st.pts[i]!, true]);
+  });
+  const lens = segs.map(([a, b, ink]) => Math.hypot(b[0] - a[0], b[1] - a[1]) * (ink ? 1 : .6));
+  const total = lens.reduce((x, y) => x + y, 0);
+  let budget = total * clamp01(progress);
+  for (let i = 0; i < segs.length; i++) {
+    const [a, b] = segs[i]!;
+    if (budget <= lens[i]!) { const u = lens[i]! ? budget / lens[i]! : 0; return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]; }
+    budget -= lens[i]!;
+  }
+  const last = strokes[strokes.length - 1]?.pts;
+  return last?.[last.length - 1] ?? [0, 0];
+}
+/** The paw follows the pen calmly: an average of where the pen was over the last third of a second. */
+function calmPen(strokes: Stroke[], at: (u: number) => number, t: number): P {
+  let x = 0, y = 0;
+  for (let k = 0; k < 8; k++) { const [px, py] = penAt(strokes, at(t - k * .045)); x += px; y += py; }
+  return [x / 8, y / 8];
+}
+
 /** Briefe an Jeschischek: the friends draw their wishes; Ježíšek collects five letters for four friends. */
 export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   const t = frame / film.fps;
@@ -177,7 +230,7 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   const speaker = film.cues[cueIndex]?.speaker as CharacterId | undefined;
 
   // The fifth letter, drawn together right after the last wish: each adds themselves and passes it on.
-  const G0 = e(4) + .25, PART = .78;
+  const G0 = e(4) + .25, PART = .9;
   const groupAt = (u: number) => { const j = Math.min(3, Math.floor((u - G0) / PART)); return { j, local: (u - G0 - j * PART) / PART }; };
   const groupDone = G0 + 4 * PART, sealFifth = groupDone + .1;
   // Ježíšek: walks in as the fifth letter lands on the pile.
@@ -185,18 +238,23 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   const toWorld = (l: P): P => [jx - l[0] * JEZ_S, JEZ_Y + l[1] * JEZ_S];
   const toLocal = (w: P): P => [(jx - w[0]) / JEZ_S, (w[1] - JEZ_Y) / JEZ_S];
   const pickUp = smooth((t - c(6)) / .5);
-  // Recorded line: numbers at 2.4, 3.6, 5.1, 6.0 s and "pět?" at 8.0 s of 10.7 s.
-  const countTimes = [2.4, 3.6, 5.1, 6.0, 8.0].map(s => c(6) + (e(6) - c(6)) * s / 10.7);
+  // Recorded line (8.4 s): numbers at 1.82, 2.66, 3.46, 4.43 s and "pět?" at 5.48 s.
+  const countTimes = [1.82, 2.66, 3.46, 4.43, 5.48].map(s => c(6) + (e(6) - c(6)) * s / 8.4);
   const counted = countTimes.filter(x => t >= x).length;
-  // During Sisi's line he sets four letters down on the pile and opens the fifth; it comes out as he answers.
-  const reach = smooth((t - c(9)) / .3), carry = smooth((t - c(9) - .3) / .55), dropped = t >= c(9) + .85;
-  const grip = smooth((t - c(9) - .95) / .35), opened = smooth((t - c(9) - 1.4) / .5);
-  const slideOut = smooth((t - e(9) + .5) / .6), unfold = smooth((t - e(9) - .1) / .6), envAway = smooth((t - e(9) - .1) / .45);
-
+  // During Sisi's line he sets four letters on the pile and keeps the fifth; as he answers, he pulls the picture out and holds it up high.
+  const A = c(9), B = e(9);
+  const kf = (frames: [number, number][]) => { // smooth keyframes
+    if (t <= frames[0]![0]) return frames[0]![1];
+    for (let i = 1; i < frames.length; i++) { const [t1, v1] = frames[i]!, [t0, v0] = frames[i - 1]!; if (t < t1) return v0 + (v1 - v0) * smooth((t - t0) / (t1 - t0)); }
+    return frames[frames.length - 1]![1];
+  };
+  const kp = (frames: [number, number, number][]): P => [kf(frames.map(f => [f[0], f[1]])), kf(frames.map(f => [f[0], f[2]]))];
+  const setDown = A + .55, opened = smooth((t - A - 1.3) / .5), envDropped = B + .35, unfold = smooth((t - B - .35) / .65);
+  const PIC_S = .38, PIC_CENTER: P = [40, -200];
   // Envelopes on the pile at the table's right end.
   const SLIDE_Y = 757;
   const arrivals = ORDER.map(who => e(WISH[who].cue) + 1.25).concat(sealFifth + .7);
-  const onPile = t < c(6) ? arrivals.filter(a => t >= a).length : !dropped ? 0 : envAway >= 1 ? 5 : 4;
+  const onPile = t < c(6) ? arrivals.filter(a => t >= a).length : t < setDown ? 0 : t < envDropped ? 4 : 5;
 
   const actors = ORDER.map((who, i) => {
     const w = WISH[who], seat = SEATS[who];
@@ -205,44 +263,45 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
     const grab = t < e(w.cue) ? smooth((t - c(w.cue)) / .25) : 0;
     const lift = t < e(w.cue) ? smooth((t - c(w.cue) - .25) / .45) : 0;
     const raise = smooth((t - c(w.cue) - .25) / .45) * (1 - smooth((t - e(w.cue) - .35) / .5));
-    const actorY = ACTOR_Y - 105 * raise;
+    const actorY = ACTOR_Y - RISE * raise;
     const fold = smooth((t - e(w.cue)) / .3), folding = t >= e(w.cue) && t < e(w.cue) + .3;
-    const held: P = [seat, actorY + 200 * AS];
+    const held: P = [seat, actorY + HOLD_Y * AS];
     // The envelope: in both paws, set on the table edge, then pushed along it to the pile.
     const place = smooth((t - e(w.cue) - .3) / .3), slide = smooth((t - e(w.cue) - .6) / .65);
     const envPos: P | undefined = t >= e(w.cue) + .3 && t < e(w.cue) + 1.25
       ? (slide > 0 ? [lerp(seat + 70, PILE_X, slide), lerp(SLIDE_Y, PILE_Y, smooth((slide - .8) / .2))] : [lerp(seat, seat + 70, place), lerp(held[1], SLIDE_Y, place)]) : undefined;
     let hands: Record<string, unknown> = {}, tilt = 0, look = 0;
     const g = groupAt(t), myGroupTurn = t >= G0 && t < groupDone && ORDER[g.j] === who;
-    let drawArm: { paw: P; color?: string } | undefined;
+    let drawArm: { side: 1 | -1; hand: P; color?: string } | undefined;
     if (grab > 0 && lift < 1 || lift >= 1 && t < e(w.cue)) {
       // Reach for the corners of the sheet on the table, then lift it with it.
-      const hx = lerp(118, 150, lift), hy = lift > 0 ? (lerp(PAPER_Y + 20, held[1], lift) - actorY) / AS : lerp(215, (PAPER_Y + 20 - actorY) / AS, grab);
+      const hx = lerp(118, HOLD_X, lift), hy = lift > 0 ? (lerp(PAPER_Y + 20, held[1], lift) - actorY) / AS : lerp(215, (PAPER_Y + 20 - actorY) / AS, grab);
       hands = { leftHand: [-hx, hy] as P, rightHand: [hx, hy] as P };
-    } else if (folding) hands = { leftHand: [-lerp(150, 30, fold), 200] as P, rightHand: [lerp(150, 30, fold), 200] as P };
+    } else if (folding) hands = { leftHand: [-lerp(HOLD_X, 30, fold), HOLD_Y] as P, rightHand: [lerp(HOLD_X, 30, fold), HOLD_Y] as P };
     else if (envPos && slide < .5) { const [ex, ey] = envPos; hands = { rightHand: [(ex - 30 - seat) / AS, (ey - actorY) / AS] as P }; }
     else if (t >= G0 && t < groupDone && g.local > .75 && (ORDER[g.j] === who || ORDER[g.j + 1] === who)) {
       // Passing the shared sheet: the giver pushes it halfway, the next one pulls it over.
       const u = smooth((g.local - .75) / .25), from = SEATS[ORDER[g.j]!], to = SEATS[ORDER[g.j + 1] ?? 'schalinka'], sx = lerp(from, to, u);
       const giver = ORDER[g.j] === who;
       if (giver ? u < .5 : u >= .5) {
-        const paw: P = [sx + (giver ? -55 : 55), PAPER_Y + 4];
-        hands = { rightHand: [(paw[0] - seat) / AS, (paw[1] - actorY) / AS] as P };
-        drawArm = { paw };
+        const paw: P = [sx + (giver ? -55 : 55), PAPER_Y + 4], hand: P = [(paw[0] - seat) / AS, (paw[1] - actorY) / AS];
+        hands = giver ? { rightHand: hand } : { leftHand: hand };
+        drawArm = { side: giver ? 1 : -1, hand };
       }
     } else if (myGroupTurn && g.local <= .75) {
-      const tip = partial(groupParts[g.j]!, clamp01(g.local / .75)).tip ?? [0, 0];
+      const j = g.j, start = G0 + j * PART;
+      const tip = calmPen(groupParts[j]!, u => clamp01((u - start) / (PART * .75)), t);
       const [wx, wy] = onTable(seat, tip, 0);
-      const paw: P = [wx + Math.sin(frame * 1.7) * 3, wy + Math.cos(frame * 2.1) * 3];
-      hands = { rightHand: [(paw[0] - seat) / AS, (paw[1] - actorY) / AS] as P };
-      drawArm = { paw, color: GROUP_CRAYON[who] };
+      const hand: P = [(wx + Math.sin(t * 13) * 2.5 - seat) / AS, (wy + Math.cos(t * 11) * 2 - actorY) / AS];
+      hands = { rightHand: hand };
+      drawArm = { side: 1, hand, color: GROUP_CRAYON[who] };
       tilt = 9;
     } else if (progress > 0 && progress < 1 && t < c(w.cue)) {
-      const tip = partial(w.strokes, progress).tip ?? [0, 0];
+      const tip = calmPen(w.strokes, u => clamp01((u - drawStart) / (drawEnd - drawStart)), t);
       const [wx, wy] = onTable(seat, tip, w.tiltPaper);
-      const paw: P = [wx + Math.sin(frame * 1.9 + i) * 4, wy + Math.cos(frame * 2.3 + i) * 4];
-      hands = { rightHand: [(paw[0] - seat) / AS, (paw[1] - actorY) / AS] as P };
-      drawArm = { paw, color: w.crayon };
+      const hand: P = [(wx + Math.sin(t * 13 + i) * 2.5 - seat) / AS, (wy + Math.cos(t * 11 + i) * 2 - actorY) / AS];
+      hands = { rightHand: hand };
+      drawArm = { side: 1, hand, color: w.crayon };
       tilt = cueIndex === 0 && who !== 'knurpsi' ? 4 : 9;
     } else if (who === 'schalinka' && cueIndex === 7) hands = { rightHand: [150, 70] as P };
     else if (who === 'knurpsi' && cueIndex === 11 && t < e(11) + .6) hands = { rightHand: [190, 40] as P };
@@ -250,7 +309,7 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
       const target = speaker === 'jeschischek' || (t > J0 && cueIndex >= 5) ? JEZ_X : speaker ? SEATS[speaker as Cast] ?? JEZ_X : seat;
       look = target === seat ? 0 : target > seat ? 5 : -5;
     }
-    return { who, i, seat, lift, held, progress, fold, folding, envPos, slide, drawArm, actor:
+    return { who, i, seat, actorY, lift, held, progress, fold, folding, envPos, slide, drawArm, actor:
       <Actor key={who} film={film} frame={frame} freeze={frame + i * 29} id={who} x={seat} y={actorY} scale={AS} shadow={false} arm={70} leftArm={-4}
         {...hands} tilt={lift > .02 ? Math.sin(t * 2) * 3 : tilt} look={look} emotion="happy" outfit={who === 'haluschka' ? 'scarf' : 'everyday'}/> };
   });
@@ -264,28 +323,24 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
     return <g transform={`translate(${sx} ${PAPER_Y}) scale(${PW * fresh} ${PH * fresh})`}><Paper strokes={[...done, ...cur]}/></g>;
   })() : null;
 
-  // Ježíšek's paws and what they hold.
+  // Ježíšek's paws and what they hold. Counting moves each letter from his back paw to his front paw.
   const stack = (n: number) => n > 0 ? <g transform="scale(.75)">{Array.from({ length: n }, (_, k) => <g key={k} transform={`translate(0 ${-k * 9})`}><Envelope/></g>)}</g> : null;
-  const pileLocal = toLocal([PILE_X, PILE_Y - 10]);
-  const envHold: P = [140, 62], pictureHold: P = [205, 172];
+  const pileLocal = toLocal([PILE_X, PILE_Y - 14]);
+  const R = kp([[A, 120, 140], [A + .45, pileLocal[0], pileLocal[1]], [A + .6, pileLocal[0], pileLocal[1]], [A + 1.1, 178, 66], [B - .6, 178, 66], [B, 165, -8], [B + .35, 165, -12], [B + 1, PIC_CENTER[0] + 100, PIC_CENTER[1] + 660 * PIC_S / 2 / JEZ_S - 10]]);
+  const L = kp([[A, 55, 150], [A + .6, 55, 150], [A + 1.1, 104, 66], [B, 104, 66], [B + .35, 120, -12], [B + 1, PIC_CENTER[0] - 100, PIC_CENTER[1] + 660 * PIC_S / 2 / JEZ_S - 10]]);
   let jezHands: Record<string, unknown> = {};
   let fifthEnvelope: P | undefined, picture: { at: P; sx: number; sy: number } | undefined;
-  if (t >= c(6) && t < c(9)) jezHands = { rightHand: [120, lerp(170, 140, pickUp)] as P, leftHand: [55, 150] as P, rightProp: stack(5 - counted), leftProp: stack(counted) };
-  else if (t >= c(9) && !dropped) {
-    // Right paw takes four letters off the stack in the left paw and puts them on the pile.
-    const r: P = carry > 0 ? [lerp(70, pileLocal[0], carry), lerp(145, pileLocal[1], carry)] : [lerp(120, 70, reach), lerp(140, 145, reach)];
-    jezHands = { rightHand: r, leftHand: [55, 150] as P, rightProp: carry > 0 ? stack(4) : null, leftProp: stack(carry > 0 ? 1 : 5) };
-  } else if (dropped && t < e(9) + .1) {
-    fifthEnvelope = toWorld([lerp(55, envHold[0], grip), lerp(150, envHold[1], grip)]);
-    jezHands = { rightHand: [lerp(pileLocal[0], envHold[0] + 48, grip), lerp(pileLocal[1], envHold[1] + 6, grip)] as P, leftHand: [lerp(55, envHold[0] - 48, grip), envHold[1] + 6] as P };
-    if (slideOut > 0) picture = { at: toWorld([envHold[0], envHold[1] - 34 * slideOut]), sx: .09, sy: .06 * slideOut };
-  } else if (t >= e(9) + .1) {
-    const half = lerp(48, 104, unfold) / JEZ_S;
-    const at = toWorld([lerp(envHold[0], pictureHold[0], unfold), lerp(envHold[1] - 34, pictureHold[1], unfold)]);
-    picture = { at, sx: lerp(.09, .2, unfold), sy: lerp(.06, .2, unfold) };
-    const pawY = (at[1] + 6 - JEZ_Y) / JEZ_S, cx = toLocal(at)[0];
-    jezHands = { rightHand: [cx + half, pawY] as P, leftHand: [cx - half, pawY] as P };
-    if (envAway < 1) fifthEnvelope = [lerp(toWorld(envHold)[0], PILE_X, envAway), lerp(toWorld(envHold)[1], PILE_Y - 24, envAway)];
+  if (t >= c(6) && t < A) jezHands = { rightHand: [120, lerp(170, 140, pickUp)] as P, leftHand: [55, 150] as P, rightProp: stack(counted), leftProp: stack(5 - counted) };
+  else if (t >= A && t < setDown) jezHands = { rightHand: R, leftHand: L, rightProp: stack(5) };
+  else if (t >= setDown) {
+    jezHands = { rightHand: R, leftHand: L };
+    if (t < envDropped) { const u = smooth((t - A - .6) / .5); fifthEnvelope = toWorld([lerp(R[0], 141, u), lerp(R[1] - 8, 62, u)]); }
+    if (t >= B && t < envDropped) { const u = smooth((t - B) / .35), from = toWorld([141, 62]); fifthEnvelope = [lerp(from[0], PILE_X, u), lerp(from[1], PILE_Y - 30, u)]; }
+    if (t >= B - .6) {
+      const small: P = [R[0], R[1] - 30];
+      const at = unfold > 0 ? toWorld([lerp(small[0], PIC_CENTER[0], unfold), lerp(small[1], PIC_CENTER[1], unfold)]) : toWorld(small);
+      picture = { at, sx: lerp(.08, PIC_S, unfold), sy: lerp(.055, PIC_S, unfold) };
+    }
   } else if (cueIndex === 8) jezHands = { leftHand: [40, 150] as P };
   const jezEmotion = (cueIndex === 6 && counted >= 5) || cueIndex === 8 ? 'surprised' : 'happy';
   const holdingPicture = unfold > .5;
@@ -310,12 +365,16 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
       })}
       {groupSheet}
       {/* Drawing arms reach over the table top onto the paper */}
-      {actors.map(a => { if (!a.drawArm) return null; const [px, py] = a.drawArm.paw, sh: P = [a.seat + (px < a.seat - 20 ? -62 : 62) * AS, ACTOR_Y + 120 * AS], col = a.drawArm.color;
-        const d = `M${sh[0]} ${sh[1]}Q${(sh[0] + px) / 2 + 22} ${Math.max(sh[1], py) - 10} ${px} ${py}`;
-        return <g key={a.who} strokeLinecap="round">
-          <path d={d} stroke={ink} strokeWidth="34" fill="none"/><path d={d} stroke={FUR[a.who]} strokeWidth="26" fill="none"/>
-          {col && <g transform={`translate(${px - 4} ${py - 4}) rotate(-60)`} stroke={ink} strokeWidth="3"><rect x="0" y="-6" width="52" height="12" rx="4" fill={col}/><path d="M0-6L-14 0 0 6Z" fill="#f3d9b0"/></g>}
-          <ellipse cx={px + 6} cy={py - 2} rx="17" ry="14" fill={FUR[a.who]} stroke={ink} strokeWidth="4"/>
+      {actors.map(a => { if (!a.drawArm) return null;
+        // Exactly the rig's own held arm, redrawn over the table top so it is one continuous arm.
+        const { side, hand: [hx, hy], color: col } = a.drawArm, sh = side * 67;
+        const d = `M${sh} 115Q${(sh + hx) / 2 + side * 22} ${Math.max(145, (115 + hy) / 2 + 36)} ${hx} ${hy}`;
+        return <g key={a.who} transform={`translate(${a.seat} ${a.actorY}) scale(${AS})`} strokeLinecap="round">
+          <path d={d} stroke={ink} strokeWidth="38" fill="none"/><path d={d} stroke={FUR[a.who]} strokeWidth="31" fill="none"/>
+          <g transform={`translate(${hx} ${hy})`} stroke={ink}>
+            {col && <g transform="rotate(-60)" strokeWidth="3"><rect x="4" y="-7" width="58" height="14" rx="5" fill={col}/><path d="M4-7L-12 0 4 7Z" fill="#f3d9b0"/></g>}
+            <ellipse rx="17" ry="18" fill={FUR[a.who]} strokeWidth="4"/><path d="M-10-4q10-6 20 0m-20 8q10-6 20 0" fill="none" strokeWidth="2"/>
+          </g>
         </g>; })}
       {/* Pile, then envelopes on their way along the front edge */}
       {Array.from({ length: onPile }, (_, k) => <g key={k} transform={`translate(${PILE_X + (k % 2 ? 4 : -3)} ${PILE_Y - k * 6}) scale(.6 .3)`}><Envelope/></g>)}
@@ -324,19 +383,19 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
       {/* Pictures held up (paws come from the rig, drawn over the sheet) */}
       {actors.map(a => a.lift > 0 && <g key={a.who}>
         <g transform={sheetTransform([a.seat, PAPER_Y], a.held, a.lift, WISH[a.who].tiltPaper)}><Paper strokes={WISH[a.who].strokes}/></g>
-        {[-1, 1].map(s => <ellipse key={s} cx={a.seat + s * lerp(118, 150, a.lift) * AS} cy={lerp(PAPER_Y + 20, a.held[1], a.lift) + 2} rx="19" ry="16" fill={FUR[a.who]} stroke={ink} strokeWidth="4"/>)}
+        {[-1, 1].map(s => <ellipse key={s} cx={a.seat + s * lerp(118, HOLD_X, a.lift) * AS} cy={lerp(PAPER_Y + 20, a.held[1], a.lift) + 2} rx="19" ry="16" fill={FUR[a.who]} stroke={ink} strokeWidth="4"/>)}
       </g>)}
       {actors.map(a => { const w = WISH[a.who];
         return a.folding && <g key={`f${a.who}`}>
           <g transform={`translate(${a.held[0]} ${a.held[1]}) scale(${lerp(HS, .07, a.fold)} ${lerp(HS, .05, a.fold)})`}><Paper strokes={w.strokes}/></g>
-          {[-1, 1].map(s => <ellipse key={s} cx={a.seat + s * lerp(150, 30, a.fold) * AS} cy={a.held[1] + 2} rx="19" ry="16" fill={FUR[a.who]} stroke={ink} strokeWidth="4"/>)}
+          {[-1, 1].map(s => <ellipse key={s} cx={a.seat + s * lerp(HOLD_X, 30, a.fold) * AS} cy={a.held[1] + 2} rx="19" ry="16" fill={FUR[a.who]} stroke={ink} strokeWidth="4"/>)}
         </g>; })}
       {/* Ježíšek: the picture and the fifth envelope sit behind his paws */}
-      {fifthEnvelope && <g transform={`translate(${fifthEnvelope[0]} ${fifthEnvelope[1]}) scale(${lerp(.9, .6, envAway)} ${lerp(.9, .3, envAway)})`}><Envelope sealed={opened < .2} open={opened * (1 - envAway)}/></g>}
+      {fifthEnvelope && (() => { const away = smooth((t - B) / .35); return <g transform={`translate(${fifthEnvelope[0]} ${fifthEnvelope[1]}) scale(${lerp(.9, .6, away)} ${lerp(.9, .3, away)})`}><Envelope sealed={opened < .2} open={opened * (1 - away)}/></g>; })()}
       {t > J0 && <Actor film={film} frame={frame} id="jeschischek" x={jx} y={JEZ_Y - (walking ? (1 - Math.cos(t * 7)) * 3 : 0)} scale={JEZ_S} flip parcels={2}
         walk={walking} stride={t * 7} {...jezHands} emotion={jezEmotion} look={1} tilt={jezEmotion === 'surprised' ? 6 : holdingPicture ? -3 : 0}/>}
       {picture && <g transform={`translate(${picture.at[0]} ${picture.at[1]}) scale(${picture.sx} ${picture.sy})`}><Paper strokes={fiveByTheTree}/></g>}
-      {unfold > 0 && !!jezHands.rightHand && [jezHands.rightHand as P, jezHands.leftHand as P].map((h, k) => { const [px, py] = toWorld(h);
+      {picture && unfold > 0 && [R, L].map((h, k) => { const [px, py] = toWorld(h);
         return <ellipse key={k} cx={px} cy={py} rx={15} ry={14} fill="#b17a45" stroke={ink} strokeWidth="4"/>; })}
     </g>
   </g>;

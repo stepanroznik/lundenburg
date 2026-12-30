@@ -18,7 +18,7 @@ export const christmasSkits: Skit[] = [
       line('schalinka', 'Já velkou krabici pastelek! Abych mohla nakreslit úplně všechno. I draka. Hlavně draka.'),
       line('haluschka', 'A ja veľmi teplý šál. Taký, do ktorého sa zmestí aj môj nos.', 3.5),
       line('jeschischek', 'Ahoj! Já jsem Jeschischek. Vánoční ježek. Dárky nosím na bodlinkách. Opatrně, žádné mačkání!', 1),
-      line('jeschischek', 'Jé, dopisy! Jeden, dva, tři, čtyři, pět? Vždyť vy jste jen čtyři!', .6),
+      { ...line('jeschischek', 'Jé, dopisy! Jeden, dva, tři, čtyři, pět? Vždyť vy jste jen čtyři!', .6), direction: { speed: 1.05 } },
       line('schalinka', 'Ten pátý je pro tebe!', .6),
       line('jeschischek', 'Pro mě? Vždyť já přece dárky rozvážím.', 1),
       line('sisi', 'Auch ein fleißiger Weihnachtsigel darf einen Wunsch haben.', .8),
