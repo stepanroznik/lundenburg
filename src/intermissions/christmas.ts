@@ -6,7 +6,7 @@ const cast: CharacterId[] = ['knurpsi', 'sisi', 'schalinka', 'haluschka', 'jesch
 const seasonal = { availability: 'christmas' as const };
 export const christmasSkits: Skit[] = [
   { ...seasonal, id: '16-christmas-presents', title: 'Jeschischek und ein Geschenk zu viel', scene: 'christmas-presents', kind: 'silent', cast: ['jeschischek'], seconds: 22,
-    synopsis: 'Der kleine Weihnachtsigel belädt seine Stacheln. Erst als das winzigste Päckchen wieder unten liegt, klappt der Abflug. Eine stumme Weihnachtsgeschichte.', lines: [] },
+    synopsis: 'Der Weihnachtsigel wirft Päckchen um Päckchen auf seine Stacheln, bis ihm beim winzigsten die Knie einknicken. Erst ohne das kleine Päckchen hebt er ab und holt es sich im Flug zurück. Eine stumme Weihnachtsgeschichte.', lines: [] },
   { ...seasonal, id: '17-christmas-fireplace', title: 'Weihnachten am Kamin', scene: 'christmas-fireplace', kind: 'silent', cast, seconds: 20,
     synopsis: 'Knurpsi, Sisi, Schalinka, Haluschka und Jeschischek machen es sich bei knisterndem Feuer und funkelndem Weihnachtsbaum gemütlich. Eine stille Weihnachtspause.', lines: [] },
   { ...seasonal, id: '18-christmas-letters', title: 'Briefe an Jeschischek', scene: 'christmas-letters', kind: 'voiced', cast, lead: 1.5, tail: 3,

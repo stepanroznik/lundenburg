@@ -1,12 +1,11 @@
 import type { Film } from '../model.js';
 import type { CharacterId } from '../../characters/types.js';
 import { Gift } from '../../characters/ChristmasProps.js';
-import { hedgehogParcels } from '../../characters/Hedgehog.js';
 import { Actor } from './Actor.js';
-import { Outdoor, smooth, ink } from './Scenery.js';
-import { mix } from './Motion.js';
+import { Presents } from './Presents.js';
+import { smooth, ink } from './Scenery.js';
 import { europe } from './Europe.js';
-import { christmasMapBeats, christmasMapCue, parcelStarts, type ChristmasMapMark } from '../christmas-timing.js';
+import { christmasMapBeats, christmasMapCue, type ChristmasMapMark } from '../christmas-timing.js';
 
 export function Star({ x=0, y=0, size=1, rotate=0 }: {x?:number;y?:number;size?:number;rotate?:number}) {
   return <g transform={`translate(${x} ${y}) scale(${size}) rotate(${rotate})`}><path d="M0-28L8-9 29-9 13 5 19 26 0 14-19 26-13 5-29-9-8-9Z" fill="#fdbf11" stroke="#ae9153" strokeWidth="3"/></g>;
@@ -103,41 +102,6 @@ function Fireplace({film,frame}:{film:Film;frame:number}) {
       {[-190,-95,0,95,190].map((x,i)=><g key={x} transform={`translate(${x} -52)`}><path d="M-22-24H22V14Q22 26 10 26H-10Q-22 26-22 14Z" fill={['#e2a9bf','#a9e5f5','#fdbf11','#79c718','#fb6580'][i]}/><path d="M22-12q18 0 18 14t-18 12" fill="none" strokeWidth="5"/>
         <path d={`M${-6+i%2*6}-34q-12-18 0-34t2-30`} fill="none" stroke="#fff" strokeWidth="5" opacity={.35+.25*Math.sin(frame/12+i)} transform={`translate(${Math.sin(frame/18+i)*5} ${-((frame*.6+i*9)%14)})`}/></g>)}</g>
   </g>;
-}
-function Presents({ film, frame }: {film:Film;frame:number}) {
-  const t=frame/film.fps, liftStarts=parcelStarts,x=875,y=535,scale=1.05;
-  const flying=Math.max(0,(t-17)/1.1),dy=-1250*Math.min(1,flying*flying);
-  const trying=t>=11&&t<14, removing=t>=14&&t<16;
-  const gesture=liftStarts.some(start=>t>=start&&t<start+1.6)||removing;
-  return <><Outdoor season="winter" frame={frame}/>
-    {/* Christmas Eve dusk over the shared winter set: deep sky, first stars, a warm cottage. */}
-    <linearGradient id="presents-dusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1d3d66" stopOpacity=".92"/><stop offset=".55" stopColor="#5d6f9c" stopOpacity=".55"/><stop offset=".8" stopColor="#f0b58a" stopOpacity=".12"/></linearGradient>
-    <rect width="1920" height="1080" fill="url(#presents-dusk)"/>
-    <circle cx="1510" cy="185" r="95" fill="#fff3c4" opacity=".18"/><circle cx="1510" cy="185" r="62" fill="#fff3c4"/>
-    {Array.from({length:16},(_,i)=><circle key={i} cx={(i*263+80)%1900} cy={40+(i*97)%300} r={2+i%3} fill="#fff6d0" opacity={.4+.6*Math.sin(frame/15+i*1.9)**2}/>)}
-    <g transform="translate(1660 700)" stroke={ink} strokeWidth="4"><path d="M-110 120V-10L0-90 110-10V120Z" fill="#9c6b4f"/><path d="M-135 0L0-110 135 0" fill="none" stroke="#f6f6f6" strokeWidth="22"/>
-      <rect x="-60" y="10" width="54" height="54" rx="6" fill="#ffd27a"/><rect x="18" y="40" width="44" height="80" rx="6" fill="#5d3b2c"/>
-      <circle cx="-33" cy="37" r="70" fill="#ffd27a" opacity=".18" stroke="none"/></g>
-    <g stroke={ink} strokeWidth="5"><path d="M1190 811l-22 100m355-100l22 100" stroke="#956345" strokeWidth="22"/>
-      <rect x="1140" y="795" width="435" height="32" rx="10" fill="#c29567"/><path d="M1170 810H1547" stroke="#e7c99d" strokeWidth="4"/></g>
-    <Actor film={film} frame={frame} id="jeschischek" x={x} y={y+dy} scale={scale} parcels={0} shadow={flying===0}
-      rightHand={gesture?[118,125]:[97,163]} tilt={trying?-6:gesture?-3:0}
-      wingFlap={trying||flying>0?Math.sin(frame/(flying>0?1.5:3)):0}
-      emotion={trying?'thinking':flying>0?'surprised':'happy'} look={gesture?6:0}/>
-    {hedgehogParcels.map((p,i)=>{
-      const start=liftStarts[i]!, progress=smooth((t-start)/1.6), taking=i===3&&t>=14;
-      const from:[number,number]=[1205+i*95,795-p.size*28*scale],to:[number,number]=[x+p.x*scale,y+p.y*scale];
-      const move=taking?smooth((t-14)/1.6):progress;
-      const pos=taking?mix(to,from,move):mix(from,to,move);
-      const arc=-155*Math.sin(Math.PI*move);
-      const attached=progress===1&&!taking;
-      return <g key={i} transform={`translate(${pos[0]} ${pos[1]+arc+(attached?dy:0)})`}>
-        <Gift size={p.size*scale} color={p.color}/>
-        {move>0&&move<1&&[0,1,2].map(n=><Star key={n} x={-32+n*31} y={45+n%2*14} size={.14} rotate={frame*2+n*50}/>)}
-      </g>;
-    })}
-    {t>17&&t<19&&[0,1,2].map(j=><Star key={j} x={x+j*44-44} y={840-Math.min(1,flying)*190+j*30} size={.45} rotate={frame*2}/>)}
-  </>;
 }
 function Wish({index}: {index:number}) {
   return <g stroke={ink} strokeWidth="5" fill="none">{index===0?<><path d="M-110 35H105M-95 18V-29H35V18M35 18V-65H99V18M-74-30V-67H-49V-30" fill="#bf8b59"/>{[-65,10,74].map(x=><circle key={x} cx={x} cy="27" r="22" fill="#fd6f04"/>)}</>:index===1?<><rect x="-102" y="-27" width="204" height="87" rx="12" fill="#e2a9bf"/><path d="M-102-27L-68-88H137L102-27Z" fill="#f1cadd"/><path d="M-20-40V-98l40-8v54" stroke="#004f4f" strokeWidth="8"/><circle cx="-31" cy="-37" r="13" fill="#004f4f"/><circle cx="9" cy="-49" r="13" fill="#004f4f"/></>:index===2?<>{[-2,-1,0,1,2].map((n)=><g key={n} transform={`translate(${n*34} 0)`}><path d="M-12 60V-60L0-84 12-60V60Z" fill={['#fb1143','#fd6f04','#fdbf11','#79c718','#02aafd'][n+2]}/><path d="M-12-60H12"/></g>)}</>:<><path d="M-104-50Q0 4 100-50V-3Q0 53-104-3ZM36 28L21 99 77 110 91 12" fill="#c26b6f"/><path d="M25 87L81 99M-72-34v29M-35-20V9M8-16v32M50-24V8" stroke="#fff0bf"/></>}</g>;

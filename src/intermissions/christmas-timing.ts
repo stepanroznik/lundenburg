@@ -2,7 +2,19 @@ import type { Film } from './model.js';
 
 // Contacts follow the locked, cached performances (word alignment reviewed).
 // Keep Foley and the illustrated action on the same timeline.
-export const parcelStarts = [1, 3.4, 5.8, 8.2] as const;
+export const parcelStarts = [1.6, 3.7, 5.8, 7.9] as const;
+
+/** "Ein Geschenk zu viel": one shared beat sheet for the drawing and its Foley (seconds). */
+export const presentsBeats = {
+  step: .5, reach: .4, lift: .35, windUp: .2, flick: .1, flight: .5,
+  /** Each gift lands on his spines this long after its start. */
+  landAfter: 2.05,
+  buckle: 10,
+  tries: [11.1, 12.8] as const,
+  lookUp: 14.5, lean: 14.95, catch: 15.6, setDown: 16.05, placed: 16.55,
+  crouch: 16.75, launch: 17.1, gone: 17.65,
+  dive: 18.35, grab: 19.3, rise: 19.42, away: 20.5,
+} as const;
 
 /** Map chapters start at these lines; looked up by text so script edits cannot shift the art. */
 export const christmasMapMarks = {
