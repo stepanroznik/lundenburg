@@ -9,6 +9,7 @@ import { readBumpers } from './schedule.js';
 import { readRotationLibrary } from './intermissions/rotation.js';
 import { assertMediaStorage } from './media-storage.js';
 import { acquireWeatherLock } from './weather/lock.js';
+import { weatherRendering } from './weather/rendering.js';
 import { cachedLoudness, prepareLoudness } from './loudness.js';
 
 interface Asset { id: string; path: string; kind: 'ad' | 'generated' | 'programme' }
@@ -34,7 +35,7 @@ function inventory(config: AppConfig, db: LkpDatabase, now: number): Asset[] {
 }
 
 export async function maintainLoudness(config: AppConfig, db: LkpDatabase, options: {
-  report?: boolean; adsOnly?: boolean; generatedOnly?: boolean; limit?: number; minutes?: number;
+  report?: boolean; adsOnly?: boolean; generatedOnly?: boolean; limit?: number; minutes?: number; weather?: () => boolean;
 }, log: (data: Record<string, unknown>) => void): Promise<void> {
   const now = Date.now();
   assertMediaStorage(config);
@@ -45,6 +46,8 @@ export async function maintainLoudness(config: AppConfig, db: LkpDatabase, optio
     log({ assets: rows.length, ready: rows.filter(row => row.loudness).length, items: rows });
     return;
   }
+  const weather = options.weather ?? weatherRendering;
+  if (weather()) { log({ status: 'waiting', reason: 'A weather edition is being made' }); return; }
   const policy = loadAcquisitionConfig(config);
   const until = now + (options.minutes ?? 20) * 60_000;
   const guard = new BroadcastGuard(config, db, policy, until);
@@ -55,12 +58,16 @@ export async function maintainLoudness(config: AppConfig, db: LkpDatabase, optio
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   try {
     for (const item of items) {
-      if (stopping || Date.now() >= until || completed >= (options.limit ?? Infinity)) break;
+      if (stopping || weather() || Date.now() >= until || completed >= (options.limit ?? Infinity)) break;
       if (cachedLoudness(item.path, config)) { cached++; continue; }
       try {
         const measurement = await prepareLoudness(item.path, config, {
           reserveBytes: policy.reserveBytes,
-          guard: () => { if (stopping) throw new Deferred('Loudness job stopping'); guard.check(item.path); },
+          guard: () => {
+            if (stopping) throw new Deferred('Loudness job stopping');
+            if (weather()) throw new Deferred('A weather edition is being made');
+            guard.check(item.path);
+          },
         });
         completed++;
         log({ id: item.id, kind: item.kind, status: 'ready', measurement });

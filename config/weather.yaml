@@ -1,8 +1,10 @@
 timezone: Europe/Prague
 # Local validity windows, not fixed broadcast times. The scheduler chooses a boundary.
 starts: { morning: 6, afternoon: 15, evening: 18 }
-generationLeadMinutes: 60
-maxForecastAgeMinutes: 120
+# An edition may be started this long before its window opens. Rendering takes
+# up to about 65 minutes on the one core that the broadcast leaves free.
+generationLeadMinutes: 120
+maxForecastAgeMinutes: 150
 model: eleven_multilingual_v2
 loudnessLufs: -18
 truePeakDb: -2
