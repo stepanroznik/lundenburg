@@ -18,3 +18,9 @@ export function weatherRendering(groups: string[] = services): boolean {
     catch { return false; } // systemd removes the group when the service ends.
   });
 }
+
+/** Wait until no edition is being made, but never longer than the limit. */
+export async function waitForWeather(rendering: () => boolean = weatherRendering, everyMs = 20_000, limitMs = 2 * 3_600_000): Promise<void> {
+  const until = Date.now() + limitMs;
+  while (rendering() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, everyMs));
+}

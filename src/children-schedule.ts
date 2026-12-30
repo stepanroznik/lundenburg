@@ -465,6 +465,8 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       if (before===cursor) throw new Error('Children compiler made no progress');
     }
   };
+  // A slot ending within the tolerance of the exact end must meet that end, not run past it.
+  const bounded=(at:number)=>at>=endMs-toleranceMs?endMs:at;
   while(cursor<endMs) {
     const local=DateTime.fromMillis(cursor,{zone}), date=local.toISODate()!, midnight=local.startOf('day');
     const slots=c.slots.filter(s=>!s.weekdays || s.weekdays.includes(local.weekday)).map(s=>({...s,start:midnight.set({hour:Number(s.time.slice(0,2)),minute:Number(s.time.slice(3))}).toMillis()})).sort((a,b)=>a.start-b.start);
@@ -472,9 +474,9 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     // A slot already in progress at a safe rebuild boundary is left to flexible programming.
     const active=slots.find(s=>!consumed.has(key(s.time)) && Math.abs(s.start-cursor)<=toleranceMs);
     const next=slots.find(s=>!consumed.has(key(s.time)) && s.start>cursor+toleranceMs);
-    if (!active) { const until=Math.min(endMs,next?.start ?? local.plus({days:1}).startOf('day').toMillis());fill(until,'flexible',date,undefined,until===endMs);continue; }
+    if (!active) { const until=bounded(next?.start ?? local.plus({days:1}).startOf('day').toMillis());fill(until,'flexible',date,undefined,until===endMs);continue; }
     consumed.add(key(active.time));
-    const until=Math.min(endMs,active.start+active.minutes*60_000);
+    const until=bounded(active.start+active.minutes*60_000);
     const fillSlot=(showId?:string)=>fill(until,active.time,date,showId,until===endMs);
     if(active.showId==='lkp-weather') {
       const first=result.length;fillSlot();

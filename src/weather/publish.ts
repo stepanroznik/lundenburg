@@ -38,9 +38,11 @@ export function publishWeather(meta: ProgrammeMetadata, db: LkpDatabase, config:
     preserveEpgIdentities(rows,retained,prefix);
     const errors=validateTimeline([...rows,...retained.slice(0,1)]);
     if(errors.length) throw new Error('Weather window replacement would invalidate the clock');
+    if(retained[0])db.makeScheduleRoom(boundary.sequence,rows.length,retained[0].id);
+    const before=JSON.stringify(window);
     db.db.transaction(()=>{
-      if(JSON.stringify(db.listSchedule(boundary.startsAtMs,bounds.lastMs+1))!==JSON.stringify(future)) throw new Error('Schedule changed during weather publication');
-      db.replaceSchedule(boundary.sequence,rows,retained[0]?.sequence);
+      if(JSON.stringify(db.listSchedule(boundary.startsAtMs,windowEnd))!==before) throw new Error('Schedule changed during weather publication');
+      db.replaceSchedule(boundary.sequence,rows,retained[0]?.id);
     }).immediate();
     fs.writeFileSync(path.join(path.dirname(meta.mediaPath),'scheduled.json'),JSON.stringify({entry:weather,database:config.storage.database},null,2));
     return weather;
