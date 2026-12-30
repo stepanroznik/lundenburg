@@ -194,7 +194,7 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
   const slideOut = smooth((t - e(9) + .5) / .6), unfold = smooth((t - e(9) - .1) / .6), envAway = smooth((t - e(9) - .1) / .45);
 
   // Envelopes on the pile at the table's right end.
-  const SLIDE_Y = 768;
+  const SLIDE_Y = 757;
   const arrivals = ORDER.map(who => e(WISH[who].cue) + 1.25).concat(sealFifth + .7);
   const onPile = t < c(6) ? arrivals.filter(a => t >= a).length : !dropped ? 0 : envAway >= 1 ? 5 : 4;
 
@@ -214,14 +214,23 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
       ? (slide > 0 ? [lerp(seat + 70, PILE_X, slide), lerp(SLIDE_Y, PILE_Y, smooth((slide - .8) / .2))] : [lerp(seat, seat + 70, place), lerp(held[1], SLIDE_Y, place)]) : undefined;
     let hands: Record<string, unknown> = {}, tilt = 0, look = 0;
     const g = groupAt(t), myGroupTurn = t >= G0 && t < groupDone && ORDER[g.j] === who;
-    let drawArm: { paw: P; color: string } | undefined;
+    let drawArm: { paw: P; color?: string } | undefined;
     if (grab > 0 && lift < 1 || lift >= 1 && t < e(w.cue)) {
       // Reach for the corners of the sheet on the table, then lift it with it.
       const hx = lerp(118, 150, lift), hy = lift > 0 ? (lerp(PAPER_Y + 20, held[1], lift) - actorY) / AS : lerp(215, (PAPER_Y + 20 - actorY) / AS, grab);
       hands = { leftHand: [-hx, hy] as P, rightHand: [hx, hy] as P };
     } else if (folding) hands = { leftHand: [-lerp(150, 30, fold), 200] as P, rightHand: [lerp(150, 30, fold), 200] as P };
     else if (envPos && slide < .5) { const [ex, ey] = envPos; hands = { rightHand: [(ex - 30 - seat) / AS, (ey - actorY) / AS] as P }; }
-    else if (myGroupTurn && g.local <= .75) {
+    else if (t >= G0 && t < groupDone && g.local > .75 && (ORDER[g.j] === who || ORDER[g.j + 1] === who)) {
+      // Passing the shared sheet: the giver pushes it halfway, the next one pulls it over.
+      const u = smooth((g.local - .75) / .25), from = SEATS[ORDER[g.j]!], to = SEATS[ORDER[g.j + 1] ?? 'schalinka'], sx = lerp(from, to, u);
+      const giver = ORDER[g.j] === who;
+      if (giver ? u < .5 : u >= .5) {
+        const paw: P = [sx + (giver ? -55 : 55), PAPER_Y + 4];
+        hands = { rightHand: [(paw[0] - seat) / AS, (paw[1] - actorY) / AS] as P };
+        drawArm = { paw };
+      }
+    } else if (myGroupTurn && g.local <= .75) {
       const tip = partial(groupParts[g.j]!, clamp01(g.local / .75)).tip ?? [0, 0];
       const [wx, wy] = onTable(seat, tip, 0);
       const paw: P = [wx + Math.sin(frame * 1.7) * 3, wy + Math.cos(frame * 2.1) * 3];
@@ -301,11 +310,11 @@ export function LetterScene({ film, frame }: { film: Film; frame: number }) {
       })}
       {groupSheet}
       {/* Drawing arms reach over the table top onto the paper */}
-      {actors.map(a => { if (!a.drawArm) return null; const sh: P = [a.seat + 62 * AS, ACTOR_Y + 120 * AS], [px, py] = a.drawArm.paw, col = a.drawArm.color;
+      {actors.map(a => { if (!a.drawArm) return null; const [px, py] = a.drawArm.paw, sh: P = [a.seat + (px < a.seat - 20 ? -62 : 62) * AS, ACTOR_Y + 120 * AS], col = a.drawArm.color;
         const d = `M${sh[0]} ${sh[1]}Q${(sh[0] + px) / 2 + 22} ${Math.max(sh[1], py) - 10} ${px} ${py}`;
         return <g key={a.who} strokeLinecap="round">
           <path d={d} stroke={ink} strokeWidth="34" fill="none"/><path d={d} stroke={FUR[a.who]} strokeWidth="26" fill="none"/>
-          <g transform={`translate(${px - 4} ${py - 4}) rotate(-60)`} stroke={ink} strokeWidth="3"><rect x="0" y="-6" width="52" height="12" rx="4" fill={col}/><path d="M0-6L-14 0 0 6Z" fill="#f3d9b0"/></g>
+          {col && <g transform={`translate(${px - 4} ${py - 4}) rotate(-60)`} stroke={ink} strokeWidth="3"><rect x="0" y="-6" width="52" height="12" rx="4" fill={col}/><path d="M0-6L-14 0 0 6Z" fill="#f3d9b0"/></g>}
           <ellipse cx={px + 6} cy={py - 2} rx="17" ry="14" fill={FUR[a.who]} stroke={ink} strokeWidth="4"/>
         </g>; })}
       {/* Pile, then envelopes on their way along the front edge */}
