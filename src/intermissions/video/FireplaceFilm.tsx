@@ -11,9 +11,9 @@ const seats = [-1.5, -.5, .5, 1.5].map(n => SOFA_X + n * SPACING);
 const cast: CharacterId[] = ['knurpsi', 'sisi', 'schalinka', 'haluschka'];
 const FUR: Record<string, string> = { knurpsi: '#b97844', sisi: '#ffffff', schalinka: '#77ad82', haluschka: '#fffaf0' };
 /** Cast and Ježíšek at nearly the same scale, so the friends don't tower over him. */
-const CS = .9, JEZ_S = 1;
+const CS = .9, JEZ_S = .95;
 /** Hem rests just on the seat; the standing legs are clipped off and only the knees show. */
-const HEM = SEAT_TOP + 8, ACTOR_Y = HEM - 265 * CS, CHEST = ACTOR_Y + 178 * CS;
+const HEM = SEAT_TOP + 8, ACTOR_Y = HEM - 265 * CS, CHEST = ACTOR_Y + 146 * CS;
 const CHAIR_X = 1880, CHAIR_W = 220, JEZ_FLOOR_Y = 893 - 305 * JEZ_S, JEZ_SEAT_Y = HEM + 2 - 265 * JEZ_S;
 
 function key(t: number, frames: [number, number][]): number {
@@ -109,7 +109,7 @@ export function Room({ frame, flicker }: { frame: number; flicker: number }) {
     {/* A framed picture above the sofa */}
     <g transform={`translate(${SOFA_X} 190)`} stroke={ink} strokeWidth="5"><rect x="-120" y="-80" width="240" height="160" rx="8" fill="#e9d4af"/><rect x="-100" y="-62" width="200" height="124" fill="#cfe3e6"/>
       <path d="M-100 40Q-40 0 10 30T100 20V62H-100Z" fill="#f7fbfb"/><path d="M-30 40L0-30 30 40Z" fill="#347c61"/><Star x={0} y={-36} size={.35}/></g>
-    {/* Fireplace on the left with stockings and garland */}
+    {/* Fireplace on the left with a garland */}
     <g transform="translate(240 450)" stroke={ink} strokeWidth="5">
       <rect x="-250" y="-100" width="500" height="510" rx="14" fill="#c9a07f"/>
       <g stroke="#a98262" strokeWidth="3" fill="none">{[-30, 50, 130, 210, 290].map(y => <path key={y} d={`M-248 ${y}H248`}/>)}</g>
@@ -119,8 +119,6 @@ export function Room({ frame, flicker }: { frame: number; flicker: number }) {
       <rect x="-285" y="-125" width="570" height="48" rx="10" fill="#efd8bb"/>
       <path d="M-245-102Q-120-52 0-102T245-102" fill="none" stroke="#3c8264" strokeWidth="22"/>
       {[-180, -90, 0, 90, 180].map((x, i) => <circle key={x} cx={x} cy={-76 + (i % 2) * 12} r="9" fill={['#fdbf11', '#fb6580'][i % 2]} opacity={.55 + .45 * Math.sin(frame / 13 + i) ** 2} stroke="none"/>)}
-      {(['#b97844', '#f5f5f5', '#77ad82', '#fffaf0', '#bf343e'] as const).map((c, i) => <g key={i} transform={`translate(${-200 + i * 100} -78) rotate(${Math.sin(frame / 50 + i) * 2})`}>
-        <path d="M-18 0V70Q-18 92 8 94H32Q45 92 43 79Q41 67 20 67H16V0Z" fill={c}/><rect x="-22" y="-4" width="42" height="18" rx="6" fill="#fff0cf"/></g>)}
     </g>
     <radialGradient id="sofa-firelight" cx="240" cy="700" r="1500" gradientUnits="userSpaceOnUse"><stop offset="0" stopColor="#ffb760" stopOpacity={.5 * flicker}/><stop offset=".5" stopColor="#ff9a4a" stopOpacity={.16 * flicker}/><stop offset="1" stopColor="#ff9a4a" stopOpacity="0"/></radialGradient>
   </>;
@@ -240,9 +238,9 @@ export function Fireplace({ film, frame }: { film: Film; frame: number }) {
     <Armchair part="front"/>
     {!seated && jezisek}
     {ownBlanket > 0 && <g opacity={Math.min(1, ownBlanket * 2)} transform={`translate(${CHAIR_X - 8} ${SEAT_TOP + 26 + (1 - ownBlanket) * 50})`} stroke={ink} strokeWidth="4">
-      <path d="M-104-86Q0-104 104-86L114 70Q0 84-114 70Z" fill="#c0504a"/>
-      <g stroke="#f1d39a" strokeWidth="7" opacity=".55">{[-60, -10, 40, 85].map(x => <path key={x} d={`M${x} -94V74`}/>)}<path d="M-110-10H110"/></g>
-      <path d="M-104-78Q0-96 104-78" fill="none" stroke="#fff0cf" strokeWidth="10"/>
+      <path d="M-104-108Q0-126 104-108L114 70Q0 84-114 70Z" fill="#c0504a"/>
+      <g stroke="#f1d39a" strokeWidth="7" opacity=".55">{[-60, -10, 40, 85].map(x => <path key={x} d={`M${x} -116V74`}/>)}<path d="M-110-10H110"/></g>
+      <path d="M-104-100Q0-118 104-100" fill="none" stroke="#fff0cf" strokeWidth="10"/>
     </g>}
     <rect x="-400" y="-200" width="2800" height="1500" fill="url(#sofa-firelight)"/>
   </g>;
