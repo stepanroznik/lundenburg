@@ -1,10 +1,11 @@
 import { Command } from 'commander';
 import { loadConfig } from './config.js';
 import { LkpDatabase } from './database.js';
-import { preparedSubtitleTracks, preparedSplicedSubtitleTracks, earlierCaptionText, prepareSubtitle, prepareSplicedSubtitle, sourceSubtitleCuts, textSubtitleTracks } from './subtitles.js';
+import { earlierCaptionText, prepareSubtitle, prepareSplicedSubtitle, sourceSubtitleCuts, textSubtitleTracks } from './subtitles.js';
 import { withAuditedSponsorTimelines } from './sponsor-timeline.js';
 import { prepareTeletextSubtitle } from './teletext-subtitles.js';
 import { captionSources } from './scheduled-captions.js';
+import { scheduledCaptions } from './missing-captions.js';
 import type { SponsorCut } from './acquisition/sponsorblock.js';
 import type { ScheduleEntry } from './types.js';
 
@@ -64,28 +65,11 @@ program.command('check').description('list scheduled captions that this renderer
   const config = loadConfig(), db = new LkpDatabase(config.storage.database);
   try {
     const media = new Map(withAuditedSponsorTimelines(db.listMedia(), config).map(item => [item.id, item]));
-    const seen = new Set<string>(), missing: object[] = [];
-    let tracks = 0;
-    for (const entry of db.listSchedule(Date.now() - 86400000, Date.now() + options.days * 86400000)) {
-      if (entry.endsAtMs < Date.now()) continue;
-      for (const source of captionSources(entry)) {
-        const key = JSON.stringify([source.mediaPath, source.cuts]);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        // Same choice as playout: the catalogue's tracks if it has this very file.
-        const known = media.get(source.mediaId);
-        const item = known && (known.mediaPath === source.mediaPath ? known : { ...known, mediaPath: source.mediaPath, subtitles: source.subtitles ?? known.subtitles });
-        const piece = { ...entry, mediaPath: source.mediaPath };
-        const ready = new Set((source.cuts ? preparedSplicedSubtitleTracks(piece, item, config, source.cuts) : preparedSubtitleTracks(piece, item, config)).map(track => track.language));
-        for (const { language } of textSubtitleTracks(piece, item)) {
-          tracks++;
-          if (!ready.has(language)) missing.push({ mediaId: source.mediaId, show: entry.showTitle, episode: item?.episodeTitle, language,
-            startsAt: new Date(entry.startsAtMs).toISOString(), cut: Boolean(source.cuts) });
-        }
-      }
-    }
+    const captions = scheduledCaptions(db.listSchedule(Date.now() - 86400000, Date.now() + options.days * 86400000).filter(entry => entry.endsAtMs >= Date.now()), media, config);
+    const missing = captions.flatMap(row => row.missing.map(language => ({ mediaId: row.mediaId, show: row.entry.showTitle, episode: row.item?.episodeTitle, language,
+      startsAt: new Date(row.entry.startsAtMs).toISOString(), cut: Boolean(row.cuts) })));
     for (const item of missing) console.log(JSON.stringify(item));
-    console.log(JSON.stringify({ days: options.days, files: seen.size, tracks, missing: missing.length }));
+    console.log(JSON.stringify({ days: options.days, files: captions.length, tracks: captions.reduce((sum, row) => sum + row.languages.length, 0), missing: missing.length }));
     if (missing.length) process.exitCode = 1;
   } finally { db.close(); }
 });

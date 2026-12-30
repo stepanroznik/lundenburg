@@ -9,6 +9,7 @@ import { enrichSubtitles, publisherSubtitleSources, validateSrt } from '../src/a
 import { subtitleBudget, subtitleProviderError } from '../src/acquisition/subtitle-maintenance.js';
 import { SubtitleHttpError, subtitleRetryAt } from '../src/acquisition/subtitle-network.js';
 import { loadAcquisitionConfig, type Candidate } from '../src/acquisition/model.js';
+import { scheduledCaptions } from '../src/missing-captions.js';
 import { readTeletextSubtitle } from '../src/teletext-subtitles.js';
 import { validateSidecar } from '../src/acquisition/subtitle-text.js';
 import { config, item } from './helpers.js';
@@ -65,6 +66,65 @@ test('subtitle backfill visits unsubscribed library assets, rejects bad timing, 
     assert.equal(db.db.prepare('SELECT COUNT(*) FROM subtitle_tracks').pluck().get(), 2);
     assert.equal((await service.run({ subtitleBackfill: { limit: 25, localOnly: true } })).assetsVisited, 0);
     assert.equal((service.subtitleReport(true) as { checked: number; readyTeletext: number }).checked, 1);
+  } finally { dispose(); }
+});
+
+/** Stands in for the compiled subtitle renderer and the check of its output. */
+function fakeRenderer(app: ReturnType<typeof config>): void {
+  const renderer = path.join(app.projectRoot, 'runtime/tools/dvb-subtitles/render'), probe = path.join(app.projectRoot, 'ffprobe');
+  fs.mkdirSync(path.dirname(renderer), { recursive: true });
+  fs.writeFileSync(renderer, `#!/bin/sh\n[ "$1" = --verify ] && echo '{"nonempty":1,"maxDepth":4}' || cp "$1" "$2"\n`, { mode: 0o755 });
+  fs.writeFileSync(probe, `#!/bin/sh\necho '{"streams":[{"codec_name":"dvb_subtitle","tags":{"language":"deu"}}]}'\n`, { mode: 0o755 });
+  app.media.ffprobe = probe;
+}
+
+test('captions missing for the next 14 days are prepared first, soonest first, even when their check is not due', async () => {
+  const { app, db, service, dispose } = fixture();
+  fakeRenderer(app);
+  try {
+    const day = 86_400_000, media = ['new', 'far', 'later', 'soon'].map((name, index) => {
+      const mediaPath = path.join(app.media.root, `${name}.mkv`), sidecar = path.join(app.media.root, `${name}.de.srt`);
+      fs.writeFileSync(mediaPath, name); fs.writeFileSync(sidecar, caption);
+      return { ...item(name, index + 1, 9000), id: name, mediaPath, technical: name === 'new' ? { acquisition: { acquiredAt: Date.now() } } : {},
+        subtitles: [{ language: 'de', kind: 'sidecar' as const, codec: 'subrip', path: sidecar, syncStatus: 'unknown' as const }] };
+    });
+    db.upsertMedia(media);
+    const cuts = [{ startMs: 3000, endMs: 4000 }];
+    db.insertSchedule(([['soon', 1], ['later', 5], ['far', 30]] as const).map(([name, days], index) => ({ id: `entry-${name}`, sequence: index, mediaId: name, showId: name,
+      showTitle: name, episodeTitle: name, description: name, startsAtMs: Date.now() + days * day, endsAtMs: Date.now() + days * day + 9000, durationMs: 9000,
+      mediaPath: path.join(app.media.root, `${name}.mkv`), audioLanguage: 'de', subtitleLanguages: ['de'],
+      ...(name === 'soon' ? { playoutPlan: { version: 1 as const, segments: [{ type: 'content' as const, mediaId: name, mediaPath: path.join(app.media.root, `${name}.mkv`),
+        fromMs: 0, toMs: 3000, durationMs: 3000, spliceSource: true, spliceCuts: cuts }] } } : {}) })) as never);
+    // Both were checked just now, so without the schedule they would wait a week.
+    for (const name of ['soon', 'later']) db.db.prepare('INSERT INTO acquisition_state(key,value) VALUES(?,?)')
+      .run(`subtitle-backfill-v1:${name}`, JSON.stringify({ localCheckedAt: Date.now(), nextLocalAt: Date.now() + 7 * day, validationRevision: 3 }));
+    const missing = () => scheduledCaptions(db.listSchedule(Date.now(), Date.now() + 14 * day), new Map(db.listMedia().map(row => [row.id, row])), app)
+      .filter(row => row.missing.length).map(row => row.mediaId);
+    const visited = () => (db.db.prepare("SELECT key FROM acquisition_state WHERE key LIKE 'subtitle-backfill-v1:%'").pluck().all() as string[]).map(key => key.split(':')[1]).sort();
+    assert.deepEqual(missing(), ['soon', 'later']);
+    const run = () => service.run({ subtitleBackfill: { limit: 1, localOnly: true } });
+    assert.equal((await run()).remainingScheduled, 1);
+    assert.deepEqual(missing(), ['later'], 'the planned edit of the soonest programme is ready');
+    assert.equal((await run()).remainingScheduled, 0);
+    assert.deepEqual(missing(), []);
+    assert.deepEqual(visited(), ['later', 'soon'], 'the new asset waited');
+    await run();
+    assert.deepEqual(visited(), ['later', 'new', 'soon'], 'then the usual order goes on');
+  } finally { dispose(); }
+});
+
+test('a scheduled programme whose captions cannot be prepared does not use up every run', async () => {
+  const { app, db, service, dispose } = fixture();
+  try {
+    const mediaPath = path.join(app.media.root, 'broken.mkv'), sidecar = path.join(app.media.root, 'broken.de.srt');
+    fs.writeFileSync(mediaPath, 'x'); fs.writeFileSync(sidecar, caption.replace('00:00:02', '00:00:01'));
+    db.upsertMedia([{ ...item('broken', 1, 9000), id: 'broken', mediaPath, subtitles: [{ language: 'de', kind: 'sidecar', codec: 'subrip', path: sidecar, syncStatus: 'unknown' }] }]);
+    const at = Date.now() + 86_400_000;
+    db.insertSchedule([{ id: 'entry', sequence: 0, mediaId: 'broken', showId: 'broken', showTitle: 'x', episodeTitle: 'x', description: 'x',
+      startsAtMs: at, endsAtMs: at + 9000, durationMs: 9000, mediaPath, audioLanguage: 'de', subtitleLanguages: ['de'] }]);
+    fs.rmSync(sidecar); // The caption file is gone: preparing it fails.
+    assert.equal((await service.run({ subtitleBackfill: { limit: 5, localOnly: true } })).assetsVisited, 1);
+    assert.equal((await service.run({ subtitleBackfill: { limit: 5, localOnly: true } })).assetsVisited, 0);
   } finally { dispose(); }
 });
 

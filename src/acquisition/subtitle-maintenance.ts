@@ -4,6 +4,7 @@ import type { AppConfig, MediaItem } from '../types.js';
 import type { LkpDatabase } from '../database.js';
 import { sourceEpisodeNumbers } from '../catalogue.js';
 import { discoverSidecars } from '../media.js';
+import { scheduledCaptions, type ScheduledCaptions } from '../missing-captions.js';
 import { prepareSubtitle, prepareSplicedSubtitle, sourceSubtitleCuts, textSubtitleTracks } from '../subtitles.js';
 import { withAuditedSponsorTimelines } from '../sponsor-timeline.js';
 import { prepareTeletextSubtitle } from '../teletext-subtitles.js';
@@ -16,16 +17,21 @@ import type { AcquisitionStore } from './store.js';
 import { SubtitleHttpError, type SubtitleBudget, type SubtitleProvider } from './subtitle-network.js';
 
 const dayMs = 86_400_000;
+/** Captions for programmes this close come before everything else. */
+const scheduledFirstMs = 14 * dayMs;
+/** A scheduled programme whose captions could not be prepared waits this long, so it cannot use up every run. */
+const scheduledRetryMs = 6 * 3_600_000;
 const statePrefix = 'subtitle-backfill-v1:';
 const languages = new Set<string>(acquiredSubtitleLanguages);
 type WorkSummary = {
   assetsVisited: number; readyDvb: number; readyTeletext: number; prepFailed: number; acquired: number;
-  remainingLocal: number; remainingLookup: number;
+  remainingLocal: number; remainingLookup: number; remainingScheduled: number;
 };
 interface ItemState {
   localCheckedAt?: number; nextLocalAt?: number; lookupCheckedAt?: number; nextLookupAt?: number;
   readyDvb?: number; readyTeletext?: number; prepFailed?: number;
   validationRevision?: number;
+  nextScheduledAt?: number;
 }
 const validationRevision = 3;
 
@@ -148,6 +154,11 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
   const subscriptions = new Map(policy.subscriptions.map(s => [s.id, s]));
   const enabledProvider = policy.subtitleProviders.some(provider => Boolean(credential(policy, provider.keyEnv)));
   const budget = subtitleBudget(policy, store);
+  // The edits a scheduled programme still lacks captions for, soonest programme first.
+  const lacking = new Map<string, ScheduledCaptions[]>();
+  for (const row of scheduledCaptions(db.listSchedule(now, now + scheduledFirstMs), audited, app))
+    if (row.missing.length && row.item && audited.get(row.mediaId)?.mediaPath === row.mediaPath)
+      lacking.set(row.mediaId, [...(lacking.get(row.mediaId) ?? []), row]);
   const queue = items.map(item => {
     const state = states.get(item.id) ?? {};
     const subscription = subscriptions.get(item.showId);
@@ -157,18 +168,20 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
       (refreshSource && !item.subtitles.some(usableSubtitle)) || (enabledProvider && c.language !== 'neutral'));
     const needsRecheck = () => (state.validationRevision ?? 0) < validationRevision &&
       (item.subtitles.some(track => track.syncStatus === 'failed') || Boolean(sourceSubtitleCuts(audited.get(item.id))));
-    return { item, state, c, refreshSource, canLookup, needsRecheck };
+    const scheduled = (state.nextScheduledAt ?? 0) <= now ? lacking.get(item.id) : undefined;
+    return { item, state, c, refreshSource, canLookup, needsRecheck, scheduled };
   });
   queue.sort((a, b) => {
     const acquired = (item: MediaItem) => Number((item.technical.acquisition as { acquiredAt?: number } | undefined)?.acquiredAt ?? 0);
-    return Number(acquired(b.item) > now - dayMs) - Number(acquired(a.item) > now - dayMs) ||
+    const soonest = (row: typeof a) => row.scheduled?.[0]?.entry.startsAtMs ?? Number.MAX_SAFE_INTEGER;
+    return soonest(a) - soonest(b) || Number(acquired(b.item) > now - dayMs) - Number(acquired(a.item) > now - dayMs) ||
       Number(b.item.enabled) - Number(a.item.enabled);
   });
-  const result: WorkSummary = { assetsVisited: 0, readyDvb: 0, readyTeletext: 0, prepFailed: 0, acquired: 0, remainingLocal: 0, remainingLookup: 0 };
-  for (const { item, state, c, refreshSource, canLookup, needsRecheck } of queue) {
+  const result: WorkSummary = { assetsVisited: 0, readyDvb: 0, readyTeletext: 0, prepFailed: 0, acquired: 0, remainingLocal: 0, remainingLookup: 0, remainingScheduled: 0 };
+  for (const { item, state, c, refreshSource, canLookup, needsRecheck, scheduled } of queue) {
     if (result.assetsVisited >= options.limit || Date.now() >= deadline) break;
     const lookup = !options.localOnly && canLookup && (options.id || (state.nextLookupAt ?? 0) <= now);
-    const local = options.id || (state.nextLocalAt ?? 0) <= now || needsRecheck();
+    const local = options.id || Boolean(scheduled) || (state.nextLocalAt ?? 0) <= now || needsRecheck();
     if (!lookup && !local) continue;
     try { guard(item.mediaPath); }
     catch (error) {
@@ -220,8 +233,10 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
           if (kind === 'dvb') {
             if (native.has(track.language)) continue;
             await prepareSubtitle(entry, track, app, item.durationMs, (command, args) => execute(command, args, check, 120_000));
-            const cuts = sourceSubtitleCuts(audited.get(item.id));
-            if (cuts) await prepareSplicedSubtitle(entry, track, app, item.durationMs, cuts, (command, args) => execute(command, args, check, 120_000));
+            // The current edit, and every edit that a scheduled programme was planned with.
+            const edits = new Map([sourceSubtitleCuts(audited.get(item.id)), ...(lacking.get(item.id) ?? []).map(row => row.cuts)]
+              .flatMap(cuts => cuts ? [[JSON.stringify(cuts), cuts] as const] : []));
+            for (const cuts of edits.values()) await prepareSplicedSubtitle(entry, track, app, item.durationMs, cuts, (command, args) => execute(command, args, check, 120_000));
             readyDvb++;
           } else {
             await prepareTeletextSubtitle(entry, track, app, item.durationMs, check);
@@ -235,6 +250,12 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
     }
     Object.assign(state, { localCheckedAt: attempted, nextLocalAt: attempted + (prepFailed ? dayMs : 7 * dayMs), validationRevision,
       readyDvb, readyTeletext, prepFailed });
+    const wanted = lacking.get(item.id);
+    if (wanted) {
+      const still = scheduledCaptions(wanted.map(row => row.entry), new Map([[item.id, next]]), app).some(row => row.mediaId === item.id && row.missing.length);
+      if (still) state.nextScheduledAt = attempted + scheduledRetryMs;
+      else { delete state.nextScheduledAt; lacking.delete(item.id); }
+    }
     if (lookup) {
       if (!quotaLimited && !lookupFailed) state.lookupCheckedAt = attempted;
       state.nextLookupAt = attempted + (quotaLimited ? 3_600_000 : lookupFailed ? dayMs : 7 * dayMs);
@@ -244,6 +265,7 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
     result.readyTeletext += readyTeletext;
     result.prepFailed += prepFailed;
   }
+  result.remainingScheduled = lacking.size;
   result.remainingLocal = queue.filter(row => !row.state.localCheckedAt || row.needsRecheck()).length;
   result.remainingLookup = queue.filter(row => row.canLookup && !row.state.lookupCheckedAt).length;
   return result;
