@@ -37,7 +37,7 @@ export const christmasSkits: Skit[] = [
     lines: [
       line('schalinka', 'Jeschischku, jak stihneš roznést dárky všem dětem na světě? Vždyť máš tak malá křídla!'),
       line('jeschischek', 'Všem dětem na světě? To by nestihl ani ten nejrychlejší ježek. Koukej na moji kouzelnou mapu!'),
-      line('jeschischek', 'Tady je Česko. Sem nosí dárky Jeschischek. To jsem já! Vánoční ježek. Jediný a pravý.', .7),
+      { ...line('jeschischek', 'Tady je Česko. Sem nosí dárky Jeschischek. To jsem já! Vánoční ježek. Jediný a pravý.', .7), cutAfter: 'To jsem já!' },
       line('haluschka', 'A k nám na Slovensko chodí Ježiško.'),
       line('jeschischek', 'To jsem taky já! Na Slovensku mi jen říkají trochu jinak.', .7),
       line('sisi', 'Und bei uns in Österreich kommt das Christkind. Mit einem leisen Glöckchen.'),

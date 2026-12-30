@@ -33,9 +33,11 @@ export async function prepareFilm(skit: Skit, mode: 'tts' | 'cache' | 'silent' =
         asset = {...asset, key: `${asset.key}-tight-v1`, audio, duration,
           cues: asset.cues.filter(c=>c.end>first&&c.start<last).map(c=>({...c,start:Math.max(0,c.start-first)/speed,end:Math.min(last-first,c.end-first)/speed}))};
       }
+      let text = l.text;
+      if (l.cutAfter) ({ asset, text } = cutRecording(asset, l.text, l.cutAfter));
       const frames = Math.ceil(asset.duration * fps);
       const from = skit.kind === 'ident' && identVoiceStarts[i] !== undefined ? identFrame(identVoiceStarts[i]!, fps) : cursor;
-      cues.push({ ...l, from, frames, asset });
+      cues.push({ ...l, text, from, frames, asset });
       cursor += frames + Math.round((l.pauseAfter ?? .2) * fps);
       console.log(`${skit.id} ${i + 1}/${skit.lines.length}: ${asset.duration.toFixed(2)}s ${l.speaker}`);
     }
@@ -44,6 +46,26 @@ export async function prepareFilm(skit: Skit, mode: 'tts' | 'cache' | 'silent' =
   const durationInFrames = skit.kind === 'ident' ? logoFrom + 30 : logoFrom + (skit.fact ? 90 : 30);
   return { skit, fps, cues, logoFrom, durationInFrames, sfx: `intermissions/sfx/${skit.id}.wav`, preview: skit.kind !== 'silent' && mode === 'silent' };
 }
+
+/** Shorten a cached take so it ends on `phrase`; the full recording is kept and nothing is re-recorded. */
+function cutRecording(asset: Film['cues'][number]['asset'], text: string, phrase: string) {
+  const at = text.indexOf(phrase);
+  if (at < 0) throw new Error(`cutAfter phrase not in line: ${phrase}`);
+  const kept = text.slice(0, at + phrase.length);
+  if (!asset.audio) return { asset: { ...asset, duration: asset.duration * kept.length / text.length }, text: kept };
+  const alignmentFile = path.join('runtime/weather/public', path.dirname(asset.audio), 'alignment.json');
+  const a = JSON.parse(fs.readFileSync(alignmentFile, 'utf8')) as { characters: string[]; character_end_times_seconds: number[] };
+  const fold = (s: string) => s.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const spoken = fold(a.characters.join('')), word = fold(phrase).replace(/[.,!?;:\s]+$/, '');
+  const index = spoken.indexOf(word);
+  if (index < 0) throw new Error(`cutAfter phrase not found in the recording: ${phrase}`);
+  const end = Math.min(asset.duration, a.character_end_times_seconds[index + word.length - 1]! + .2);
+  const audio = asset.audio.replace(/speech\.wav$/, `cut-${cacheSafe(phrase)}-v1.wav`);
+  const file = path.join('runtime/weather/public', audio);
+  if (!fs.existsSync(file)) execFileSync('ffmpeg', ['-v','error','-nostdin','-i',path.join('runtime/weather/public',asset.audio),'-af',`atrim=end=${end},afade=t=out:st=${Math.max(0, end - .1)}:d=.1`,'-ar','48000','-ac','2',file]);
+  return { asset: { ...asset, key: `${asset.key}-cut`, audio, duration: end, cues: asset.cues.filter(c => c.start < end).map(c => ({ ...c, end: Math.min(c.end, end) })) }, text: kept };
+}
+const cacheSafe = (s: string) => s.normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
 
 export const manifestRoot = 'runtime/intermissions/manifests';
 export async function prepareSet(ids: string[], mode: 'tts' | 'cache' | 'silent') {
