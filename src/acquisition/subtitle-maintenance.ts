@@ -21,6 +21,9 @@ const dayMs = 86_400_000;
 const scheduledFirstMs = 14 * dayMs;
 /** A scheduled programme whose captions could not be prepared waits this long, so it cannot use up every run. */
 const scheduledRetryMs = 6 * 3_600_000;
+/** Going through 14 days takes the Pi half a CPU second, and the worker runs every few seconds. */
+const scheduledCheckMs = 15 * 60_000;
+const scheduledCheckKey = 'subtitle-scheduled-check';
 const statePrefix = 'subtitle-backfill-v1:';
 const languages = new Set<string>(acquiredSubtitleLanguages);
 type WorkSummary = {
@@ -156,11 +159,14 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
   const budget = subtitleBudget(policy, store);
   // The edits a scheduled programme still lacks captions for, soonest programme first.
   const lacking = new Map<string, ScheduledCaptions[]>();
-  for (const row of scheduledCaptions(db.listSchedule(now, now + scheduledFirstMs), audited, app))
+  const [checkedAt = 0, unresolved = 0] = (store.state(scheduledCheckKey) ?? '').split(':').map(Number);
+  const checkDue = now - checkedAt >= scheduledCheckMs || checkedAt > now;
+  if (checkDue) for (const row of scheduledCaptions(db.listSchedule(now, now + scheduledFirstMs), audited, app))
     if (row.missing.length && row.item && audited.get(row.mediaId)?.mediaPath === row.mediaPath)
       lacking.set(row.mediaId, [...(lacking.get(row.mediaId) ?? []), row]);
   const queue = items.map(item => {
     const state = states.get(item.id) ?? {};
+    states.set(item.id, state);
     const subscription = subscriptions.get(item.showId);
     const c = knownCandidate(item, subscription?.language, imported.get(item.id));
     const refreshSource = sourceRefresh(app, item, c, c.source === 'youtube' ? c.channelId ?? subscription?.channelId : undefined, () => guard(item.mediaPath));
@@ -265,7 +271,9 @@ export async function maintainSubtitles(app: AppConfig, db: LkpDatabase, store: 
     result.readyTeletext += readyTeletext;
     result.prepFailed += prepFailed;
   }
-  result.remainingScheduled = lacking.size;
+  result.remainingScheduled = checkDue ? lacking.size : unresolved;
+  // Look again in the next run only while there is something left to prepare now.
+  if (checkDue && ![...lacking.keys()].some(id => (states.get(id)?.nextScheduledAt ?? 0) <= now)) store.set(scheduledCheckKey, `${now}:${lacking.size}`);
   result.remainingLocal = queue.filter(row => !row.state.localCheckedAt || row.needsRecheck()).length;
   result.remainingLookup = queue.filter(row => row.canLookup && !row.state.lookupCheckedAt).length;
   return result;

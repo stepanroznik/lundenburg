@@ -110,6 +110,13 @@ test('captions missing for the next 14 days are prepared first, soonest first, e
     assert.deepEqual(visited(), ['later', 'soon'], 'the new asset waited');
     await run();
     assert.deepEqual(visited(), ['later', 'new', 'soon'], 'then the usual order goes on');
+    // With nothing left to do, the schedule is only gone through again after 15 minutes.
+    fs.rmSync(path.join(app.media.generatedRoot, 'lkp-subtitles'), { recursive: true });
+    assert.equal((await run()).remainingScheduled, 0);
+    assert.deepEqual(missing(), ['soon', 'later']);
+    db.db.prepare("UPDATE acquisition_state SET value=? WHERE key='subtitle-scheduled-check'").run(`${Date.now() - 16 * 60_000}:0`);
+    assert.equal((await run()).remainingScheduled, 1);
+    assert.deepEqual(missing(), ['later']);
   } finally { dispose(); }
 });
 
@@ -124,7 +131,8 @@ test('a scheduled programme whose captions cannot be prepared does not use up ev
       startsAtMs: at, endsAtMs: at + 9000, durationMs: 9000, mediaPath, audioLanguage: 'de', subtitleLanguages: ['de'] }]);
     fs.rmSync(sidecar); // The caption file is gone: preparing it fails.
     assert.equal((await service.run({ subtitleBackfill: { limit: 5, localOnly: true } })).assetsVisited, 1);
-    assert.equal((await service.run({ subtitleBackfill: { limit: 5, localOnly: true } })).assetsVisited, 0);
+    const second = await service.run({ subtitleBackfill: { limit: 5, localOnly: true } });
+    assert.deepEqual([second.assetsVisited, second.remainingScheduled], [0, 1], 'it still counts as missing');
   } finally { dispose(); }
 });
 
