@@ -3,6 +3,7 @@ import { Gift } from '../../characters/ChristmasProps.js';
 import { Actor } from './Actor.js';
 import { Presents } from './Presents.js';
 import { Fireplace } from './FireplaceFilm.js';
+import { LetterScene } from './LettersFilm.js';
 import { smooth, ink } from './Scenery.js';
 import { europe } from './Europe.js';
 import { christmasMapBeats, christmasMapCue, type ChristmasMapMark } from '../christmas-timing.js';
@@ -36,44 +37,6 @@ export function Flames({frame,x,y,s=1}:{frame:number;x:number;y:number;s?:number
   return <g transform={`translate(${x} ${y}) scale(${s})`}>{[0,1,2,3].map(i=>{const dx=-95+i*62,tip=-150-Math.sin(frame/(7+i)+i*2)*26-(i%3===1?40:0);
     return <g key={i}><path d={`M${dx-46} 0C${dx-80} -40 ${dx-40} -90 ${dx-22} ${tip*.55}Q${dx-20} ${tip*.35} ${dx+4} ${tip*.5}Q${dx+20} ${tip*.75} ${dx+6} ${tip}C${dx+80} ${tip*.45} ${dx+62} -30 ${dx+36} 0Z`} fill={i%2?'#fdbf11':'#ee792d'}/>
       <path d={`M${dx-18} 0Q${dx-36} -38 ${dx+3} ${tip*.42}Q${dx+30} -40 ${dx+16} 0Z`} fill="#ffe7a8"/></g>;})}</g>;
-}
-function Wish({index}: {index:number}) {
-  return <g stroke={ink} strokeWidth="5" fill="none">{index===0?<><path d="M-110 35H105M-95 18V-29H35V18M35 18V-65H99V18M-74-30V-67H-49V-30" fill="#bf8b59"/>{[-65,10,74].map(x=><circle key={x} cx={x} cy="27" r="22" fill="#fd6f04"/>)}</>:index===1?<><rect x="-102" y="-27" width="204" height="87" rx="12" fill="#e2a9bf"/><path d="M-102-27L-68-88H137L102-27Z" fill="#f1cadd"/><path d="M-20-40V-98l40-8v54" stroke="#004f4f" strokeWidth="8"/><circle cx="-31" cy="-37" r="13" fill="#004f4f"/><circle cx="9" cy="-49" r="13" fill="#004f4f"/></>:index===2?<>{[-2,-1,0,1,2].map((n)=><g key={n} transform={`translate(${n*34} 0)`}><path d="M-12 60V-60L0-84 12-60V60Z" fill={['#fb1143','#fd6f04','#fdbf11','#79c718','#02aafd'][n+2]}/><path d="M-12-60H12"/></g>)}</>:<><path d="M-104-50Q0 4 100-50V-3Q0 53-104-3ZM36 28L21 99 77 110 91 12" fill="#c26b6f"/><path d="M25 87L81 99M-72-34v29M-35-20V9M8-16v32M50-24V8" stroke="#fff0bf"/></>}</g>;
-}
-function LetterScene({film,frame}:{film:Film;frame:number}) {
-  const cueIndex=film.cues.reduce((last,c,i)=>frame>=c.from?i:last,-1),reveal=cueIndex>=13;
-  const wish=cueIndex===6?0:cueIndex===8?3:Math.max(0,Math.min(3,cueIndex-1));
-  const addressed=cueIndex>=10&&cueIndex<13,writing=cueIndex>=5&&cueIndex<10;
-  return <><ChristmasRoom frame={frame} fireplaceX={1735}/>
-    <Actor film={film} frame={frame} id="knurpsi" x={370} y={657} scale={.81} look={5} arm={75}/>
-    <Actor film={film} frame={frame} id="sisi" x={610} y={720} scale={.7} look={4} arm={75}/>
-    <Actor film={film} frame={frame} id="schalinka" x={1040} y={727} scale={.68} look={-4} arm={75}/>
-    <Actor film={film} frame={frame} id="haluschka" x={1265} y={720} scale={.7} outfit="scarf" look={-5} arm={75}/>
-    <Actor film={film} frame={frame} id="jeschischek" x={1490} y={655} scale={.84} flip parcels={2} tilt={addressed?4:0} emotion={cueIndex===11?'surprised':'happy'} look={4}/>
-    <g transform="translate(962 355) rotate(-2)">
-      <rect x="-290" y="-188" width="580" height="370" rx="8" fill="#bf9e70" opacity=".3" transform="translate(12 14)"/>
-      <rect x="-290" y="-188" width="580" height="370" rx="8" fill="#fff8e8" stroke="#d6b87e" strokeWidth="5"/>
-      {reveal?<>
-        <path d="M-235 127Q0 92 235 127" stroke="#86a66d" strokeWidth="7" fill="none"/>
-        <path d="M180-130L137-64H158L121-6H236L204-64H224Z" fill="#4e8a64" stroke={ink} strokeWidth="3"/><Star x={180} y={-139} size={.4}/>
-        {(['knurpsi','sisi','schalinka','haluschka','jeschischek'] as const).map((id,i)=><g key={id} transform={`translate(${-195+i*95} 0)`}>
-          <Actor film={film} frame={frame} freeze={55+i*15} id={id} x={0} y={-9} scale={.26} shadow={false} parcels={0} arm={75}/>
-        </g>)}
-        <text y="153" textAnchor="middle" fontSize="29" fill="#ad4554">♥</text>
-      </>:addressed?<g stroke={ink} strokeWidth="4">
-        <path d="M-228-115L0-166 228-115V128H-228Z" fill="#ead09e"/>
-        <rect x="-223" y="-114" width="446" height="242" rx="5" fill="#fff0ce"/>
-        <path d="M-223 128L-54-1Q0-29 54-1L223 128M-223-114L0 41 223-114" fill="none" stroke="#c6a879"/>
-        <rect x="-126" y="-27" width="252" height="65" rx="10" fill="#fff8e8" stroke="none"/>
-        <text y="17" textAnchor="middle" fontSize="36" fill="#315f46" stroke="none">Pro Ježíška</text>
-      </g>:<>
-        {writing&&<text y="-132" textAnchor="middle" fontSize="34" fill="#004f4f">Milý Ježíšku…</text>}
-        {cueIndex>=1?<Wish index={wish}/>:<Star y={10} size={2.2} rotate={Math.sin(frame/25)*6}/>}
-        {writing&&<g transform="translate(216 76) rotate(29)" stroke={ink} strokeWidth="3"><path d="M-10-90H10V35L0 58-10 35Z" fill="#e9b740"/><path d="M-10 35H10L0 58Z" fill="#ddbc87"/><path d="M-3 52L0 58 3 52" fill={ink}/></g>}
-      </>}
-    </g>
-    <g transform="translate(965 936)" stroke={ink} strokeWidth="5"><path d="M-275 12L-247 104M275 12L247 104" strokeWidth="19"/><rect x="-350" y="-20" width="700" height="42" rx="16" fill="#b78059"/>{[-220,-78,78,220].map((x,i)=><g key={x} transform={`translate(${x} -40) rotate(${i*7-8})`}><rect x="-46" y="-17" width="92" height="43" fill="#fff5de"/><path d="M-44-15L0 8 44-15" fill="none"/></g>)}</g>
-  </>;
 }
 function GiftBringer({kind}:{kind:string}) {
   if(kind==='poland')return <g stroke={ink} strokeWidth="4">
