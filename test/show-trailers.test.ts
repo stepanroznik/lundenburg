@@ -7,8 +7,8 @@ import test from 'node:test';
 import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, savedTrailerFootage, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
 import { introducedShows, trailerVoice } from '../src/intermissions/trailers/intros.js';
-import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSpec } from '../src/intermissions/trailers/plan.js';
-import { bookedTrailerTimes, liveTrailers, publishTrailers, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
+import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSlots, trailerSpec } from '../src/intermissions/trailers/plan.js';
+import { bookedTrailerTimes, liveTrailers, publishTrailers, takenPlacements, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
 import { joinTrailerSpeech, spokenTime, trailerSpeechAtoms } from '../src/intermissions/trailers/speech.js';
 import { sourceMarkBottom } from '../src/logo-cover.js';
@@ -220,5 +220,58 @@ test('a saved clip is reused only when it is intact, long enough and not for a n
     assert.equal(savedTrailerFootage({ ...spec, announcement: { kind: 'new-season', season: 2 } }, dir, 9234, out), undefined);
     fs.writeFileSync(path.join(dir, `${spec.showId}.mp4`), 'changed');
     assert.equal(savedTrailerFootage(spec, dir, 9234, out), undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('each day books up to four approved trailers, and unmade ones take no break from them', () => {
+  const day = (offset: number) => offset * 24 * 3_600_000;
+  const at = (entry: ScheduleEntry, id: string, ms: number): ScheduleEntry =>
+    ({ ...entry, id, startsAtMs: entry.startsAtMs + ms, endsAtMs: entry.endsAtMs + ms });
+  const entries = [0, 1].flatMap(offset => [at(slot, `slot-${offset}`, day(offset)), at(target, `target-${offset}`, day(offset))]);
+  const approved = new Set([trailerSpec(target, slot, zone)!.id]);
+  const plan = planTrailers(entries, [programme], zone, slotStart - 1000, approved);
+  assert.deepEqual(plan.placements.map(placement => placement.slotId), ['slot-0', 'slot-1']);
+  assert.equal(plan.unplaced.length, 0);
+
+  const rival = item('unmade-show', 1, 120_000);
+  const other: ScheduleEntry = { ...at(target, 'rival', -60_000), mediaId: rival.id, showId: rival.showId, showTitle: rival.showTitle };
+  const contested = planTrailers([slot, other, target], [programme, rival], zone, slotStart - 1000, approved);
+  assert.deepEqual(contested.placements.map(placement => placement.targetId), ['target']);
+});
+
+test('a short advertisement gives way to a trailer and keeps the break length', () => {
+  const ident = { type: 'intermission' as const, mediaPath: '/ident.mp4', durationMs: 5000, intermissionId: 'ident' };
+  const ad = (id: string, durationMs: number) => ({ type: 'ad' as const, mediaPath: `/${id}.mp4`, durationMs, adId: id });
+  const segments = [{ type: 'ad-ident' as const, mediaPath: '/werbung.mp4', durationMs: 5000, character: 'sisi' as const },
+    ad('first', 30_000), ad('last', 15_000), ident];
+  const pod: ScheduleEntry = { ...slot, id: 'pod', showId: 'lkp-advertising', durationMs: 55_000, endsAtMs: slot.startsAtMs + 55_000,
+    playoutPlan: { version: 1, programmeEventId: 'pod', sourceDurationMs: 55_000, durationMs: 55_000, segments, warnings: [] } };
+  assert.deepEqual(trailerSlots(pod).map(view => [view.segment, view.startsAtMs - pod.startsAtMs]), [[2, 35_000]]);
+  const approved = new Set([trailerSpec(target, trailerSlots(pod)[0]!, zone)!.id]);
+  assert.deepEqual(planTrailers([pod, target], [programme], zone, slotStart - 1000, approved).placements.map(p => p.segment), [2]);
+  const both = new Set([...approved, trailerSpec(target, slot, zone)!.id]);
+  assert.deepEqual(planTrailers([pod, slot, target], [programme], zone, slotStart - 1000, both).placements.map(p => p.slotId), [slot.id]);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-trailer-ad-'));
+  try {
+    const app = config(dir);
+    app.intermissions = { enabled: true, manifest: '/irrelevant', boundaryRate: .8, weights: { ident: 1, silent: 0, voiced: 0 } };
+    const plan = planTrailers([pod, target], [programme], zone, slotStart - 1000, approved);
+    const id = plan.placements[0]!.trailer.id, folder = path.join(trailerRoot(app), 'approved');
+    fs.mkdirSync(folder, { recursive: true });
+    const sha256 = 'a'.repeat(64), mediaPath = path.join(folder, `${id}-${sha256}.mp4`);
+    fs.writeFileSync(mediaPath, 'approved fixture');
+    const stat = fs.statSync(mediaPath);
+    writeJsonAtomic(path.join(folder, `${id}.json`), { id, sha256, bytes: stat.size, modifiedMs: stat.mtimeMs });
+    const db = { currentAt: (ms: number) => ms < pod.endsAtMs ? pod : ms === targetStart ? target : undefined };
+    assert.equal(publishTrailers(app, db, plan, slotStart - 1000), 1);
+    const aired = liveTrailers(app, db)(pod, slotStart).playoutPlan!.segments;
+    assert.deepEqual(aired.map(s => [s.type, s.durationMs]), [['ad-ident', 5000], ['ad', 30_000], ['ad', 10_067], ['intermission', 4933], ['intermission', 5000]]);
+    assert.equal(aired[2]!.mediaPath, mediaPath);
+    const bare = { ...pod, playoutPlan: { ...pod.playoutPlan!, segments: segments.slice(0, -1) } };
+    assert.deepEqual(liveTrailers(app, db)(bare, slotStart).playoutPlan!.segments, bare.playoutPlan.segments);
+    // Aired trailers stay on record, so a later refresh still counts them towards the day.
+    publishTrailers(app, db, { placements: [], unplaced: [] }, pod.endsAtMs + 1);
+    assert.equal(planTrailers([slot, target], [programme], zone, slotStart - 1000, both, new Map(), takenPlacements(app, db, pod.endsAtMs + 1)).placements.length, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
