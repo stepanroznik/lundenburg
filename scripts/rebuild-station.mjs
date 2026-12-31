@@ -18,6 +18,9 @@ import {backupSchedule} from '../dist/src/schedule-backup.js';
 import {writeEpgAtomic} from '../dist/src/epg.js';
 import {bookTrailers} from '../dist/src/intermissions/trailers/booking.js';
 
+// Planning a full year takes about 25 minutes on the Pi, and --apply refuses to
+// commit once the boundary is near. Leave room for a busy Pi as well.
+const planningLeadMs=60*60_000;
 const apply=process.argv.includes('--apply');
 const reportFile=path.resolve(process.env.LKP_REBUILD_REPORT??'runtime/schedule-rebuild.status.json');
 fs.mkdirSync(path.dirname(reportFile),{recursive:true});
@@ -32,7 +35,7 @@ try{
  const settings=db.db.prepare('SELECT target_age,tolerance FROM children_settings WHERE id=1').get();
  Object.assign(config.children,{targetAgeYears:settings.target_age,ageToleranceYears:settings.tolerance});
  const bounds=db.scheduleBounds();if(!bounds)throw new Error('No existing timetable');
- const boundary=safeRebuildBoundary(db,Date.now()+10*60_000);if(!boundary)throw new Error('No safe future programme boundary');
+ const boundary=safeRebuildBoundary(db,Date.now()+planningLeadMs);if(!boundary)throw new Error('No safe future programme boundary');
  const start=boundary.startsAtMs;
  const end=DateTime.fromMillis(bounds.lastMs,{zone:config.channel.timezone}).set({hour:6,minute:0,second:0,millisecond:0}).toMillis();
  if(end<=start)throw new Error('Schedule horizon is too short');
