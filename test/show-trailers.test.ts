@@ -8,6 +8,7 @@ import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, savedTrailerFoot
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
 import { introducedShows, trailerVoice } from '../src/intermissions/trailers/intros.js';
 import { bookTrailers } from '../src/intermissions/trailers/booking.js';
+import { produceTrailers, productionQueue, recordingLimits, withinLimits } from '../src/intermissions/trailers/produce.js';
 import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSlots, trailerSpec } from '../src/intermissions/trailers/plan.js';
 import { bookedTrailerTimes, liveTrailers, publishTrailers, takenPlacements, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
@@ -293,5 +294,25 @@ test('a generated schedule gets its trailers booked, and a failure does not reac
     bookTrailers(db, app, slotStart - 3_600_000);
     assert.equal(bookedTrailerTimes(app, db, slotStart - 1).length, 1);
     assert.doesNotThrow(() => bookTrailers({ ...db, listMedia: () => { throw new Error('locked'); } }, app, slotStart - 3_600_000));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('only a new time is made without review, within the recording limits', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-trailer-produce-'));
+  try {
+    const app = config(dir);
+    const plan = planTrailers([slot, target], [programme], zone, slotStart - 1000);
+    const booking = { plan, approvals: new Map(), taken: [] };
+    const trailer = plan.placements[0]!.trailer;
+    // Without a saved clip from a reviewed trailer the show is left alone.
+    assert.deepEqual(productionQueue(app, booking, slotStart - 1000), []);
+    const queue = [{ trailer, characters: 20 }], asked: string[] = [];
+    const make = async (_: typeof trailer, audio: 'cache' | 'tts') => { asked.push(audio); };
+    fs.mkdirSync(trailerRoot(app), { recursive: true });
+    assert.deepEqual((await produceTrailers(app, queue, 3, make, undefined, slotStart)).made, [trailer.id]);
+    assert.deepEqual(asked, ['tts']);
+    assert.equal(withinLimits([{ at: slotStart, characters: recordingLimits.day }], 1, slotStart + 1), false);
+    writeJsonAtomic(path.join(trailerRoot(app), 'recordings.json'), [{ at: slotStart, characters: recordingLimits.day }]);
+    assert.deepEqual((await produceTrailers(app, queue, 3, make, undefined, slotStart + 1)).made, []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

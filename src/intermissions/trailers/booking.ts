@@ -12,18 +12,19 @@ import { bookedTrailerTimes, publishTrailers, readApprovals, takenPlacements, tr
 export const minimumTrailersPerDay = 2;
 type ScheduleReader = Pick<LkpDatabase, 'currentAt' | 'listSchedule' | 'listMedia'>;
 
-export function planBooking(db: ScheduleReader, config: AppConfig, days = 7, now = Date.now()) {
+export function planBooking(db: ScheduleReader, config: AppConfig, days = 7, now = Date.now(),
+  only: (showId: string) => boolean = () => true) {
   const soon = now + trailerLookaheadGuardMs;
   const end = DateTime.fromMillis(now, { zone: config.channel.timezone }).plus({ days }).toMillis();
-  const catalogue = db.listMedia();
+  const catalogue = db.listMedia().filter(media => only(media.showId));
   const approvals = readApprovals(config);
   const entries = db.listSchedule(soon, end);
   const seenFile = path.join(trailerRoot(config), 'seen.json');
   // Disabled media count as known, so re-enabling a show does not announce it.
   const { seen, announcements } = findAnnouncements(readSeen(seenFile), entries, db.listMedia(false), now);
-  const plan = planTrailers(entries, catalogue, config.channel.timezone, soon, new Set(approvals.keys()), announcements,
-    takenPlacements(config, db, now));
-  return { plan, catalogue, approvals, seen, seenFile };
+  const taken = takenPlacements(config, db, now);
+  const plan = planTrailers(entries, catalogue, config.channel.timezone, soon, new Set(approvals.keys()), announcements, taken);
+  return { plan, catalogue, approvals, seen, seenFile, taken };
 }
 
 /**
