@@ -316,3 +316,20 @@ test('only a new time is made without review, within the recording limits', asyn
     assert.deepEqual((await produceTrailers(app, queue, 3, make, undefined, slotStart + 1)).made, []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a day is filled before shows are varied', () => {
+  const minutes = (n: number) => n * 60_000;
+  const at = (id: string, ms: number, durationMs = slot.durationMs): ScheduleEntry =>
+    ({ ...slot, id, startsAtMs: slotStart + ms, endsAtMs: slotStart + ms + durationMs, durationMs });
+  const shows = ['a-show', 'b-show', 'c-show'].map(id => item(id, 1, 120_000));
+  const airing = (media: ReturnType<typeof item>, ms: number): ScheduleEntry =>
+    ({ ...target, id: media.showId, mediaId: media.id, showId: media.showId, showTitle: media.showTitle, startsAtMs: slotStart + ms, endsAtMs: slotStart + ms + minutes(2) });
+  const slots = [at('s0', 0), at('s1', minutes(20), 11_000), at('s2', minutes(40))];
+  const [a, b, c] = [airing(shows[0]!, minutes(70)), airing(shows[1]!, minutes(12)), airing(shows[2]!, minutes(60))];
+  // Show A can only use the middle break, which would block both others.
+  const approved = new Set([trailerSpec(a, slots[1]!, zone)!.id, trailerSpec(b, slots[0]!, zone)!.id, trailerSpec(c, slots[2]!, zone)!.id]);
+  const yesterday = (entry: ScheduleEntry) => ({ slotId: 'x', slotStartMs: slotStart - 24 * 3_600_000, slotEndMs: 0, slotMediaPath: '', targetId: 'x',
+    targetStartMs: 0, trailer: trailerSpec(entry, slot, zone)! });
+  const plan = planTrailers([...slots, a, b, c], shows, zone, slotStart - 1000, approved, new Map(), [yesterday(b), yesterday(c)]);
+  assert.deepEqual(plan.placements.filter(p => approved.has(p.trailer.id)).map(p => p.slotId), ['s0', 's2']);
+});

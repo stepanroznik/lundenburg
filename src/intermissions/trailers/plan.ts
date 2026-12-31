@@ -223,6 +223,28 @@ export function planTrailers(entries: readonly ScheduleEntry[], catalogue: reado
   const booked = new Map<string, number>();
   const count = (option: TrailerPlacement) => booked.set(option.trailer.showId, (booked.get(option.trailer.showId) ?? 0) + 1);
   taken.forEach(count);
+  /** Groups with their chosen option first, if time order airs more approved trailers than the given order. */
+  const fuller = (todays: typeof groups, today: string): typeof groups | undefined => {
+    const room = maximumTrailersPerDay - placements.filter(existing => day(existing) === today).length;
+    const open = todays.filter(({ entry }) => !taken.some(existing => day(existing) === today && existing.trailer.showId === entry.showId &&
+      existing.trailer.language === trailerVoice(entry.showId, entry.audioLanguage)?.language));
+    const usable = (group: typeof groups[number]) => [...group.options, ...group.fallback].filter(option => approved.has(option.trailer.id));
+    const pick = (candidates: Array<{ group: typeof groups[number]; option: TrailerPlacement }>) => {
+      const picked: typeof candidates = [];
+      for (const candidate of candidates) {
+        if (picked.length >= room) break;
+        if (free(candidate.option) && picked.every(other => other.group !== candidate.group &&
+            Math.abs(other.option.slotStartMs - candidate.option.slotStartMs) >= minimumTrailerSpacingMs)) picked.push(candidate);
+      }
+      return picked;
+    };
+    const preferred = pick(open.flatMap(group => usable(group).map(option => ({ group, option }))));
+    const earliest = pick(open.flatMap(group => usable(group).map(option => ({ group, option })))
+      .sort((a, b) => a.option.slotStartMs - b.option.slotStartMs));
+    if (earliest.length <= preferred.length) return undefined;
+    const first = earliest.map(({ group, option }) => ({ ...group, options: [option], fallback: [] }));
+    return [...first, ...todays.filter(group => !earliest.some(candidate => candidate.group === group))];
+  };
   const days = [...new Set(groups.map(group => trailerDay(group.entry.startsAtMs, zone)))].sort();
   const missed = new Map<string, TrailerPlan['unplaced'][number]>(), placed = new Set<string>();
   for (const today of days) {
@@ -231,7 +253,10 @@ export function planTrailers(entries: readonly ScheduleEntry[], catalogue: reado
       isNews(b.options) - isNews(a.options) ||
       (booked.get(a.entry.showId) ?? 0) - (booked.get(b.entry.showId) ?? 0) || a.options.length - b.options.length ||
       a.entry.startsAtMs - b.entry.startsAtMs || a.entry.showId.localeCompare(b.entry.showId));
-    for (const { entry, options, fallback } of todays) {
+    // Filling the day comes before variety: should the order above let one trailer
+    // block two others, take the approved ones in time order instead.
+    const order = fuller(todays, today) ?? todays;
+    for (const { entry, options, fallback } of order) {
       const language = trailerVoice(entry.showId, entry.audioLanguage)?.language;
       const key = `${entry.showId}:${language ?? ''}`;
       if (taken.some(existing => day(existing) === today && existing.trailer.showId === entry.showId && existing.trailer.language === language)) {
