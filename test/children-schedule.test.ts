@@ -601,6 +601,30 @@ test('hard filler closes with consecutive spots and a single default ident',()=>
 });
 
 
+test('a slot whose own show leaves an unfillable rest is refitted with whole episodes',()=>{
+  const f=fixture();try {
+    Object.assign(f.app.children!,{minimumFlexibleEpisodeSeconds:180,minimumEpisodeRepeatHours:24,maximumEpisodePlaysPerDay:2,maximumAdPlaysPerDay:3,adBreakEveryMinutes:30,balanceShows:true});
+    f.app.children!.slots=[{time:'08:30',minutes:30,showId:'ms-rachel'}];
+    f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:30,max:90},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    const mediaPath=f.media[0]!.mediaPath;
+    const episodes=(id:string,count:number,durationMs:number)=>Array.from({length:count},(_,i)=>({...item(id,i+1,durationMs),mediaPath}));
+    const ads=Array.from({length:23},(_,i)=>({id:`refit-${i}`,title:'Curated ad',sourceUrl:'https://example.test/ad',language:'de',durationMs:10_000+i*5000,mediaPath,enabled:true,tags:[],sourceMetadata:{}}));
+    const fillers={ads,clips:JSON.parse(fs.readFileSync(f.app.intermissions!.manifest,'utf8')).clips,bumpers:[{character:'sisi' as const,mediaPath,durationMs:5000}]};
+    const start=ms('2027-01-15T08:30'),boundary=ms('2027-01-15T09:00'),end=ms('2027-01-15T10:00');
+    // Several episodes: too much is left for one ad break and too little for any other programme.
+    // One episode: only another episode of the same show can fit.
+    for(const [own,kept] of [[episodes('ms-rachel',6,255_000),5],[[...episodes('ms-rachel',1,1_530_000),{...item('ms-rachel',2,1_700_000),mediaPath}],1]] as const) {
+      const media=[...own,...episodes('der-kleine-maulwurf',12,360_000),...episodes('bluey',12,420_000)];
+      const rows=buildChildrenSchedule(media,'refit',start,end,0,[],f.app,fillers);
+      assert.deepEqual(validateTimeline(rows),[]);assert.deepEqual(auditSchedule(rows,media,f.app).errors,[]);
+      assert.equal(rows[0]!.showId,'ms-rachel');assert.equal(rows[0]!.playoutPlan!.assembly!.sources.length,kept);
+      assert.ok(rows.some(e=>Math.abs(e.startsAtMs-boundary)<=5000));assert.equal(rows.at(-1)!.endsAtMs,end);
+      const duration=new Map(media.map(m=>[m.id,m.durationMs]));
+      for(const e of rows)for(const s of e.playoutPlan!.segments)if(s.type==='content')assert.equal(s.durationMs,duration.get(s.mediaId!));
+    }
+  }finally{f.close();}
+});
+
 test('operation state reports day progress and does not repeat short songs as flexible fillers',()=>{
   const f=fixture();try {
     Object.assign(f.app.children!,{minimumFlexibleEpisodeSeconds:180,minimumEpisodeRepeatHours:24,maximumEpisodePlaysPerDay:2,balanceShows:true});
