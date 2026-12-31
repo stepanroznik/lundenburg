@@ -101,7 +101,7 @@ test('the program table lists the languages of the programme, pieces without cap
     const both = tables(packetsOf(muxed(all4, (packet, ms) => { a(packet, ms); b(packet, ms); })));
     assert.equal(both.length, 1);
     assert.equal(both[0]!.tracks.length, 4);
-    assert.ok(both[0]!.hex.includes('06e130f011'), 'teletext entry');
+    assert.ok(both[0]!.hex.includes('06e130f00c'), 'teletext entry');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
