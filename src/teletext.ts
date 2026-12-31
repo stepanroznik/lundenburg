@@ -6,6 +6,12 @@ export const pmtPid = 0x1000; // FFmpeg's fixed single-service PMT PID.
 export const videoPid = 0x100; // Explicit FFmpeg stream mapping in playout.
 export const nullPid = 0x1fff;
 export const packetBytes = 188;
+/** One packet of three lines for each field of a 50 Hz picture: some 45 pages come round in about 10 s. */
+const packetEveryMs = 20;
+/** Empty packets come in bursts between the pictures, so a packet may make up this much delay. */
+const packetLateMs = 60;
+/** A TV opens page 100 first, so that page goes out again after this many others. */
+const pagesPerIndex = 8;
 const hamming = [0x15, 0x02, 0x49, 0x5e, 0x64, 0x73, 0x38, 0x2f, 0xd0, 0xc7, 0x8c, 0x9b, 0xa1, 0xb6, 0xfd, 0xea];
 
 function reverseByte(value: number): number {
@@ -84,7 +90,7 @@ function writePts(target: Buffer, offset: number, time: number): void {
   target[offset + 4] = (pts & 127) * 2 + 1;
 }
 
-function teletextPacket(packet: Buffer, lines: DataLine[], pts: number): void {
+function teletextPacket(packet: Buffer, lines: DataLine[], pts: number, secondField: boolean): void {
   packet.fill(255);
   packet.set([0x47, 0x40 | (teletextPid >> 8), teletextPid & 255, 0x10,
     0, 0, 1, 0xbd, 0, 178, 0x84, 0x80, 0x24], 0);
@@ -95,7 +101,7 @@ function teletextPacket(packet: Buffer, lines: DataLine[], pts: number): void {
     packet[offset] = line ? (line.isSubtitle ? 0x03 : 0x02) : 0xff;
     packet[offset + 1] = 0x2c;
     if (!line) continue;
-    packet[offset + 2] = 0xe7 + index;
+    packet[offset + 2] = (secondField ? 0xc7 : 0xe7) + index;
     packet[offset + 3] = 0xe4;
     const address = line.magazine | line.row << 3;
     packet[offset + 4] = reverseByte(hamming[address & 15]!);
@@ -115,10 +121,21 @@ export function mpegSectionCrc(section: Buffer): number {
   return crc >>> 0;
 }
 
-const stream = Buffer.from([0x06, 0xe0 | (teletextPid >> 8), teletextPid & 255, 0xf0, 17,
-  0x56, 15, 0x64, 0x65, 0x75, 0x09, 0x00, // deu, initial page 100
-  0x64, 0x65, 0x75, 0x22, 0x00, // deu, schedule page 200
-  0x6d, 0x75, 0x6c, 0x10, 0x88]); // mul, subtitle page 888
+/**
+ * Gives a table with the teletext entry its version and checksum. A TV may ignore
+ * a changed table that keeps the number it has already read. So the number follows
+ * from the subtitle track's own, which differs per table and survives a restart.
+ */
+function numberTable(section: Buffer): void {
+  const body = section.subarray(0, -4), version = body[5]! >> 1 & 31;
+  body[5] = (body[5]! & 0xc1) | (version ? version ^ 16 : 1 + mpegSectionCrc(body) % 31) << 1;
+  section.writeUInt32BE(mpegSectionCrc(body), section.length - 4);
+}
+
+const stream = Buffer.from([0x06, 0xe0 | (teletextPid >> 8), teletextPid & 255, 0xf0, 12,
+  0x56, 10, 0x64, 0x65, 0x75, 0x09, 0x00, // deu, initial page 100
+  0x64, 0x65, 0x75, 0x22, 0x00]); // deu, schedule page 200
+// Page 888 isn't announced: TVs would list it as one more subtitle language.
 
 export function payloadAt(packet: Buffer): number {
   if (!(packet[3]! & 0x10)) return packetBytes;
@@ -136,16 +153,23 @@ export function videoPts(packet: Buffer): number | undefined {
 export class TeletextService {
   private pages: TeletextPage[] = [];
   private pageIndex = 0;
+  private sinceIndex = 0;
   private guide: DataLine[] = [];
-  private lastPmt?: Buffer;
-  private version = 0;
 
   constructor(private readonly serviceId: number) {}
 
   update(pages: TeletextPage[]): void { this.pages = pages; }
 
+  private nextPage(): TeletextPage {
+    const index = this.pages[0]!;
+    if (this.sinceIndex >= pagesPerIndex) { this.sinceIndex = 0; return index; }
+    const page = this.pages[this.pageIndex++ % this.pages.length]!;
+    this.sinceIndex = page === index ? 0 : this.sinceIndex + 1;
+    return page;
+  }
+
   private guideLines(): DataLine[] {
-    if (!this.guide.length && this.pages.length) this.guide = pageLines(this.pages[this.pageIndex++ % this.pages.length]!);
+    if (!this.guide.length && this.pages.length) this.guide = pageLines(this.nextPage());
     return this.guide.splice(0, 3);
   }
 
@@ -156,22 +180,16 @@ export class TeletextService {
     if (start + 16 > packetBytes || packet[start] !== 2 || packet.readUInt16BE(start + 3) !== this.serviceId) return false;
     const length = packet.readUInt16BE(start + 1) & 0x0fff, end = start + length + 3;
     if (length < 13 || end + stream.length > packetBytes || mpegSectionCrc(packet.subarray(start, end))) return false;
-    const body = packet.subarray(start, end - 4);
-    if (!this.lastPmt?.equals(body)) {
-      this.lastPmt = Buffer.from(body);
-      this.version = (this.version + 1) & 31;
-    }
-    packet[start + 5] = (packet[start + 5]! & 0xc1) | this.version << 1;
     packet.writeUInt16BE((packet.readUInt16BE(start + 1) & 0xf000) | length + stream.length, start + 1);
     stream.copy(packet, end - 4);
-    packet.writeUInt32BE(mpegSectionCrc(packet.subarray(start, end + stream.length - 4)), end + stream.length - 4);
+    numberTable(packet.subarray(start, end + stream.length));
     return true;
   }
 
   /** Replace only null packets. The existing pacer supplies the transport clock and counters. */
   forPiece(seekMs: number, captions?: TeletextSubtitles): (packet: Buffer, elapsedMs: number) => void {
     let signalled = false, anchor: { pts: number; elapsed: number } | undefined;
-    let nextPacketAt = 0, nextCaptionAt = -Infinity, text = '';
+    let nextPacketAt = 0, secondField = false, nextCaptionAt = -Infinity, text = '';
     let cueIndex = 0, active: TeletextCue[] = [], subtitle: DataLine[] = [];
     const cues = captions?.cues ?? [];
     return (packet, elapsedMs) => {
@@ -197,8 +215,10 @@ export class TeletextService {
       }
       const lines = subtitle.length ? subtitle.splice(0, 3) : this.guideLines();
       if (!lines.length) return;
-      teletextPacket(packet, lines, anchor.pts + offset * 90);
-      nextPacketAt = elapsedMs + 40;
+      const at = Math.max(nextPacketAt, elapsedMs - packetLateMs);
+      teletextPacket(packet, lines, anchor.pts + (at - anchor.elapsed) * 90, secondField);
+      secondField = !secondField;
+      nextPacketAt = at + packetEveryMs;
     };
   }
 }
