@@ -30,7 +30,7 @@ import { comingUpFilter, comingUpForPiece, type ComingUpOverlay } from './coming
 import { preparedSubtitleTracks, preparedSplicedSubtitleTracks, textSubtitleTracks, dvbLanguage } from './subtitles.js';
 import { retimePoint, type SponsorCut } from './acquisition/sponsorblock.js';
 import { cachedLoudness } from './loudness.js';
-import { SubtitleTrack, subtitlePid } from './subtitle-track.js';
+import { SubtitleTracks, subtitleLanguages, subtitlePids } from './subtitle-track.js';
 import { TeletextService } from './teletext.js';
 import { refreshTeletextPages } from './teletext-pages.js';
 import { readTeletextSubtitle, type TeletextSubtitles } from './teletext-subtitles.js';
@@ -81,10 +81,9 @@ export function programmeMotion(before: ScheduleEntry | undefined, next: Schedul
     isContent(before.playoutPlan?.segments.at(-1)) && isContent(next.playoutPlan?.segments[0]) ? 'always' : true;
 }
 
-/** The one language that goes out when a programme has captions in several. */
-export function onAirSubtitle<T extends { language: string }>(tracks: readonly T[]): T[] {
-  const order = ['cs', 'de', 'sk', 'en'], rank = (track: T) => (order.indexOf(track.language) + 1) || order.length + 1;
-  return [...tracks].sort((a, b) => rank(a) - rank(b)).slice(0, 1);
+/** Czech first, for TVs that show the first track. Languages without a PID of their own can't be announced. */
+export function onAirSubtitles<T extends { language: string }>(tracks: readonly T[]): T[] {
+  return subtitleLanguages.flatMap(language => tracks.find(track => track.language === language) ?? []);
 }
 
 export function buildFfmpegArgs(
@@ -125,8 +124,7 @@ export function buildFfmpegArgs(
     throw new Error('SponsorBlock source splice lacks safe prepared subtitles');
   const unprepared = expectedText.filter(track => !prepared.some(ready => ready.language === track.language)).map(track => track.language);
   if (unprepared.length) log('warn', 'Captions are not prepared; this programme goes out without them', { title: entry.showTitle, mediaPath: entry.mediaPath, languages: unprepared });
-  // The stream has one subtitle track that never goes away, see SubtitleTrack.
-  prepared = onAirSubtitle(prepared);
+  prepared = onAirSubtitles(prepared);
   const subtitleInput = intermission ? 1 : 2;
   const subtitleSeekMs = spliceRanges?.length ? retimePoint(seekMs, spliceCuts!) : seekMs;
   prepared.forEach(track => args.push('-ss', seconds(subtitleSeekMs), '-i', track.path!));
@@ -180,7 +178,8 @@ export function buildFfmpegArgs(
   args.push('-filter_complex', filter, '-map', '[v]', '-map', audioMap);
   const bitmapTracks = media?.subtitles.filter((subtitle, index, all) => subtitle.kind === 'dvb-bitmap' && subtitle.streamIndex !== undefined &&
     all.findIndex(other => other.kind === 'dvb-bitmap' && other.language === subtitle.language) === index) ?? [];
-  if (prepared.length) bitmapTracks.length = 0; else bitmapTracks.splice(1);
+  // A file's own bitmaps come in rare packets that hold up the encoder, so they never go out beside prepared captions.
+  bitmapTracks.splice(0, Infinity, ...(prepared.length ? [] : onAirSubtitles(bitmapTracks)));
   bitmapTracks.forEach((track) => args.push('-map', `0:${track.streamIndex}`));
   prepared.forEach((_track, index) => args.push('-map', `${subtitleInput + index}:s:0`));
   args.push(
@@ -216,7 +215,7 @@ export function buildFfmpegArgs(
     '-muxdelay', '0.7', '-muxpreload', '0.7',
     '-streamid', '0:0x100', '-streamid', '1:0x101',
   );
-  if (subtitles.length) args.push('-streamid', `2:${subtitlePid}`);
+  subtitles.forEach((track, index) => args.push('-streamid', `${index + 2}:${subtitlePids[track.language]}`));
   args.push('-f', 'mpegts', 'pipe:1');
   return args;
 }
@@ -303,7 +302,7 @@ class EncoderQueue {
 
   constructor(private readonly config: AppConfig, private readonly logo: PreparedLogo,
     private readonly verbose: boolean, readonly clips: RotationClip[], private readonly db: LkpDatabase,
-    readonly outputStallMs = defaultOutputStallMs, readonly teletext?: TeletextService, readonly subtitleTrack?: SubtitleTrack) {
+    readonly outputStallMs = defaultOutputStallMs, readonly teletext?: TeletextService, readonly subtitleTracks?: SubtitleTracks) {
     this.nachtLogo = config.station?.enabled ? prepareLogo(profileConfig(config, 'ln'), true) : undefined;
   }
 
@@ -475,7 +474,7 @@ async function transcodeEntry(
   const timestampOffsetMs = (actualClockMs % 86_400_000) - (sourceClockMs % 86_400_000);
   let lastEmitMs = Date.now();
   // The steady table first: teletext adds its own entry to it.
-  const muxers = [queue.subtitleTrack?.forPiece(), queue.teletext?.forPiece(source.target.seekMs, source.teletextSubtitles)].filter(mux => mux !== undefined);
+  const muxers = [queue.subtitleTracks?.forPiece(), queue.teletext?.forPiece(source.target.seekMs, source.teletextSubtitles)].filter(mux => mux !== undefined);
   const pacer = new TransportPacer(config.video.muxRate,
     actualClockMs + pastOffsetMs, queue.continuity, timestampOffsetMs,
     () => { lastEmitMs = Date.now(); queue.heartbeat.beat(); },
@@ -819,7 +818,7 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   const stallMs = options.outputStallMs ?? defaultOutputStallMs;
   const mode = options.mode ?? config.broadcast.mode;
   const teletext = config.teletext?.enabled && (options.dryRun || mode !== 'internet') ? new TeletextService(config.channel.serviceId) : undefined;
-  const encoderQueue = new EncoderQueue(config, logo, options.verbose, readRotationLibrary(config), db, stallMs, teletext, new SubtitleTrack(config.epg.language));
+  const encoderQueue = new EncoderQueue(config, logo, options.verbose, readRotationLibrary(config), db, stallMs, teletext, new SubtitleTracks(config.epg.language));
   const heartbeat = encoderQueue.heartbeat;
   let stopping = false;
   let outputFailure: Error | undefined;

@@ -138,6 +138,10 @@ Captions are never burned in.
 Prepared tracks live under `/mnt/lkp-media/LKP/.generated/lkp-subtitles` and
 are mapped as separate, selectable DVB streams during playout. Czech, German,
 English and Slovak have stable PIDs and explicit language descriptors.
+The program table lists the languages of the current programme
+(`src/subtitle-track.ts`). Pieces without captions keep the list of the piece
+before, with empty pages, and every set of languages has its own table version:
+a TV may ignore a changed table whose version stays the same.
 HD display sets advertise DVB subtitling type `0x14` (HDTV), with matching
 composition/ancillary page IDs; software decoding alone is not a receiver test.
 Caption regions use 16-colour/4-bit encoding for receiver compatibility, with
