@@ -17,6 +17,7 @@ import { defaultConformSettings, playoutGuard, runConform, type ConformClass } f
 import { catalogueChanges, writeCatalogue } from './catalogue-maintenance.js';
 import { runBroadcast } from './playout.js';
 import { readPlayoutStatus, timingLabel } from './playout-status.js';
+import { bookTrailers } from './intermissions/trailers/booking.js';
 import { setChildrenAge, ensureSchedule, rebuildFutureSchedule, reconcilePlayoutPlans, validateTimeline } from './schedule.js';
 import { childrenSettings } from './children-settings.js';
 import { ageEligible, childrenPolicy } from './children-policy.js';
@@ -204,6 +205,7 @@ schedule.command('generate').description('create or safely extend the persistent
         ...(options.from ? { fromMs: parseDateTime(options.from, config.channel.timezone) } : {}),
         ...(options.days ? { horizonDays: options.days } : {}), ...(options.force ? { force: true } : {}),
       });
+      bookTrailers(db, config);
       console.log(`Added ${result.added} entries. Schedule: ${formatLocal(result.firstMs, config.channel.timezone)} → ${formatLocal(result.lastMs, config.channel.timezone)}.`);
     } finally { db.close(); }
   });
@@ -215,6 +217,7 @@ schedule.command('rebuild-features').description('back up and rebuild future pro
       const backup = `${config.storage.database}.before-weekend-features-${Date.now()}.sqlite`;
       await db.db.backup(backup);
       const result = rebuildFutureSchedule(db, config);
+      bookTrailers(db, config);
       writeEpgAtomic(db.listSchedule(Date.now() - 86_400_000,
         Date.now() + config.schedule.epgDays * 86_400_000), config);
       console.log(`Rebuilt ${result.removed} future entries as ${result.added} entries from ${formatLocal(result.startMs, config.channel.timezone)}. Backup: ${backup}`);
@@ -229,6 +232,7 @@ schedule.command('intermissions').description('insert the published skit rotatio
       const backup=`${config.storage.database}.before-intermissions-${Date.now()}.sqlite`;
       await db.db.backup(backup);
       const added=reconcileIntermissions(db,config);
+      bookTrailers(db,config);
       writeEpgAtomic(db.listSchedule(Date.now()-86400000,Date.now()+config.schedule.epgDays*86400000),config);
       console.log(`Inserted ${added} intermissions. Schedule backup: ${backup}`);
     } finally {db.close();}

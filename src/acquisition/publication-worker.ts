@@ -3,6 +3,7 @@ import path from 'node:path';
 import { LkpDatabase } from '../database.js';
 import { ensureSchedule,rebuildFutureSchedule } from '../schedule.js';
 import { saveScheduleRows } from '../schedule-backup.js';
+import { bookTrailers } from '../intermissions/trailers/booking.js';
 import { bookedTrailerTimes } from '../intermissions/trailers/publication.js';
 import { writeEpgAtomic } from '../epg.js';
 import { readPlayoutStatus } from '../playout-status.js';
@@ -35,6 +36,7 @@ try {
     rebuildFutureSchedule(db,app,earliest,{check,onProgress:check,untilMs:now+7*86400000,keep:bookedTrailerTimes(app,db,now)});
   }
   check();
+  bookTrailers(db,app);
   stage='epg';
   writeEpgAtomic(db.listSchedule(now-86400000,now+app.schedule.epgDays*86400000),app);
   parentPort?.postMessage({type:'completed'});
