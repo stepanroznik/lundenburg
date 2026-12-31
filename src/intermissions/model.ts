@@ -7,7 +7,8 @@ import { seasonAt, type Season } from './season.js';
 export { seasonAt } from './season.js';
 export type { Season } from './season.js';
 export type Scene = 'christmas-presents' | 'christmas-fireplace' | 'christmas-letters' | 'christmas-map' | 'ident' | 'soap' | 'dam' | 'vienna' | 'dragon' | 'biscuits' | 'quiet' | 'snowballs' | 'snowman' | 'puddles' | 'flowers' | 'pool' | 'beachball' | 'leaves' | 'kite';
-export interface Line { speaker: Presenter; language: Language; text: string; pauseAfter?: number; direction?: SpeechDirection; }
+/** `cutAfter`: play the recording of `text` only up to the end of this phrase (the full take stays cached). */
+export interface Line { speaker: Presenter; language: Language; text: string; pauseAfter?: number; direction?: SpeechDirection; cutAfter?: string; }
 export interface Skit {
   id: string; title: string; scene: Scene; kind: 'silent' | 'voiced' | 'ident';
   cast: Presenter[]; season?: Season; seconds?: number; lead?: number; tail?: number;

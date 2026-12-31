@@ -8,7 +8,7 @@ The repository registry remains authoritative. Use this guide as the established
 | Sisi | Vienna / German | Elegant White Vienna rabbit with blue eyes; precise, dignified, mildly theatrical, with dry reactions | `AAiTaAHdZuRZAfYWRq5V`, about 0.82 speed; precise and bright |
 | Schalinka | Brno / Czech | Lively crocodile; bold, cheeky, expressive, and proud of being the Brno dragon | `6Aa0226VrdZ4mFzZjj82`, about 0.90 speed; lively but intelligible |
 | Haluschka | Bratislava / Slovak | Gentle sheep; curious, warm, calm, and capable of quietly devastating observations | `AAiTaAHdZuRZAfYWRq5V`, about 0.88 speed; soft, flowing, and darker |
-| Jeschischek (Ježíšek, der Weihnachtsigel) | Christmas visitor / Czech only | Kind, hardworking, playful magical brown hedgehog in a red cape and green coat; slightly clumsy | Reuses Knurpsi’s raw voice, 0.88 speed, `christmas-gentle-v1` profile |
+| Jeschischek (Ježíšek, der Weihnachtsigel) | Christmas visitor / Czech only | Kind, hardworking, playful magical brown hedgehog in a red cape and green coat; slightly clumsy | Own voice: ElevenLabs default voice Eric `cjVigY5qzO86Huf0OWal` on `eleven_v3`, 0.9 speed, stability 0.6, style 0.1, `christmas-eric-v3` profile. Calm, warm, slightly higher. Default voices retire 2026-12-31: every line must be cached before then; new lines after that need a new voice (all three free custom voice slots belong to the main cast and must not be freed) |
 
 Weather keeps the original four presenters; use `CharacterId` for the full cast and `Presenter` for weather city identity.
 

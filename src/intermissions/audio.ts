@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import type { Film } from './model.js';
 import { identVoiceStarts } from './ident-timing.js';
 import { writeIdentMusic } from './ident-music.js';
-import { christmasMapBeats, parcelStarts } from './christmas-timing.js';
+import { christmasMapBeats, parcelStarts, presentsBeats as pb } from './christmas-timing.js';
 
 export const publicRoot = path.resolve('runtime/weather/public');
 export type Effect = { at: number; duration: number; frequency: number; level: number; noise?: number; bend?: number; texture?: 'water'|'leaves'|'wind'|'snow'|'rubber'|'soil'|'wood'|'fire' };
@@ -17,18 +17,29 @@ export function effectsFor(f: Film): Effect[] {
   const cue = (i: number) => (f.cues[i]?.from ?? 0) / 30;
   switch (f.skit.scene) {
     case 'christmas-presents':
-      parcelStarts.forEach((t,i)=>tone(t+1.6,440+i*110,.22,.035,0,0));
-      for(let i=0;i<6;i++)foley('wind',11+i*.35,.2,.035,150);
-      tone(17,640,.9,.07,0,1.5); break;
-    case 'christmas-fireplace':
-      foley('fire',0,f.logoFrom/30,.045,95);
-      for(let i=0;i<10;i++)foley('wood',.9+i*1.7,.08,.022,300+i%3*150); break;
-    case 'christmas-letters': tone(cue(13),880,1,.025,0,0);break;
+      parcelStarts.forEach((t,i)=>{foley('snow',t+.1,.12,.03);foley('snow',t+.35,.12,.03);foley('wind',t+1.5,.14,.03,260);tone(t+pb.landAfter,520+i*120,.16,.05,0,.8);});
+      tone(parcelStarts[3]+pb.landAfter,1100,.12,.035,0,.6); foley('wood',pb.buckle+.05,.35,.06,90);
+      for(const at of pb.tries){for(let i=0;i<5;i++)foley('wind',at+.45+i*.11,.09,.04,170);foley('snow',at+1.1,.3,.12);tone(at+1.1,90,.25,.06,0,-.4);}
+      tone(pb.catch,700,.18,.03,0,.5); foley('wood',pb.placed,.08,.035,320);
+      foley('wind',pb.launch,.25,.06,200); tone(pb.launch,420,.12,.07,0,2.5); foley('snow',pb.launch,.4,.1);
+      foley('wind',pb.dive+.3,.9,.05,140); tone(pb.grab,880,.14,.03,0,.4); foley('wind',pb.rise+.1,.9,.05,180); break;
+    case 'christmas-fireplace': {
+      // Soft crackle with rare pops, and a quiet original music-box tune.
+      foley('fire',0,f.logoFrom/30,.03,85);
+      for(const at of [2.1,6.9,11.6,16.8])foley('wood',at,.06,.014,420);
+      const box=[1047,1319,1568,1319,1397,1175,988,1047,1175,1319,1047,784,880,988,1047];
+      box.forEach((hz,i)=>tone(.6+i*.68,hz,.55,.014,0,0));
+      box.forEach((hz,i)=>tone(11.2+i*.62,hz,.6,.011,0,0)); // once more, softer, into the quiet ending
+      break;
+    }
+    case 'christmas-letters': tone(cue(10),880,1,.025,0,0);break;
     case 'christmas-map': {
       const beats=christmasMapBeats(f);
-      for(const at of beats.taps)foley('wood',at,.1,.04,220);
-      tone(beats.treats,130,.3,.045,0,-.5);
-      for(let i=0;i<3;i++)tone(beats.treats+.25+i*.2,620+i*140,.32,.035,0,0);
+      // The slide projector: a clunk for every slide, and for switching it on and off.
+      for(const {at} of beats.slides)foley('wood',at-.04,.07,.05,120);
+      foley('wood',beats.projectorOff-.04,.07,.05,110);
+      for(const at of beats.taps)foley('wood',at,.08,.03,300);
+      tone(beats.treats+.25,620,.32,.03,0,0);tone(beats.treats+.45,760,.32,.03,0,0);tone(beats.treats+.65,900,.32,.03,0,0);
       tone(beats.starTurns,370,.25,.025,0,-.4);break;
     }
     case 'ident': break; // Composed music instead of effects: see ident-music.ts.

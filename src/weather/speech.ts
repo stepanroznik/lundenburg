@@ -25,10 +25,12 @@ export function spokenNames(text: string, language: string): string {
 }
 export function speechParameters(atom: SpeechAtom, c: WeatherConfig, direction?: SpeechDirection) {
   const p = presenter(atom.presenter);
+  // A character may carry its own model and voice settings (Jeschischek); weather presenters use the config.
+  const own = p as { model?: string; voiceSettings?: Partial<WeatherConfig['voiceSettings']> };
   return {
-    version: 1, provider: 'elevenlabs', voiceId: p.voiceId, model: c.model,
+    version: 1, provider: 'elevenlabs', voiceId: p.voiceId, model: own.model ?? c.model,
     language: atom.language, text: spokenNames(atom.text, atom.language), speed: direction?.speed ?? p.speed,
-    voiceSettings: { ...c.voiceSettings, speed: direction?.speed ?? p.speed,
+    voiceSettings: { ...c.voiceSettings, ...own.voiceSettings, speed: direction?.speed ?? p.speed,
       ...(direction?.stability === undefined ? {} : {stability: direction.stability}),
       ...(direction?.style === undefined ? {} : {style: direction.style}) }, outputFormat: 'mp3_44100_128',
     ...(direction ? { direction } : {}),
