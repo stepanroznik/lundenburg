@@ -31,7 +31,9 @@ separate episodes by 24 hours, and limit each ad to three daily plays. Exact
 next-day reruns may make a second daily play. Consecutive advertising is capped
 at three minutes. Short teacher songs stay out of normal flexible rotation;
 they may close otherwise impossible gaps under the same repeat limits. Pinned
-programmes are protected from filler backtracking. Weekly show airtime and
+programmes are protected from filler backtracking. Only where planning would
+otherwise fail, a slot's own block gives up trailing whole episodes, or uses
+another episode of the same show, so that the rest can close. Weekly show airtime and
 spoken-language debt guide flexible selection.
 
 `config/children.yaml` contains configurable **editorial audience estimates**,
