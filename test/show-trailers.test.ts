@@ -268,6 +268,8 @@ test('a short advertisement gives way to a trailer and keeps the break length', 
     const aired = liveTrailers(app, db)(pod, slotStart).playoutPlan!.segments;
     assert.deepEqual(aired.map(s => [s.type, s.durationMs]), [['ad-ident', 5000], ['ad', 30_000], ['ad', 10_067], ['intermission', 4933], ['intermission', 5000]]);
     assert.equal(aired[2]!.mediaPath, mediaPath);
+    const bare = { ...pod, playoutPlan: { ...pod.playoutPlan!, segments: segments.slice(0, -1) } };
+    assert.deepEqual(liveTrailers(app, db)(bare, slotStart).playoutPlan!.segments, bare.playoutPlan.segments);
     // Aired trailers stay on record, so a later refresh still counts them towards the day.
     publishTrailers(app, db, { placements: [], unplaced: [] }, pod.endsAtMs + 1);
     assert.equal(planTrailers([slot, target], [programme], zone, slotStart - 1000, both, new Map(), takenPlacements(app, db, pod.endsAtMs + 1)).placements.length, 0);

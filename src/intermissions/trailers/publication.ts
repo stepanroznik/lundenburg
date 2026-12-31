@@ -150,11 +150,18 @@ export function bookedTrailerTimes(config: AppConfig, db: Pick<LkpDatabase, 'cur
   } catch { return []; }
 }
 
-/** Idents for the rest of a replaced advertisement: one clip of that length, else the break's own ident repeated. */
+/**
+ * Idents for the rest of a replaced advertisement: one clip of that length, else a
+ * five-second ident repeated, the break's own first. Nothing if neither exists.
+ */
 function adRemainder(segments: readonly PlayoutSegment[], restMs: number, clips: readonly RotationClip[], atMs: number): PlayoutSegment[] {
-  const clip = clips.find(candidate => Math.abs(candidate.durationMs - restMs) <= 600 && rotationClipAt(candidate, atMs));
-  if (clip) return [{ type: 'intermission', mediaPath: clip.mediaPath, durationMs: restMs, intermissionId: clip.id }];
-  const ident = segments.find(segment => segment.type === 'intermission');
+  const eligible = clips.filter(clip => rotationClipAt(clip, atMs));
+  const segment = (clip: RotationClip): PlayoutSegment =>
+    ({ type: 'intermission', mediaPath: clip.mediaPath, durationMs: clip.durationMs, intermissionId: clip.id });
+  const exact = eligible.find(clip => Math.abs(clip.durationMs - restMs) <= 600);
+  if (exact) return [{ ...segment(exact), durationMs: restMs }];
+  const short = eligible.find(clip => Math.abs(clip.durationMs - 5_000) <= 600);
+  const ident = segments.find(candidate => candidate.type === 'intermission') ?? (short && segment(short));
   if (!ident) return [];
   const count = Math.max(1, Math.round(restMs / ident.durationMs));
   return Array.from({ length: count }, (_, index) => ({ ...ident,
@@ -203,6 +210,8 @@ export function liveTrailers(config: AppConfig, db: Pick<LkpDatabase, 'currentAt
         const trailerMs = Math.round(published.placement.trailer.frames * 1_000 / trailerFps);
         const rest = ad.durationMs - trailerMs;
         const idents = rest >= 4_000 ? adRemainder(plan.segments, rest, fillers(), published.placement.slotStartMs) : [];
+        // With nothing to fill the rest, keep the advertisement rather than leave a hole.
+        if (rest >= 4_000 && !idents.length) continue;
         // Stays an advertisement to playout: no corner logo and no replacement by another ident.
         segments.splice(index, 1, { type: 'ad', adId: `trailer-${published.asset.id}`,
           mediaPath: assetPath(root, published.asset.id, published.asset.sha256),
