@@ -4,8 +4,10 @@ import path from 'node:path';
 import type { LkpDatabase } from '../../database.js';
 import { prepareLoudness } from '../../loudness.js';
 import { generatedShowRoot } from '../../media-storage.js';
-import type { AppConfig, ScheduleEntry } from '../../types.js';
-import { matchesTrailerPlacement, minimumNoticeMs, minimumTrailerSpacingMs, trailerSlot, type TrailerPlacement, type TrailerPlan } from './plan.js';
+import type { AppConfig, PlayoutSegment, ScheduleEntry } from '../../types.js';
+import { rotationClipAt, type RotationClip } from '../rotation.js';
+import { trailerFps } from './display.js';
+import { matchesTrailerPlacement, maximumTrailersPerDay, minimumNoticeMs, minimumTrailerSpacingMs, trailerDay, trailerSlots, type TrailerPlacement, type TrailerPlan } from './plan.js';
 
 const validId = /^[a-f0-9]{24}$/;
 const validHash = /^[a-f0-9]{64}$/;
@@ -101,28 +103,42 @@ function scheduledAsBooked(config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>
   return Boolean(slot && target && matchesTrailerPlacement(slot, target, placement, config.channel.timezone));
 }
 
+/**
+ * Published trailers a refresh may not change: those of today that have aired,
+ * and those still booked that are on air or about to start.
+ */
+function keptTrailers(config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>, now: number): PublishedPlacement[] {
+  const root = trailerRoot(config), file = path.join(root, 'published.json'), approvals = readApprovals(config);
+  const today = trailerDay(now, config.channel.timezone);
+  try {
+    return readPublished(file, fs.statSync(file)).filter(slot => slot.placement.slotStartMs < now + trailerLookaheadGuardMs &&
+      (slot.placement.slotEndMs <= now ? trailerDay(slot.placement.slotStartMs, config.channel.timezone) === today :
+        slot.asset.id === slot.placement.trailer.id && approvals.get(slot.asset.id)?.sha256 === slot.asset.sha256 &&
+        assetMatches(root, slot.asset) && scheduledAsBooked(config, db, slot)));
+  } catch { return []; /* no valid previous publication */ }
+}
+
+export const takenPlacements = (config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>, now = Date.now()): TrailerPlacement[] =>
+  keptTrailers(config, db, now).map(slot => slot.placement);
+
 export function publishTrailers(config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>, plan: TrailerPlan, now = Date.now()): number {
   const approvals = readApprovals(config);
-  const root = trailerRoot(config), output = path.join(root, 'published.json');
-  const stillScheduled = (published: PublishedPlacement) => scheduledAsBooked(config, db, published);
-  let slots: PublishedPlacement[] = [];
-  try {
-    // Keep an imminent or already running trailer when refreshing a later
-    // schedule window. Its original approval and advertised airing still apply.
-    slots = readPublished(output, fs.statSync(output)).filter(slot => slot.placement.slotEndMs > now &&
-      slot.placement.slotStartMs < now + trailerLookaheadGuardMs && slot.asset.id === slot.placement.trailer.id &&
-      approvals.get(slot.asset.id)?.sha256 === slot.asset.sha256 && assetMatches(root, slot.asset) && stillScheduled(slot));
-  } catch { /* no valid previous publication */ }
+  const output = path.join(trailerRoot(config), 'published.json'), zone = config.channel.timezone;
+  const slots = keptTrailers(config, db, now);
   for (const placement of plan.placements) {
     const asset = approvals.get(placement.trailer.id);
     if (!asset || placement.slotStartMs <= now) continue;
-    if (slots.some(current => Math.abs(current.placement.slotStartMs - placement.slotStartMs) < minimumTrailerSpacingMs ||
-        current.placement.trailer.showId === placement.trailer.showId && current.placement.trailer.language === placement.trailer.language)) continue;
+    const day = trailerDay(placement.slotStartMs, zone);
+    const sameDay = slots.filter(current => trailerDay(current.placement.slotStartMs, zone) === day);
+    if (sameDay.length >= maximumTrailersPerDay ||
+        slots.some(current => Math.abs(current.placement.slotStartMs - placement.slotStartMs) < minimumTrailerSpacingMs) ||
+        sameDay.some(current => current.placement.trailer.showId === placement.trailer.showId &&
+          current.placement.trailer.language === placement.trailer.language)) continue;
     const candidate = { placement, asset };
-    if (stillScheduled(candidate)) slots.push(candidate);
+    if (scheduledAsBooked(config, db, candidate)) slots.push(candidate);
   }
   if (slots.length || fs.existsSync(output)) writeJsonAtomic(output, { version: 1, slots });
-  return slots.length;
+  return slots.filter(slot => slot.placement.slotEndMs > now).length;
 }
 
 /** From each trailer that will really air to the end of the start it announces, for schedule updates to leave alone. */
@@ -135,31 +151,73 @@ export function bookedTrailerTimes(config: AppConfig, db: Pick<LkpDatabase, 'cur
 }
 
 /**
+ * Idents for the rest of a replaced advertisement: one clip of that length, else a
+ * five-second ident repeated, the break's own first. Nothing if neither exists.
+ */
+function adRemainder(segments: readonly PlayoutSegment[], restMs: number, clips: readonly RotationClip[], atMs: number): PlayoutSegment[] {
+  const eligible = clips.filter(clip => rotationClipAt(clip, atMs));
+  const segment = (clip: RotationClip): PlayoutSegment =>
+    ({ type: 'intermission', mediaPath: clip.mediaPath, durationMs: clip.durationMs, intermissionId: clip.id });
+  const exact = eligible.find(clip => Math.abs(clip.durationMs - restMs) <= 600);
+  if (exact) return [{ ...segment(exact), durationMs: restMs }];
+  const short = eligible.find(clip => Math.abs(clip.durationMs - 5_000) <= 600);
+  const ident = segments.find(candidate => candidate.type === 'intermission') ?? (short && segment(short));
+  if (!ident) return [];
+  const count = Math.max(1, Math.round(restMs / ident.durationMs));
+  return Array.from({ length: count }, (_, index) => ({ ...ident,
+    durationMs: Math.floor(restMs / count) + (index ? 0 : restMs % count) }));
+}
+
+/**
  * Substitution never reserves air time. Revalidate the actual schedule at each
  * encoder preparation and handoff, even if a previously generated plan said yes.
+ * A replaced advertisement keeps its length, so programme times do not move.
  */
-export function liveTrailers(config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>, canAir = (_target: ScheduleEntry) => true) {
+export function liveTrailers(config: AppConfig, db: Pick<LkpDatabase, 'currentAt'>, canAir = (_target: ScheduleEntry) => true,
+  fillers: () => readonly RotationClip[] = () => []) {
   const root = trailerRoot(config), file = path.join(root, 'published.json');
-  let version = '', slots = new Map<string, PublishedPlacement>();
+  let version = '', slots = new Map<string, PublishedPlacement[]>();
   return (entry: ScheduleEntry, nowMs: number): ScheduleEntry => {
-    if (!config.intermissions?.enabled || !trailerSlot(entry) || nowMs >= entry.endsAtMs) return entry;
+    if (!config.intermissions?.enabled || nowMs >= entry.endsAtMs || !trailerSlots(entry).length) return entry;
     try {
       const stat = fs.statSync(file);
       const currentVersion = `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
       if (currentVersion !== version) {
-        slots = new Map(readPublished(file, stat).map(slot => [slot.placement.slotId, slot]));
+        slots = new Map();
+        for (const slot of readPublished(file, stat)) slots.set(slot.placement.slotId, [...slots.get(slot.placement.slotId) ?? [], slot]);
         version = currentVersion;
       }
-      const published = slots.get(entry.id);
-      if (!published || published.asset.id !== published.placement.trailer.id || !assetMatches(root, published.asset)) return entry;
-      const target = db.currentAt(published.placement.targetStartMs);
-      if (!target || target.startsAtMs < nowMs + minimumNoticeMs || !canAir(target) ||
-          !matchesTrailerPlacement(entry, target, published.placement, config.channel.timezone)) return entry;
-      const { playoutPlan: _original, ...base } = entry;
-      return { ...base, mediaPath: assetPath(root, published.asset.id, published.asset.sha256),
-        episodeTitle: published.placement.trailer.title, description: published.placement.trailer.line,
-        audioLanguage: published.placement.trailer.language, subtitleLanguages: [],
-        presentation: { profile: 'lkp', kind: 'ident', block: 'trailer' } };
+      const airable = (slots.get(entry.id) ?? []).filter(published => {
+        if (published.asset.id !== published.placement.trailer.id || !assetMatches(root, published.asset)) return false;
+        const target = db.currentAt(published.placement.targetStartMs);
+        return Boolean(target && target.startsAtMs >= nowMs + minimumNoticeMs && canAir(target) &&
+          matchesTrailerPlacement(entry, target, published.placement, config.channel.timezone));
+      });
+      const whole = airable.find(published => published.placement.segment === undefined);
+      if (whole) {
+        const { playoutPlan: _original, ...base } = entry;
+        return { ...base, mediaPath: assetPath(root, whole.asset.id, whole.asset.sha256),
+          episodeTitle: whole.placement.trailer.title, description: whole.placement.trailer.line,
+          audioLanguage: whole.placement.trailer.language, subtitleLanguages: [],
+          presentation: { profile: 'lkp', kind: 'ident', block: 'trailer' } };
+      }
+      const plan = entry.playoutPlan;
+      if (!airable.length || !plan) return entry;
+      const segments = [...plan.segments];
+      // Back to front, so an inserted ident does not move an earlier index.
+      for (const published of airable.sort((a, b) => b.placement.segment! - a.placement.segment!)) {
+        const index = published.placement.segment!, ad = segments[index]!;
+        const trailerMs = Math.round(published.placement.trailer.frames * 1_000 / trailerFps);
+        const rest = ad.durationMs - trailerMs;
+        const idents = rest >= 4_000 ? adRemainder(plan.segments, rest, fillers(), published.placement.slotStartMs) : [];
+        // With nothing to fill the rest, keep the advertisement rather than leave a hole.
+        if (rest >= 4_000 && !idents.length) continue;
+        // Stays an advertisement to playout: no corner logo and no replacement by another ident.
+        segments.splice(index, 1, { type: 'ad', adId: `trailer-${published.asset.id}`,
+          mediaPath: assetPath(root, published.asset.id, published.asset.sha256),
+          durationMs: idents.length ? trailerMs : ad.durationMs }, ...idents);
+      }
+      return { ...entry, playoutPlan: { ...plan, segments } };
     } catch { return entry; }
   };
 }

@@ -10,7 +10,7 @@ import { loadWeatherConfig } from '../../weather/config.js';
 import { acquireWeatherLock } from '../../weather/lock.js';
 import { findAnnouncements, readSeen } from './announcements.js';
 import { planTrailers } from './plan.js';
-import { approveTrailer, publishTrailers, readApprovals, trailerLookaheadGuardMs, trailerPreviewDirectory, trailerRoot, writeJsonAtomic } from './publication.js';
+import { approveTrailer, publishTrailers, readApprovals, takenPlacements, trailerLookaheadGuardMs, trailerPreviewDirectory, trailerRoot, writeJsonAtomic } from './publication.js';
 import { trailerHasSpeech } from './speech.js';
 
 const app = new Command().name('trailers').description('Prepare and review schedule-matched LKP intermissions');
@@ -34,7 +34,8 @@ function context(days: number) {
     const seenFile = path.join(trailerRoot(config), 'seen.json');
     // Disabled media count as known, so re-enabling a show does not announce it.
     const { seen, announcements } = findAnnouncements(readSeen(seenFile), entries, db.listMedia(false), now);
-    const plan = planTrailers(entries, catalogue, config.channel.timezone, soon, new Set(approvals.keys()), announcements);
+    const plan = planTrailers(entries, catalogue, config.channel.timezone, soon, new Set(approvals.keys()), announcements,
+      takenPlacements(config, db, now));
     return { config, db, plan, catalogue, approvals, seen, seenFile };
   } catch (error) { db.close(); throw error; }
 }

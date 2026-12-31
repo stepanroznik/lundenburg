@@ -902,7 +902,8 @@ export async function runBroadcast(db: LkpDatabase, config: AppConfig, options: 
   const onAir = (entry: ScheduleEntry) => presentedBreaks(entry, config.channel.timezone,
     () => readBumpers(config), (from, to) => db.listSchedule(from, to));
   const trailerFor = liveTrailers(config, db, target => fs.existsSync(target.mediaPath) &&
-    (!config.station?.enabled || channelEntryAllowed(target, mediaById.get(target.mediaId), config.station, target.startsAtMs, config.children, mediaById)));
+    (!config.station?.enabled || channelEntryAllowed(target, mediaById.get(target.mediaId), config.station, target.startsAtMs, config.children, mediaById)),
+    () => encoderQueue.clips);
   const recover=(entry:ScheduleEntry,from:number,until:number)=>playableRecovery(entry,from,until,[...mediaById.values()],config,fallbackState,readRotationLibrary(config),db.listAds(),readBumpers(config));
   const following = (entry: ScheduleEntry) => db.currentAt(entry.endsAtMs) ?? db.nextAfter(entry.endsAtMs);
   const follow = (entry: ScheduleEntry, lateMs: number) => ({ lateMs, ...afterDelay(entry, lateMs, following,
