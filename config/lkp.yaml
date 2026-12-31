@@ -66,8 +66,8 @@ epg:
   refreshSeconds: 300
 
 teletext:
-  # Enable after checking pages 100 and 888 on the target DVB-T receivers.
-  enabled: false
+  # DVB-T only. Takes effect at the next playout start.
+  enabled: true
 
 broadcast:
   # dvb = HackRF only; internet = authenticated HLS only; both = shared encode to both.

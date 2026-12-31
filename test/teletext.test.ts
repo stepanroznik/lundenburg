@@ -30,7 +30,9 @@ test('DVB TS signals native teletext, preserves service/audio/video and decodes 
       if (oldPid === 0x1000) {
         const crcSection = packet.subarray(5, 8 + (packet.readUInt16BE(6) & 0x0fff));
         assert.equal(mpegSectionCrc(crcSection), 0);
-        assert.ok(crcSection.includes(Buffer.from([0x56, 15, 0x64, 0x65, 0x75, 0x09, 0x00])));
+        assert.ok(crcSection.includes(Buffer.from([0x56, 10, 0x64, 0x65, 0x75, 0x09, 0x00])));
+        assert.ok(!crcSection.includes(Buffer.from('mul')), 'page 888 is not offered as a subtitle language');
+        assert.notEqual(crcSection[5]! >> 1 & 31, 0);
         pmt++;
       } else if (oldPid !== 0x1fff) {
         assert.deepEqual(packet, input.subarray(offset, offset + 188));
@@ -39,7 +41,7 @@ test('DVB TS signals native teletext, preserves service/audio/video and decodes 
         assert.deepEqual([...packet.subarray(4, 13)], [0, 0, 1, 0xbd, 0, 178, 0x84, 0x80, 0x24]);
       }
     }
-    assert.ok(count >= 90 && count <= 126);
+    assert.ok(count >= 180 && count <= 251, `${count} packets`);
     assert.ok(pmt > 1);
     fs.writeFileSync(output, remuxed);
     const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,id',
@@ -55,4 +57,14 @@ test('DVB TS signals native teletext, preserves service/audio/video and decodes 
       assert.match(text('101'), /JETZT UND GLEICH/);
     }
   } finally { fs.rmSync(root, { force: true, recursive: true }); }
+});
+
+test('the whole carousel comes round quickly and page 100 often', () => {
+  const service = new TeletextService(4097);
+  service.update(Array.from({ length: 45 }, (_, index) => ({ number: 100 + index, rows: Array<string>(23).fill('x') })));
+  const next = () => (service as unknown as { nextPage(): { number: number } }).nextPage().number;
+  const sent = Array.from({ length: 60 }, next);
+  assert.equal(new Set(sent).size, 45);
+  const index = sent.flatMap((page, at) => page === 100 ? [at] : []);
+  assert.ok(index.every((at, i) => !i || at - index[i - 1]! <= 9));
 });

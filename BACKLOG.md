@@ -108,10 +108,9 @@ and page 888 subtitles from the prepared text cues. File tests pass.
 
 Still to do:
 
-- Run the supervised receiver trial: set `teletext.enabled: true` in
-  `config/lkp.yaml` (it is `false` until then) and check the index, now/next,
-  guide refresh and page 888 during a subtitled programme and across a break
-  on the household TVs.
+- Teletext is switched on in `config/lkp.yaml` since 31 December 2026. Check the
+  index, now/next, guide refresh and page 888 during a subtitled programme and
+  across a break on the household TVs.
 - Fix whatever the TVs show up, then leave teletext enabled.
 
 Done when: the TVs show the teletext pages, the programme pages update
