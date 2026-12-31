@@ -256,17 +256,29 @@ export function planTrailers(entries: readonly ScheduleEntry[], catalogue: reado
     // Filling the day comes before variety: should the order above let one trailer
     // block two others, take the approved ones in time order instead.
     const order = fuller(todays, today) ?? todays;
-    for (const { entry, options, fallback } of order) {
+    const trailedToday = ({ entry }: typeof order[number]) => taken.some(existing => day(existing) === today &&
+      existing.trailer.showId === entry.showId && existing.trailer.language === trailerVoice(entry.showId, entry.audioLanguage)?.language);
+    // Finished trailers take their breaks before any still to be made can block one.
+    const finished = new Map<typeof order[number], { ordinary?: TrailerPlacement; chosen?: TrailerPlacement }>();
+    for (const group of order) {
+      if (trailedToday(group)) continue;
+      const ordinary = group.fallback.find(airs);
+      if (ordinary) { placements.push(ordinary); count(ordinary); }
+      const chosen = group.options.find(option => approved.has(option.trailer.id) && airs(option));
+      if (chosen) { placements.push(chosen); count(chosen); }
+      finished.set(group, { ...(ordinary ? { ordinary } : {}), ...(chosen ? { chosen } : {}) });
+    }
+    for (const group of order) {
+      const { entry, options } = group;
       const language = trailerVoice(entry.showId, entry.audioLanguage)?.language;
       const key = `${entry.showId}:${language ?? ''}`;
-      if (taken.some(existing => day(existing) === today && existing.trailer.showId === entry.showId && existing.trailer.language === language)) {
+      if (trailedToday(group)) {
         placed.add(key);
         continue;
       }
-      const ordinary = fallback.find(airs);
-      if (ordinary) { placements.push(ordinary); count(ordinary); }
-      const chosen = options.find(option => approved.has(option.trailer.id) && airs(option)) ?? options.find(airs);
-      if (chosen) { placements.push(chosen); if (approved.has(chosen.trailer.id)) count(chosen); }
+      const { ordinary, chosen: ready } = finished.get(group) ?? {};
+      const chosen = ready ?? options.find(option => !approved.has(option.trailer.id) && airs(option));
+      if (chosen && !ready) placements.push(chosen);
       if (chosen || ordinary) placed.add(key);
       else missed.set(key, { showId: entry.showId, title: entry.showTitle, ...(language ? { language } : {}),
         reason: !language ? 'No established trailer voice for the scheduled language' : 'No suitable same-day intermission slot' });
