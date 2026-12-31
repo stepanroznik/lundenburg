@@ -111,10 +111,12 @@ Jeschischek (Ježíšek, der Weihnachtsigel) is the fifth recurring cast member:
 
 | ID | Film | Master duration | Audio |
 | --- | --- | --- | --- |
-| 16-christmas-presents | Jeschischek und ein Geschenk zu viel | 22 s | Procedural Foley |
-| 17-christmas-fireplace | Weihnachten am Kamin | 21.5 s | Procedural fire/wood ambience |
-| 18-christmas-letters | Briefe an Jeschischek | 93.5 s | de / cs / sk |
-| 19-christmas-map | Wer bringt die Weihnachtsgeschenke? | 169.8 s (old script; the rewritten one needs new speech and a re-render) | de / cs / sk |
+| 16-christmas-presents | Jeschischek und ein Geschenk zu viel | approved v3 | Procedural Foley |
+| 17-christmas-fireplace | Weihnachten am Kamin | approved v5 | Procedural fire/wood ambience |
+| 18-christmas-letters | Briefe an Jeschischek | approved v9, about 82 s | de / cs / sk |
+| 19-christmas-map | Wer bringt die Weihnachtsgeschenke? | approved v3, about 150 s | de / cs / sk |
+
+All four were approved by Steve on 2026-12-30/31. House rules from that review: one fixed camera angle (no cuts or point-of-view inserts), no on-screen UI, drawn characters are still crayon drawings, no duplicate or floating props, calm two-arm movement, no Christmas stockings. The map film is a darkened projector room: crayon slides on a pull-down screen, Ježíšek points with a rákoska, taps the projected Tió, and his navigation star finds his scarf in the wardrobe. Its line 3 uses `cutAfter` to play the cached take only up to "To jsem já!" (the full take stays cached).
 
 The Christmas films use the **normal intermission library**, with annual `availability: christmas`, not the broader winter season. The shared station availability helper enforces December 1–25 inclusive in Europe/Prague, including the whole film at midnight. Scheduling, embedded breaks, recovery choices and saved-segment playout all enforce eligibility. Real-date playout checks also protect an old saved plan or a delayed event. Paid creation remains separate from the broadcaster.
 
