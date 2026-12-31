@@ -18,6 +18,12 @@ export const minimumNoticeMs = 5 * 60_000;
 const maximumNoticeMs = 3 * 3_600_000;
 export const minimumTrailerSpacingMs = 30 * 60_000;
 const idealNoticeMs = 30 * 60_000;
+export const maximumTrailersPerDay = 4;
+/** Length of a trailer that takes an advertisement's place; the approved masters are made for it. */
+export const adTrailerMs = 10_048;
+/** Advertisements of about 10, 15 and 20 s: what is left can be filled with whole idents. */
+const replaceableAdMs = [[9_950, 10_500], [14_500, 15_500], [19_500, 20_500]] as const;
+export const trailerDay = (ms: number, zone: string): string => DateTime.fromMillis(ms, { zone }).toISODate()!;
 export interface TrailerSpec {
   id: string;
   showId: string;
@@ -31,8 +37,22 @@ export interface TrailerSpec {
   timeAt: number;
   announcement?: Announcement;
 }
+/** Where a trailer can air: a whole intermission, or one advertisement of a break. */
+export interface TrailerSlot {
+  id: string;
+  /** Index of the replaced advertisement in the entry's playout plan. */
+  segment?: number;
+  startsAtMs: number;
+  endsAtMs: number;
+  /** The length the trailer is made for. */
+  durationMs: number;
+  mediaPath: string;
+  /** The break has no other advertisement, so it would hold the trailer alone. */
+  onlyAd?: boolean;
+}
 export interface TrailerPlacement {
   slotId: string;
+  segment?: number;
   slotStartMs: number;
   slotEndMs: number;
   slotMediaPath: string;
@@ -61,7 +81,7 @@ const announcementLines: Record<Announcement['kind'], Record<TrailerLanguage, (t
   },
 };
 
-export function trailerSpec(target: ScheduleEntry, slot: ScheduleEntry, zone: string,
+export function trailerSpec(target: ScheduleEntry, slot: Pick<TrailerSlot, 'durationMs'>, zone: string,
   announcement?: Announcement): TrailerSpec | undefined {
   const voice = trailerVoice(target.showId, target.audioLanguage);
   if (!voice) return undefined;
@@ -97,30 +117,52 @@ export function trailerSlot(slot: ScheduleEntry): boolean {
     plan.sourceDurationMs === slot.durationMs && !plan.assembly?.sources.length;
 }
 
+export function trailerSlots(entry: ScheduleEntry): TrailerSlot[] {
+  if (trailerSlot(entry)) return [{ id: entry.id, startsAtMs: entry.startsAtMs, endsAtMs: entry.endsAtMs,
+    durationMs: entry.durationMs, mediaPath: entry.mediaPath }];
+  const segments = entry.playoutPlan?.segments;
+  if (!segments || entry.presentation && (entry.presentation.profile !== 'lkp' || entry.presentation.block === 'christmas')) return [];
+  const slots: TrailerSlot[] = [];
+  let startsAtMs = entry.startsAtMs;
+  segments.forEach((segment, index) => {
+    // The last advertisement of a break, so the trailer follows the paid spots.
+    if (segment.type === 'ad' && segments[index + 1]?.type !== 'ad' &&
+        replaceableAdMs.some(([from, to]) => segment.durationMs >= from && segment.durationMs <= to)) {
+      slots.push({ id: entry.id, segment: index, startsAtMs, endsAtMs: startsAtMs + segment.durationMs,
+        durationMs: adTrailerMs, mediaPath: segment.mediaPath, onlyAd: segments[index - 1]?.type !== 'ad' });
+    }
+    startsAtMs += segment.durationMs;
+  });
+  return slots;
+}
+
 export function trailerTarget(entry: ScheduleEntry): boolean {
   return !entry.showId.startsWith('lkp-') && !entry.showId.startsWith('station-') && entry.listingVisibility !== 'hidden' &&
     (!entry.presentation || entry.presentation.profile === 'lkp' && entry.presentation.kind === 'programme');
 }
 
-export function matchesTrailerPlacement(slot: ScheduleEntry, target: ScheduleEntry, placement: TrailerPlacement, zone: string): boolean {
-  return trailerSlot(slot) && trailerTarget(target) && slot.id === placement.slotId && slot.startsAtMs === placement.slotStartMs &&
-    slot.endsAtMs === placement.slotEndMs && slot.mediaPath === placement.slotMediaPath &&
+export function matchesTrailerPlacement(entry: ScheduleEntry, target: ScheduleEntry, placement: TrailerPlacement, zone: string): boolean {
+  const slot = trailerSlots(entry).find(candidate => candidate.segment === placement.segment);
+  return Boolean(slot) && trailerTarget(target) && slot!.id === placement.slotId && slot!.startsAtMs === placement.slotStartMs &&
+    slot!.endsAtMs === placement.slotEndMs && slot!.mediaPath === placement.slotMediaPath &&
     target.id === placement.targetId && target.startsAtMs === placement.targetStartMs &&
-    target.startsAtMs >= slot.endsAtMs + minimumNoticeMs && target.startsAtMs <= slot.endsAtMs + maximumNoticeMs &&
-    DateTime.fromMillis(target.startsAtMs, { zone }).hasSame(DateTime.fromMillis(slot.startsAtMs, { zone }), 'day') &&
-    trailerSpec(target, slot, zone, placement.trailer.announcement)?.id === placement.trailer.id;
+    target.startsAtMs >= slot!.endsAtMs + minimumNoticeMs && target.startsAtMs <= slot!.endsAtMs + maximumNoticeMs &&
+    DateTime.fromMillis(target.startsAtMs, { zone }).hasSame(DateTime.fromMillis(slot!.startsAtMs, { zone }), 'day') &&
+    trailerSpec(target, slot!, zone, placement.trailer.announcement)?.id === placement.trailer.id;
 }
 
 /**
- * Assign an existing whole intermission to each regular show/language where possible.
+ * Each day, assign intermissions and advertisements to regular shows, at most one per show and language.
+ * An intermission is used before an advertisement, and a short advertisement before a long one.
  * The master can be reused on another date with the same civil time and length.
- * Prefer reviewed masters and reserve at least a half hour between trailers.
+ * Reviewed masters are placed first, so a trailer still to be made never takes their break.
+ * At most four air per day, at least a half hour apart.
  * New shows and seasons are placed first. Until the announcement is approved,
  * an approved ordinary trailer for the same show keeps airing.
  */
 export function planTrailers(entries: readonly ScheduleEntry[], catalogue: readonly MediaItem[], zone: string,
   earliestMs: number, approved: ReadonlySet<string> = new Set(),
-  announcements: ReadonlyMap<string, Announcement> = new Map()): TrailerPlan {
+  announcements: ReadonlyMap<string, Announcement> = new Map(), taken: readonly TrailerPlacement[] = []): TrailerPlan {
   const series = new Map<string, MediaItem>();
   const sources = new Map<string, MediaItem>();
   for (const media of catalogue) {
@@ -128,12 +170,16 @@ export function planTrailers(entries: readonly ScheduleEntry[], catalogue: reado
     series.set(media.showId, media);
     sources.set(media.id, media);
   }
-  const slots = entries.filter(entry => entry.startsAtMs >= earliestMs && trailerSlot(entry)).sort((a, b) => a.endsAtMs - b.endsAtMs);
+  const slots = entries.flatMap(trailerSlots).filter(slot => slot.startsAtMs >= earliestMs).sort((a, b) => a.endsAtMs - b.endsAtMs);
+  // How much an option costs: nothing for an intermission, else the advertisement's length.
+  const cost = new Map(slots.map(slot => [`${slot.id}:${slot.segment}`, slot.segment === undefined ? 0 :
+    slot.endsAtMs - slot.startsAtMs + (slot.onlyAd ? 1 : 0)]));
+  const costOf = (option: TrailerPlacement) => cost.get(`${option.slotId}:${option.segment}`)!;
   const programmes = new Map<string, ScheduleEntry[]>();
   for (const entry of entries) {
     const source = sources.get(entry.playoutPlan?.assembly?.sources[0]?.mediaId ?? entry.mediaId);
     if (entry.startsAtMs < earliestMs || !trailerTarget(entry) || source?.showId !== entry.showId) continue;
-    const key = `${entry.showId}:${trailerVoice(entry.showId, entry.audioLanguage)?.language ?? ''}`;
+    const key = `${trailerDay(entry.startsAtMs, zone)}:${entry.showId}:${trailerVoice(entry.showId, entry.audioLanguage)?.language ?? ''}`;
     const group = programmes.get(key) ?? [];
     group.push(entry);
     programmes.set(key, group);
@@ -149,12 +195,12 @@ export function planTrailers(entries: readonly ScheduleEntry[], catalogue: reado
         if (!DateTime.fromMillis(target.startsAtMs, { zone }).hasSame(DateTime.fromMillis(slot.startsAtMs, { zone }), 'day')) continue;
         const trailer = trailerSpec(target, slot, zone, announcement);
         if (!trailer) break;
-        options.push({ slotId: slot.id, slotStartMs: slot.startsAtMs, slotEndMs: slot.endsAtMs, slotMediaPath: slot.mediaPath,
+        options.push({ slotId: slot.id, ...(slot.segment === undefined ? {} : { segment: slot.segment }), slotStartMs: slot.startsAtMs, slotEndMs: slot.endsAtMs, slotMediaPath: slot.mediaPath,
           targetId: target.id, targetStartMs: target.startsAtMs, trailer });
       }
     }
     return options.sort((a, b) => Number(approved.has(b.trailer.id)) - Number(approved.has(a.trailer.id)) ||
-      b.trailer.frames - a.trailer.frames ||
+      costOf(a) - costOf(b) || b.trailer.frames - a.trailer.frames ||
       Math.abs(a.targetStartMs - a.slotEndMs - idealNoticeMs) - Math.abs(b.targetStartMs - b.slotEndMs - idealNoticeMs) ||
       a.slotStartMs - b.slotStartMs);
   };
@@ -164,24 +210,47 @@ export function planTrailers(entries: readonly ScheduleEntry[], catalogue: reado
       fallback: news.length && !news.some(option => approved.has(option.trailer.id))
         ? optionsFor(group, false).filter(option => approved.has(option.trailer.id)) : [] };
   });
-  const placements: TrailerPlacement[] = [], unplaced: TrailerPlan['unplaced'] = [];
+  // Trailers already aired or about to air count towards the day.
+  const placements: TrailerPlacement[] = [...taken], unplaced: TrailerPlan['unplaced'] = [];
+  const day = (option: TrailerPlacement) => trailerDay(option.slotStartMs, zone);
   const free = (option: TrailerPlacement) =>
     placements.every(existing => Math.abs(existing.slotStartMs - option.slotStartMs) >= minimumTrailerSpacingMs);
+  const airs = (option: TrailerPlacement) => free(option) && (!approved.has(option.trailer.id) ||
+    placements.filter(existing => approved.has(existing.trailer.id) && day(existing) === day(option)).length < maximumTrailersPerDay);
   const isNews = (options: TrailerPlacement[]) => Number(Boolean(options[0]?.trailer.announcement));
-  groups.sort((a, b) => isNews(b.options) - isNews(a.options) || a.options.length - b.options.length ||
-    a.entry.startsAtMs - b.entry.startsAtMs || a.entry.showId.localeCompare(b.entry.showId));
-  for (const { entry, options, fallback } of groups) {
-    const language = trailerVoice(entry.showId, entry.audioLanguage)?.language;
-    const ordinary = fallback.find(free);
-    if (ordinary) placements.push(ordinary);
-    const chosen = options.find(free);
-    if (chosen) placements.push(chosen);
-    else if (!ordinary) unplaced.push({ showId: entry.showId, title: entry.showTitle, ...(language ? { language } : {}),
-      reason: !language ? 'No established trailer voice for the scheduled language' : 'No suitable same-day intermission slot' });
+  const ready = (options: TrailerPlacement[]) => Number(options.some(option => approved.has(option.trailer.id)));
+  // Spread the daily four over the shows that have had the fewest so far.
+  const booked = new Map<string, number>();
+  const count = (option: TrailerPlacement) => booked.set(option.trailer.showId, (booked.get(option.trailer.showId) ?? 0) + 1);
+  taken.forEach(count);
+  const days = [...new Set(groups.map(group => trailerDay(group.entry.startsAtMs, zone)))].sort();
+  const missed = new Map<string, TrailerPlan['unplaced'][number]>(), placed = new Set<string>();
+  for (const today of days) {
+    const todays = groups.filter(group => trailerDay(group.entry.startsAtMs, zone) === today);
+    todays.sort((a, b) => ready([...b.options, ...b.fallback]) - ready([...a.options, ...a.fallback]) ||
+      isNews(b.options) - isNews(a.options) ||
+      (booked.get(a.entry.showId) ?? 0) - (booked.get(b.entry.showId) ?? 0) || a.options.length - b.options.length ||
+      a.entry.startsAtMs - b.entry.startsAtMs || a.entry.showId.localeCompare(b.entry.showId));
+    for (const { entry, options, fallback } of todays) {
+      const language = trailerVoice(entry.showId, entry.audioLanguage)?.language;
+      const key = `${entry.showId}:${language ?? ''}`;
+      if (taken.some(existing => day(existing) === today && existing.trailer.showId === entry.showId && existing.trailer.language === language)) {
+        placed.add(key);
+        continue;
+      }
+      const ordinary = fallback.find(airs);
+      if (ordinary) { placements.push(ordinary); count(ordinary); }
+      const chosen = options.find(option => approved.has(option.trailer.id) && airs(option)) ?? options.find(airs);
+      if (chosen) { placements.push(chosen); if (approved.has(chosen.trailer.id)) count(chosen); }
+      if (chosen || ordinary) placed.add(key);
+      else missed.set(key, { showId: entry.showId, title: entry.showTitle, ...(language ? { language } : {}),
+        reason: !language ? 'No established trailer voice for the scheduled language' : 'No suitable same-day intermission slot' });
+    }
   }
+  unplaced.push(...[...missed].filter(([key]) => !placed.has(key)).map(([, value]) => value));
   const scheduled = new Set([...programmes.values()].map(group => group[0]!.showId));
   for (const [showId, media] of series) {
     if (!scheduled.has(showId)) unplaced.push({ showId, title: media.showTitle, reason: 'No eligible LKP airing in the schedule window' });
   }
-  return { placements: placements.sort((a, b) => a.slotStartMs - b.slotStartMs), unplaced };
+  return { placements: placements.filter(placement => !taken.includes(placement)).sort((a, b) => a.slotStartMs - b.slotStartMs), unplaced };
 }
