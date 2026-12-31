@@ -236,9 +236,13 @@ and the rebuild scripts) books approved trailers itself and warns about coming
 days with fewer than two.
 
 The optional Pi user units `lkp-trailers.service` and `lkp-trailers.timer`
-refresh placements four times daily and publish approved matches. They never
-render: the Pi's encoder needs the capacity, so new masters are rendered and
-reviewed on the PC. A changed programme time or slot length needs a new master.
+refresh placements four times daily, publish approved matches and make missing
+trailers (`--produce 3`), all on the Pi. Automatic ones air without review, so
+only the time may be new: the show needs its recorded sentence and a saved clip
+in `trailers/footage/` from a reviewed trailer. They cover today and the next two
+days, up to four a day. New time recordings are limited to 120 characters a day
+and 2,000 in 30 days (`trailers/recordings.json`). New shows still need a
+reviewed render. A changed programme time or slot length needs a new master.
 Missing cache entries and the reason a show cannot be placed are included in
 the unit's journal report. Enable the units
 only on the production checkout with access to the existing speech cache.

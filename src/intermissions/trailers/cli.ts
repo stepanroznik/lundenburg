@@ -3,11 +3,12 @@ import path from 'node:path';
 import { Command, InvalidArgumentError } from 'commander';
 import { loadConfig } from '../../config.js';
 import { LkpDatabase } from '../../database.js';
-import { playoutGuard } from '../../media-conform.js';
+import { ConformDeferred, playoutGuard } from '../../media-conform.js';
 import { assertMediaStorage } from '../../media-storage.js';
 import { loadWeatherConfig } from '../../weather/config.js';
 import { acquireWeatherLock } from '../../weather/lock.js';
 import { planBooking } from './booking.js';
+import { hasClip, productionQueue, produceTrailers } from './produce.js';
 import { approveTrailer, publishTrailers, trailerPreviewDirectory, trailerRoot, writeJsonAtomic } from './publication.js';
 import { trailerHasSpeech } from './speech.js';
 
@@ -36,7 +37,20 @@ function withPlan<T>(command: (ctx: ReturnType<typeof context>) => T | Promise<T
   })();
 }
 
-function writeReport(ctx: ReturnType<typeof context>, result: { rendered?: number; deferred?: Array<{ id: string; reason: string }>; published?: number } = {}) {
+/** A render takes minutes; the next programme being briefly unprepared must not throw it away. */
+function patient(check: (file?: string) => void, graceMs = 60_000): (file?: string) => void {
+  let busySince: number | undefined;
+  return file => {
+    try { check(file); busySince = undefined; }
+    catch (error) {
+      if (!(error instanceof ConformDeferred)) throw error;
+      busySince ??= Date.now();
+      if (Date.now() - busySince >= graceMs) throw error;
+    }
+  };
+}
+
+function writeReport(ctx: ReturnType<typeof context>, result: { rendered?: number; produced?: string[]; deferred?: Array<{ id: string; reason: string }>; published?: number } = {}) {
   const { config, plan, approvals } = ctx;
   const weather = loadWeatherConfig();
   const placements = plan.placements.map(placement => ({
@@ -90,15 +104,31 @@ app.command('refresh').description('Refresh placements and optionally stage miss
   .option('--days <n>', 'schedule lookahead', positiveInt, 7)
   .option('--render-limit <n>', 'maximum cache-only render attempts', positiveInt)
   .option('--publish', 'activate matching reviewed trailers in otherwise unchanged intermission slots')
-  .action((options: { days: number; renderLimit?: number; publish?: boolean }) => withPlan(async ctx => {
-    let rendered = 0, published: number | undefined;
+  .option('--produce <n>', 'record new times, render and air up to n missing trailers without review', positiveInt)
+  .action((options: { days: number; renderLimit?: number; publish?: boolean; produce?: number }) => withPlan(async ctx => {
+    let rendered = 0, published: number | undefined, produced: string[] | undefined;
     const deferred: Array<{ id: string; reason: string }> = [];
-    if (options.renderLimit || options.publish) await mutate(ctx.config, async () => {
+    if (options.renderLimit || options.publish || options.produce) await mutate(ctx.config, async () => {
       const guard = playoutGuard(ctx.config, ctx.db);
       writeJsonAtomic(ctx.seenFile, ctx.seen);
       if (options.publish) {
         guard();
         published = publishTrailers(ctx.config, ctx.db, ctx.plan);
+      }
+      if (options.produce) {
+        const { renderTrailer } = await import('./render.js');
+        const render = patient(guard);
+        const result = await produceTrailers(ctx.config, productionQueue(ctx.config,
+          // Plan only shows that can be made, so that no other takes their break.
+          planBooking(ctx.db, ctx.config, options.days, Date.now(), showId => hasClip(ctx.config, showId)), Date.now()), options.produce,
+          async (trailer, audio) => {
+            const { sha256 } = await renderTrailer(ctx.config, trailer, ctx.catalogue, render, audio);
+            await approveTrailer(ctx.config, trailer.id, sha256, render);
+          });
+        produced = result.made;
+        deferred.push(...result.failed);
+        // The schedule may have changed meanwhile, so plan again before booking the new ones.
+        if (produced.length) published = publishTrailers(ctx.config, ctx.db, planBooking(ctx.db, ctx.config, options.days).plan);
       }
       if (options.renderLimit) {
         const { renderTrailer } = await import('./render.js');
@@ -118,7 +148,7 @@ app.command('refresh').description('Refresh placements and optionally stage miss
         }
       }
     });
-    writeReport(ctx, { rendered, deferred, ...(published === undefined ? {} : { published }) });
+    writeReport(ctx, { rendered, ...(produced ? { produced } : {}), deferred, ...(published === undefined ? {} : { published }) });
   }, options.days));
 
 try { await app.parseAsync(); }

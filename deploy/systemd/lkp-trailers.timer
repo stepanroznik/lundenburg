@@ -2,7 +2,7 @@
 Description=Refresh LKP show trailers from the authoritative schedule
 
 [Timer]
-OnCalendar=*-*-* 02,08,14,20:20:00
+OnCalendar=*-*-* 02,08,15,20:20:00
 RandomizedDelaySec=3min
 Persistent=true
 

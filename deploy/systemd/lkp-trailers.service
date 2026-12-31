@@ -1,11 +1,11 @@
 [Unit]
-Description=Match reviewed LKP trailers to the upcoming programme schedule
+Description=Book LKP trailers and make those with a new time
 ConditionPathIsMountPoint=/mnt/lkp-media
 
 [Service]
 Type=oneshot
 WorkingDirectory=/home/lundenburg/lundenburg
-ExecStart=/usr/bin/node --import tsx src/intermissions/trailers/cli.ts refresh --publish
+ExecStart=/usr/bin/node --import tsx src/intermissions/trailers/cli.ts refresh --publish --produce 3
 Nice=19
 CPUSchedulingPolicy=idle
 IOSchedulingClass=idle
@@ -13,6 +13,6 @@ CPUAffinity=0
 CPUQuota=40%
 MemoryHigh=1G
 MemoryMax=1500M
-TimeoutStartSec=30min
+TimeoutStartSec=3h
 KillMode=control-group
 NoNewPrivileges=true
