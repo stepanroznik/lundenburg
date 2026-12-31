@@ -242,7 +242,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   };
   const closeWithInterstitialAndAds=(until:number,slot:string,date:string,hard:boolean)=>
     interstitial(until,slot,date,hard,false,true) && advertisement(until,slot,date,hard,true);
-  const make = (showId: string | undefined, until: number, slot: string, premiereDate: string,tailMode=false): boolean => {
+  const make = (showId: string | undefined, until: number, slot: string, premiereDate: string,tailMode=false,maximumSources=Infinity): boolean => {
     const budget = until-cursor;
     const local = DateTime.fromMillis(cursor,{zone}), part = daypart(local.hour+local.minute/60);
     const dayKey=local.toISODate()!;
@@ -310,7 +310,7 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       // Avoid replaying the same source during a block or within the preceding hour when alternatives exist.
       if (lastUse(m)>cursor-60*60_000 && candidates.some(o=>o.id!==m.id && lastUse(o)<=cursor-60*60_000 && clock(o).durationMs<=remaining)) continue;
       remaining-=source.toMs-source.fromMs+joinMs(sources.length);sources.push(source);
-      if (remaining<30_000) break;
+      if (remaining<30_000 || sources.length>=maximumSources) break;
     }
     if(sources.length && tailMode) {
       const closes=()=>{
@@ -413,10 +413,10 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       playoutPlan:{version:1,programmeEventId:id,sourceDurationMs:durationMs,durationMs,segments,warnings:[],assembly:{slot,premiereDate,sources:sources.map(s=>({mediaId:s.media.id,fromMs:s.fromMs,toMs:s.toMs,...(s.part?{part:s.part,parts:s.parts!}:{})}))}}});
     return true;
   };
-  const rollbackLast = (): boolean => {
-    const removed=result.pop();if(!removed)return false;
+  const rollbackTo = (length:number): boolean => {
+    const withdrawn=result.splice(length), removed=withdrawn[0];if(!removed)return false;
     cursor=removed.startsAtMs;sequence=removed.sequence;
-    state.events.delete(removed.id);const retained=[...state.events.values()];state.events.clear();
+    for(const entry of withdrawn)state.events.delete(entry.id);const retained=[...state.events.values()];state.events.clear();
     fillerLastUse.clear();useCounts.clear();lastUses.clear();showAirtime.clear();state.totalAirtime.clear();languageAirtime.clear();dailyUses.clear();adUses.clear();dailyAdUses.clear();state.dailyBumpers.clear();state.originals.clear();state.lastAdEnd=0;
     retained.forEach(account);
     previousShow=result.at(-1)?.showId ?? previous.at(-1)?.showId;
@@ -425,14 +425,40 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
   const fill = (until:number,slot:string,date:string,showId?:string,hard=false) => {
     const limit=Math.min(endMs,until+(hard?0:toleranceMs));
     let closing=false;
-    if (showId) make(showId,limit,slot,date);
-    const rollbackFloor=c.adBreakEveryMinutes?result.length:0;
+    const fillStart=result.length;
+    const pinned=Boolean(showId) && make(showId,limit,slot,date);
+    const pinnedEnd=result.length;
+    const rollbackFloor=c.adBreakEveryMinutes?pinnedEnd:0;
+    // Runs once, and only where planning would otherwise fail: withdraw this
+    // boundary's fillers one by one, then trailing episodes of the slot's own
+    // show, until whole items close the rest. The slot always keeps its show.
+    let refitted=false;
+    const refit=():boolean=>{
+      if(refitted)return false;
+      refitted=true;
+      const closes=()=>advertisement(until,slot,date,hard,true) || make(undefined,until,slot,date,true) || closeWithInterstitialAndAds(until,slot,date,hard);
+      let closed=closes();
+      while(!closed && result.length>pinnedEnd){rollbackTo(result.length-1);closed=closes();}
+      if(!closed && pinned && result.length===pinnedEnd) {
+        for(let episodes=result[fillStart]!.playoutPlan!.assembly!.sources.length-1;!closed && episodes>0;episodes--) {
+          rollbackTo(fillStart);
+          closed=make(showId,limit,slot,date,false,episodes) && closes();
+        }
+        // Another episode or combination of the same show may fit where these did not.
+        if(!closed){rollbackTo(fillStart);closed=make(showId,until,slot,date,true);}
+      }
+      if(closed){visited.clear();closing=true;}
+      return closed;
+    };
     // Backtracking can reproduce the same programme/filler tail indefinitely.
     // Reject a repeated planning state instead of monopolising acquisition.
     const visited=new Set<string>();
     while(cursor<until) {
       const position=JSON.stringify([cursor,closing,result.slice(-4).map(e=>e.id)]);
-      if(visited.has(position))throw new Error(`Children filler cannot close the boundary near ${new Date(cursor).toISOString()}`);
+      if(visited.has(position)) {
+        if(refit())continue;
+        throw new Error(`Children filler cannot close the boundary near ${new Date(cursor).toISOString()}`);
+      }
       visited.add(position);
       if(!hard && until-cursor<=toleranceMs) return;
       const before=cursor;
@@ -460,13 +486,13 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
         // require a complete closing pod path before emitting anything else.
         if(closeWithInterstitialAndAds(until,slot,date,hard)){closing=true;continue;}
         let recovered=false;
-        for(let attempts=0;attempts<4 && result.length>rollbackFloor && rollbackLast();attempts++) {
+        for(let attempts=0;attempts<4 && result.length>rollbackFloor && rollbackTo(result.length-1);attempts++) {
           if((!hard || !c.adBreakEveryMinutes || until-cursor<=120_000) && advertisement(until,slot,date,hard,true) ||
             c.adBreakEveryMinutes && make(undefined,until,slot,date,true) || closeWithInterstitialAndAds(until,slot,date,hard)) {
             closing=true;recovered=true;break;
           }
         }
-        if(recovered)continue;
+        if(recovered || refit())continue;
         throw new Error(`No playable short programme, approved advertisement or published intermission can fill children programming near ${new Date(cursor).toISOString()}`);
       }
       if (before===cursor) throw new Error('Children compiler made no progress');
