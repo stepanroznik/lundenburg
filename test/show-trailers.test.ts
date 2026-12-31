@@ -333,3 +333,20 @@ test('a day is filled before shows are varied', () => {
   const plan = planTrailers([...slots, a, b, c], shows, zone, slotStart - 1000, approved, new Map(), [yesterday(b), yesterday(c)]);
   assert.deepEqual(plan.placements.filter(p => approved.has(p.trailer.id)).map(p => p.slotId), ['s0', 's2']);
 });
+
+test('a trailer still to be made never blocks a finished one', () => {
+  const minutes = (n: number) => n * 60_000;
+  const at = (id: string, ms: number, durationMs = slot.durationMs): ScheduleEntry =>
+    ({ ...slot, id, startsAtMs: slotStart + ms, endsAtMs: slotStart + ms + durationMs, durationMs });
+  const shows = ['e-show', 't-show', 's-show'].map(id => item(id, 1, 120_000));
+  const airing = (media: ReturnType<typeof item>, ms: number): ScheduleEntry =>
+    ({ ...target, id: media.showId, mediaId: media.id, showId: media.showId, showTitle: media.showTitle, startsAtMs: slotStart + ms, endsAtMs: slotStart + ms + minutes(2) });
+  const slots = [at('s0', 0), at('s2', minutes(40), 11_000), at('s3', minutes(60))];
+  const [e, t, s] = [airing(shows[0]!, minutes(12)), airing(shows[1]!, minutes(58)), airing(shows[2]!, minutes(70))];
+  // e takes t's only finished break; t's unfinished option is within half an hour of s's.
+  const approved = new Set([e, t, s].map(entry => trailerSpec(entry, slot, zone)!.id));
+  const yesterday = { slotId: 'x', slotStartMs: slotStart - 24 * 3_600_000, slotEndMs: 0, slotMediaPath: '', targetId: 'x',
+    targetStartMs: 0, trailer: trailerSpec(s, slot, zone)! };
+  const plan = planTrailers([...slots, e, t, s], shows, zone, slotStart - 1000, approved, new Map(), [yesterday]);
+  assert.deepEqual(plan.placements.filter(p => approved.has(p.trailer.id)).map(p => p.slotId), ['s0', 's3']);
+});
