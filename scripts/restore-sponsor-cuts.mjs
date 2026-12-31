@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import {loadConfig} from '../dist/src/config.js';
 import {LkpDatabase} from '../dist/src/database.js';
 import {rebuildFutureSchedule,spliceReadyCatalogue} from '../dist/src/schedule.js';
+import {bookTrailers} from '../dist/src/intermissions/trailers/booking.js';
 import {airsSponsorCut} from '../dist/src/schedule-audit.js';
 import {withAuditedSponsorTimelines} from '../dist/src/sponsor-timeline.js';
 import {backupSchedule} from '../dist/src/schedule-backup.js';
@@ -33,6 +34,7 @@ try{
    validateUnchanged:entries=>{const left=entries.find(e=>e.startsAtMs>=earliest&&e.startsAtMs<(untilMs??Infinity)&&affects(e));if(left)throw new Error(`A kept entry still airs a sponsor segment: ${left.id}`);}}});
   const after=uncut();
   log('rebuilt',{...result,startAt:new Date(result.startMs).toISOString(),uncutProgrammesLeft:after.length,firstUncutLeft:after[0]&&new Date(after[0].startsAtMs).toISOString()});
+  if(apply)bookTrailers(db,config);
   if(apply)writeEpgAtomic(db.listSchedule(Date.now()-86400_000,Date.now()+config.schedule.epgDays*86400_000),config);
  }
  log('done',{apply});

@@ -231,6 +231,10 @@ intermission and the advertised programme again at the actual handoff. If the
 programme moved, the asset changed, or no approval matches, the original
 intermission plays. Programme times and EPG entries stay as scheduled.
 
+Every schedule generation (the content worker's update, the `schedule` commands
+and the rebuild scripts) books approved trailers itself and warns about coming
+days with fewer than two.
+
 The optional Pi user units `lkp-trailers.service` and `lkp-trailers.timer`
 refresh placements four times daily and publish approved matches. They never
 render: the Pi's encoder needs the capacity, so new masters are rendered and

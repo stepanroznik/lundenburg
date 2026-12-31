@@ -7,6 +7,7 @@ import test from 'node:test';
 import { cleanCrop, hasProgrammeText, sideBars, suitableFrames, savedTrailerFootage, trailerClipStarts } from '../src/intermissions/trailers/footage.js';
 import { announcementWindowMs, findAnnouncements } from '../src/intermissions/trailers/announcements.js';
 import { introducedShows, trailerVoice } from '../src/intermissions/trailers/intros.js';
+import { bookTrailers } from '../src/intermissions/trailers/booking.js';
 import { matchesTrailerPlacement, minimumSlotMs, minimumTrailerSpacingMs, planTrailers, trailerSlot, trailerSlots, trailerSpec } from '../src/intermissions/trailers/plan.js';
 import { bookedTrailerTimes, liveTrailers, publishTrailers, takenPlacements, trailerRoot, writeJsonAtomic } from '../src/intermissions/trailers/publication.js';
 import { fitTrailerSpeech } from '../src/intermissions/trailers/render.js';
@@ -273,5 +274,24 @@ test('a short advertisement gives way to a trailer and keeps the break length', 
     // Aired trailers stay on record, so a later refresh still counts them towards the day.
     publishTrailers(app, db, { placements: [], unplaced: [] }, pod.endsAtMs + 1);
     assert.equal(planTrailers([slot, target], [programme], zone, slotStart - 1000, both, new Map(), takenPlacements(app, db, pod.endsAtMs + 1)).placements.length, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a generated schedule gets its trailers booked, and a failure does not reach the generator', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-trailer-booking-'));
+  try {
+    const app = config(dir);
+    app.intermissions = { enabled: true, manifest: '/irrelevant', boundaryRate: .8, weights: { ident: 1, silent: 0, voiced: 0 } };
+    const id = trailerSpec(target, slot, zone)!.id, folder = path.join(trailerRoot(app), 'approved');
+    fs.mkdirSync(folder, { recursive: true });
+    const sha256 = 'a'.repeat(64), mediaPath = path.join(folder, `${id}-${sha256}.mp4`);
+    fs.writeFileSync(mediaPath, 'approved fixture');
+    const stat = fs.statSync(mediaPath);
+    writeJsonAtomic(path.join(folder, `${id}.json`), { id, sha256, bytes: stat.size, modifiedMs: stat.mtimeMs });
+    const db = { currentAt: (ms: number) => ms === slotStart ? slot : ms === targetStart ? target : undefined,
+      listSchedule: () => [slot, target], listMedia: () => [programme] };
+    bookTrailers(db, app, slotStart - 3_600_000);
+    assert.equal(bookedTrailerTimes(app, db, slotStart - 1).length, 1);
+    assert.doesNotThrow(() => bookTrailers({ ...db, listMedia: () => { throw new Error('locked'); } }, app, slotStart - 3_600_000));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

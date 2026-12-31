@@ -16,6 +16,7 @@ import {ageEligible} from '../dist/src/children-policy.js';
 import {eligibleFor} from '../dist/src/channels.js';
 import {backupSchedule} from '../dist/src/schedule-backup.js';
 import {writeEpgAtomic} from '../dist/src/epg.js';
+import {bookTrailers} from '../dist/src/intermissions/trailers/booking.js';
 
 const apply=process.argv.includes('--apply');
 const reportFile=path.resolve(process.env.LKP_REBUILD_REPORT??'runtime/schedule-rebuild.status.json');
@@ -71,6 +72,7 @@ try{
    saveChildrenAge(db,settings.target_age,settings.tolerance,start);db.insertSchedule(rows);
   }).immediate();
   const saved=db.listSchedule(start,end+1);const check=auditSchedule(saved,known,config);if(check.errors.length)throw new Error('Post-commit audit failed: '+check.errors.slice(0,3).join('; '));
+  bookTrailers(db,config);
   writeEpgAtomic(db.listSchedule(Date.now()-86400000,Date.now()+config.schedule.epgDays*86400000),config);
   report('completed',{...summary,backup,epg:config.epg.output});
  }else report('preview-completed',summary);

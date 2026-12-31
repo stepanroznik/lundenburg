@@ -1,16 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Command, InvalidArgumentError } from 'commander';
-import { DateTime } from 'luxon';
 import { loadConfig } from '../../config.js';
 import { LkpDatabase } from '../../database.js';
 import { playoutGuard } from '../../media-conform.js';
 import { assertMediaStorage } from '../../media-storage.js';
 import { loadWeatherConfig } from '../../weather/config.js';
 import { acquireWeatherLock } from '../../weather/lock.js';
-import { findAnnouncements, readSeen } from './announcements.js';
-import { planTrailers } from './plan.js';
-import { approveTrailer, publishTrailers, readApprovals, takenPlacements, trailerLookaheadGuardMs, trailerPreviewDirectory, trailerRoot, writeJsonAtomic } from './publication.js';
+import { planBooking } from './booking.js';
+import { approveTrailer, publishTrailers, trailerPreviewDirectory, trailerRoot, writeJsonAtomic } from './publication.js';
 import { trailerHasSpeech } from './speech.js';
 
 const app = new Command().name('trailers').description('Prepare and review schedule-matched LKP intermissions');
@@ -26,17 +24,7 @@ function context(days: number) {
   const config = loadConfig();
   const db = new LkpDatabase(config.storage.database, { readonly: true });
   try {
-    const now = Date.now(), soon = now + trailerLookaheadGuardMs;
-    const end = DateTime.fromMillis(now, { zone: config.channel.timezone }).plus({ days }).toMillis();
-    const catalogue = db.listMedia();
-    const approvals = readApprovals(config);
-    const entries = db.listSchedule(soon, end);
-    const seenFile = path.join(trailerRoot(config), 'seen.json');
-    // Disabled media count as known, so re-enabling a show does not announce it.
-    const { seen, announcements } = findAnnouncements(readSeen(seenFile), entries, db.listMedia(false), now);
-    const plan = planTrailers(entries, catalogue, config.channel.timezone, soon, new Set(approvals.keys()), announcements,
-      takenPlacements(config, db, now));
-    return { config, db, plan, catalogue, approvals, seen, seenFile };
+    return { config, db, ...planBooking(db, config, days) };
   } catch (error) { db.close(); throw error; }
 }
 
