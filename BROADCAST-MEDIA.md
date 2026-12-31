@@ -64,6 +64,9 @@ audio and video. Internet-only mode omits the teletext stream.
 | 400–402 | Daily joke, cast, and channel information |
 | 888 | Subtitles |
 
+Page 888 is opened by its number. The program table doesn't announce it, because
+TVs would list it as one more subtitle language beside the bitmap subtitles.
+
 The guide refreshes from the authoritative SQLite schedule every ten seconds.
 Guide times use Prague civil time. Page 300 uses the latest valid published
 weather data and indicates when it is unavailable. The broadcaster makes no
@@ -94,11 +97,12 @@ ffmpeg -txt_page 100 -txt_format text -i preview.ts -map 0:s:0 -f srt -
 ffmpeg -txt_page 888 -txt_format text -i preview.ts -map 0:s:0 -f srt -
 ```
 
-Enable `teletext.enabled` in the station configuration for a supervised
-receiver trial. Check the index, now/next, guide refresh, and page 888 during a
-subtitled programme and across a break on the household TVs. The initial
-configuration keeps teletext disabled pending that check. The change takes
-effect at the next playout start.
+`teletext.enabled` in the station configuration has been `true` since 31 December
+2026; a change takes effect at the next playout start. All pages come round in
+about 10 seconds, and page 100 about every 2 seconds. On the household TVs, check
+the index, now/next, guide refresh, and page 888 during a subtitled programme and
+across a break. A TV that was on the channel before teletext was switched on may
+need to change channel once, or search for channels again.
 
 Standards and processing references
 
