@@ -13,7 +13,7 @@ const scores: Record<string, [number, Score]> = {
   sting: [3, tune],
   outro: [3, { foley: [], notes: [...line('kalimba', [79, 76, 72, 74, 71, 67], .05, .22, .24), ...line('bass', [41, 43, 48], .05, .66, .28), ...line('kalimba', [60, 67, 72, 76], 1.4, .03, .22), ...line('celesta', [84, 79, 84], 1.6, .2, .09)] }],
   'weather-handover': [1.5, { foley: [], notes: line('kalimba', [67, 72, 76], 0, .11, .13) }],
-  'weather-rain': [3.5, { foley: [{ sound: 'rain', at: 0, length: 3.4, level: .2 }], notes: [] }],
+  'weather-rain': [3.5, { foley: [{ sound: 'shower', at: 0, length: 3.3, level: .16 }], notes: [] }],
   'weather-thunder': [3.5, { foley: [{ sound: 'thunder', at: 0, length: 3.4, level: .4 }], notes: [] }],
   'weather-wind': [3.5, { foley: [{ sound: 'wind', at: -1.2, length: 4.6, level: .25 }], notes: [] }],
 };
