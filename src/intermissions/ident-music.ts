@@ -107,7 +107,7 @@ export function play(note: Note): Float32Array {
 }
 
 /** A small wooden room, slightly different on each side. */
-function room(input: Float32Array, combs: readonly number[]): Float32Array {
+export function room(input: Float32Array, combs: readonly number[]): Float32Array {
   const out = new Float32Array(input.length);
   for (const delay of combs) {
     const line = new Float32Array(delay); let damped = 0;
@@ -148,7 +148,12 @@ export function renderIdentMusic(seconds: number = identSync.duration): { left: 
 }
 
 export function writeIdentMusic(output: string, seconds?: number): string {
-  const { left, right } = renderIdentMusic(seconds), data = Buffer.alloc(44 + left.length * 4);
+  const { left, right } = renderIdentMusic(seconds);
+  return writeStereo(output, left, right);
+}
+
+export function writeStereo(output: string, left: Float32Array, right: Float32Array): string {
+  const data = Buffer.alloc(44 + left.length * 4);
   data.write('RIFF'); data.writeUInt32LE(data.length - 8, 4); data.write('WAVEfmt ', 8);
   data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(2, 22);
   data.writeUInt32LE(rate, 24); data.writeUInt32LE(rate * 4, 28); data.writeUInt16LE(4, 32); data.writeUInt16LE(16, 34);

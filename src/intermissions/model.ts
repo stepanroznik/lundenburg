@@ -13,7 +13,7 @@ export interface Skit {
   id: string; title: string; scene: Scene; kind: 'silent' | 'voiced' | 'ident';
   cast: Presenter[]; season?: Season; seconds?: number; lead?: number; tail?: number;
   availability?: 'christmas';
-  synopsis: string; lines: Line[]; fact?: string; sources?: string[];
+  synopsis: string; lines: Line[]; fact?: string; /** How long the closing logo stands, if not one second. */ logoSeconds?: number; sources?: string[];
 }
 export interface Cue extends Line { from: number; frames: number; asset: SpeechAsset; }
 export interface Film { skit: Skit; fps: number; durationInFrames: number; logoFrom: number; cues: Cue[]; sfx: string; preview: boolean; }

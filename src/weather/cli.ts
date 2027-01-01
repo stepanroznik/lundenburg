@@ -7,7 +7,8 @@ import { LkpDatabase } from '../database.js';
 import { writeEpgAtomic } from '../epg.js';
 import { loadWeatherConfig, presenters } from './config.js';
 import { editionWindow, fixtures, mockForecast, OpenMeteoProvider } from './forecast.js';
-import { speechPlan } from './narration.js';
+import { handoffs, speechPlan } from './narration.js';
+import { comments } from './comments.js';
 import { SpeechCache, probeDuration } from './speech.js';
 import { assembleEpisode, subtitles } from './episode.js';
 import { renderEpisode } from './render.js';
@@ -162,6 +163,12 @@ program.command('auto').description('generate the due edition using fresh weathe
   } finally { db.close(); }
   if (next) await generate({ ...next, audio: 'tts', publish: true });
   else console.log('No weather edition due at an eligible schedule boundary.');
+});
+program.command('record').description('record the comments and handover lines once, ahead of time; cached lines are free').action(async () => {
+  const speech = new SpeechCache(c);
+  for (const p of presenters) for (const text of [...Object.values(comments[p.id]), ...handoffs[p.id]])
+    await speech.get({ id: `record-${p.id}`, presenter: p.id, language: p.language, purpose: 'condition', period: 'current', text });
+  console.log(`${speech.stats.misses} recorded (${speech.stats.characters} characters), ${speech.stats.hits} already cached.`);
 });
 program.command('usage').action(() => {
   const file = 'runtime/weather/usage.jsonl';

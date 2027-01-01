@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Film } from './model.js';
 import { identVoiceStarts } from './ident-timing.js';
+import { hasSkitScore, skitScore, writeFoley } from './foley.js';
 import { writeIdentMusic } from './ident-music.js';
 import { christmasMapBeats, parcelStarts, presentsBeats as pb } from './christmas-timing.js';
 
@@ -12,7 +13,6 @@ export type Effect = { at: number; duration: number; frequency: number; level: n
 export function effectsFor(f: Film): Effect[] {
   const effects: Effect[] = [];
   const tone = (at: number, frequency = 450, duration = .16, level = .085, noise = 0, bend = -.6) => effects.push({ at, frequency, duration, level, noise, bend });
-  const splash = (at: number, duration = .6, level = .07) => tone(at, 1500, duration, level, .9, -.8);
   const foley = (texture: NonNullable<Effect['texture']>, at: number, duration: number, level: number, frequency=220) => effects.push({at,duration,level,frequency,texture});
   const cue = (i: number) => (f.cues[i]?.from ?? 0) / 30;
   switch (f.skit.scene) {
@@ -43,25 +43,18 @@ export function effectsFor(f: Film): Effect[] {
       tone(beats.starTurns,370,.25,.025,0,-.4);break;
     }
     case 'ident': break; // Composed music instead of effects: see ident-music.ts.
-    case 'soap': splash(.3, f.logoFrom/30-.5, .025); break;
-    case 'dam': foley('wood',.5,.12,.06,180); foley('wood',cue(f.cues.length-3)+.8,.14,.07,160); break;
-    case 'biscuits': tone(cue(2)+.4,590,.12,.035); tone(cue(5)+.8,780,.15,.035); break;
-    case 'puddles': foley('soil',.7,.12,.045); foley('soil',1.2,.12,.04); foley('water',3.05,.8,.16,870); foley('water',3.92,.2,.075,1800); foley('water',4.57,.5,.09,1250); break;
-    case 'flowers': foley('soil',2.15,.45,.08); foley('wood',3.65,.08,.025,330); foley('water',4.7,1.45,.04,2300); foley('wood',7.2,.1,.035,280); break;
-    case 'pool': foley('water',.5,8.5,.025,680); for(let i=0;i<8;i++)foley('water',1.2+i*.8,.26,.045,600+i%3*190); break;
-    case 'beachball': foley('rubber',1.25,.2,.08,145); foley('rubber',2.85,.25,.06,185); foley('rubber',5.3,.18,.07,210); foley('rubber',6.9,.22,.065,130); break;
-    case 'leaves': foley('leaves',.4,2,.055); foley('leaves',3.65,1.25,.16); foley('leaves',5.7,1.1,.075); break;
-    case 'kite': foley('wind',.4,8.9,.04,95); foley('soil',.8,.1,.035); foley('soil',1.3,.1,.035); foley('wood',3.8,.14,.035,370); foley('leaves',5.4,.6,.028); break;
-    case 'snowballs': foley('wind',1.5,.24,.025,130); foley('snow',2.6,.3,.14); foley('snow',4,.7,.13); break;
-    case 'snowman': foley('snow',1.1,.35,.06); foley('snow',2.8,.3,.09); foley('snow',3.6,.24,.045); foley('snow',5,.25,.07); foley('snow',6.15,.14,.035); foley('snow',9.1,.3,.05); break;
+    // Every other skit has its own score: see foley.ts.
   }
   return effects;
 }
 
 // Original procedural Foley. Silent clips use no network, voice, or speech cache.
-export function writeEffects(film: Film, effects = effectsFor(film)): string {
+export function writeEffects(film: Film, effects?: Effect[]): string {
   if (film.skit.kind === 'ident') return writeIdentMusic(path.join(publicRoot, film.sfx), film.durationInFrames / film.fps);
-  return writeEffectTrack(film.skit.id, film.durationInFrames / film.fps, path.join(publicRoot, film.sfx), effects);
+  const seconds = film.durationInFrames / film.fps, output = path.join(publicRoot, film.sfx);
+  // Advertising bumpers pass their own effects and keep them.
+  if (!effects && hasSkitScore(film)) return writeFoley(seconds, skitScore(film), output);
+  return writeEffectTrack(film.skit.id, seconds, output, effects ?? effectsFor(film));
 }
 
 /** Shared original synthesis for programme Foley and station audio signatures. */
