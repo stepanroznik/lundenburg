@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { play, room, writeStereo, type Note } from './ident-music.js';
-import { gestures, water, type Gesture, type WaterSet } from './water.js';
+import { gestures, water, type Gesture } from './water.js';
 import type { Film } from './model.js';
 
 /**
@@ -17,7 +17,6 @@ const files = {
 } as const;
 export type Sound = keyof typeof files | Gesture;
 const isWater = (sound: Sound): sound is Gesture => (gestures as readonly string[]).includes(sound);
-const waterSet = (): WaterSet => process.env.LKP_WATER === 'musical' ? 'musical' : 'natural';
 export interface Foley { sound: Sound; at: number; level: number; length?: number; pan?: number }
 export interface Score { foley: Foley[]; notes: Note[] }
 
@@ -33,7 +32,7 @@ function recording(name: string): Float32Array {
   recordings.set(name, levelled); return levelled;
 }
 function make(e: Foley, take: number): Float32Array {
-  if (isWater(e.sound)) return water(waterSet(), e.sound, take, e.length);
+  if (isWater(e.sound)) return water(e.sound, take, e.length);
   const names = files[e.sound], source = recording(names[take % names.length]!), length = Math.min(source.length, e.length ? Math.round(e.length * rate) : source.length);
   // Cut lengths fade in and out slowly; whole recordings keep their own attack.
   const rise = e.length && e.length > 1 ? .5 * rate : 96, fall = e.length ? Math.min(.6 * rate, length * .5) : 960;
