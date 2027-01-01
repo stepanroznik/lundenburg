@@ -10,7 +10,7 @@ import { subtitleBudget, subtitleProviderError } from '../src/acquisition/subtit
 import { SubtitleHttpError, subtitleRetryAt } from '../src/acquisition/subtitle-network.js';
 import { loadAcquisitionConfig, type Candidate } from '../src/acquisition/model.js';
 import { scheduledCaptions } from '../src/missing-captions.js';
-import { readTeletextSubtitle } from '../src/teletext-subtitles.js';
+import { readTeletextSubtitles } from '../src/teletext-subtitles.js';
 import { validateSidecar } from '../src/acquisition/subtitle-text.js';
 import { config, item } from './helpers.js';
 
@@ -62,7 +62,7 @@ test('subtitle backfill visits unsubscribed library assets, rejects bad timing, 
     assert.equal(result.remainingLocal, 0);
     const [updated] = db.listMedia();
     assert.deepEqual(updated?.subtitles.map(t => [t.language, t.syncStatus]).sort(), [['cs', 'failed'], ['de', 'unknown']]);
-    assert.equal(readTeletextSubtitle({ mediaPath: media.mediaPath } as never, updated, app)?.cues[0]?.text, 'Guten Morgen!');
+    assert.equal(readTeletextSubtitles({ mediaPath: media.mediaPath } as never, updated, app)[0]?.cues[0]?.text, 'Guten Morgen!');
     assert.equal(db.db.prepare('SELECT COUNT(*) FROM subtitle_tracks').pluck().get(), 2);
     assert.equal((await service.run({ subtitleBackfill: { limit: 25, localOnly: true } })).assetsVisited, 0);
     assert.equal((service.subtitleReport(true) as { checked: number; readyTeletext: number }).checked, 1);

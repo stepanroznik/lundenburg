@@ -9,6 +9,11 @@ import { execute } from './acquisition/io.js';
 export interface TeletextCue { fromMs: number; toMs: number; text: string }
 export interface TeletextSubtitles { language: string; cues: TeletextCue[] }
 
+/** One page per language, and one that shows the first of these languages that the programme has. */
+export const subtitlePageLanguages = ['cs', 'de', 'en', 'sk'];
+export const subtitlePages: Record<string, number> = { cs: 881, de: 882, en: 883, sk: 884 };
+export const automaticSubtitlePage = 888;
+
 function cacheFile(entry: Pick<ScheduleEntry, 'mediaPath'>, track: SubtitleTrack, config: AppConfig): string {
   const input = track.path ?? entry.mediaPath, stat = fs.statSync(input);
   const key = createHash('sha256').update(JSON.stringify([1, input, stat.size, stat.mtimeMs, track.streamIndex, track.language, ...(repairedText(track) === undefined ? [] : ['repaired'])])).digest('hex');
@@ -51,15 +56,17 @@ export async function prepareTeletextSubtitle(entry: Pick<ScheduleEntry, 'mediaP
   return cache;
 }
 
-export function readTeletextSubtitle(entry: ScheduleEntry, media: MediaItem | undefined, config: AppConfig): TeletextSubtitles | undefined {
-  const priority = [...new Set(['de', entry.audioLanguage, 'cs', 'en', 'sk'])];
-  const tracks = textSubtitleTracks(entry, media, true).sort((a, b) => priority.indexOf(a.language) - priority.indexOf(b.language));
-  for (const track of tracks) {
+/** The captions of every language that is ready, in the order of the pages. */
+export function readTeletextSubtitles(entry: ScheduleEntry, media: MediaItem | undefined, config: AppConfig): TeletextSubtitles[] {
+  const tracks = textSubtitleTracks(entry, media, true);
+  return subtitlePageLanguages.flatMap(language => {
+    const track = tracks.find(track => track.language === language);
+    if (!track) return [];
     try {
       const file = cacheFile(entry, track, config);
-      if (fs.statSync(file).size > 8 * 1024 ** 2) continue;
+      if (fs.statSync(file).size > 8 * 1024 ** 2) return [];
       const data = JSON.parse(fs.readFileSync(file, 'utf8')) as TeletextSubtitles;
-      if (data.language === track.language && data.cues.length > 0) return data;
-    } catch { /* Treat unavailable captions as an empty page. */ }
-  }
+      return data.language === language && data.cues.length > 0 ? [data] : [];
+    } catch { return []; /* Treat unavailable captions as an empty page. */ }
+  });
 }

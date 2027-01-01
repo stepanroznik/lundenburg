@@ -6,8 +6,8 @@ import type { TeletextSubtitles, TeletextCue } from './teletext-subtitles.js';
  * usual source-clock offset. A cue crossing a deleted interval is clipped to
  * each retained piece and cannot leak into a later, unrelated caption.
  */
-export function spliceTeletextSubtitles(captions: TeletextSubtitles | undefined, ranges: readonly SpliceRange[]): TeletextSubtitles | undefined {
-  if (!captions || !ranges.length) return captions;
+export function spliceTeletextSubtitles(captions: TeletextSubtitles, ranges: readonly SpliceRange[]): TeletextSubtitles {
+  if (!ranges.length) return captions;
   const first = ranges[0]!.fromMs;
   let elapsed = 0;
   const cues: TeletextCue[] = [];

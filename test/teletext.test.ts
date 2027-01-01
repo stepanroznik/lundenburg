@@ -9,7 +9,7 @@ import { teletextPages } from '../src/teletext-pages.js';
 import { teletextCues } from '../src/teletext-subtitles.js';
 import { config } from './helpers.js';
 
-test('DVB TS signals native teletext, preserves service/audio/video and decodes page 888', () => {
+test('DVB TS signals native teletext, preserves service/audio/video and decodes one subtitle page per language', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-teletext-'));
   try {
     const app = config(root), original = path.join(root, 'input.ts'), output = path.join(root, 'output.ts');
@@ -19,9 +19,10 @@ test('DVB TS signals native teletext, preserves service/audio/video and decodes 
       '-muxrate', String(app.video.muxRate), '-f', 'mpegts', original]);
     const input = fs.readFileSync(original), remuxed = Buffer.from(input);
     const service = new TeletextService(app.channel.serviceId);
-    service.update(teletextPages([], Date.UTC(2026, 11, 12, 14), app));
-    const cues = teletextCues('1\n00:00:02,000 --> 00:00:04,000\nGuten Abend!\n', 30_000);
-    const mux = service.forPiece(2_500, { language: 'de', cues });
+    // Five seconds hold some of the pages only.
+    service.update(teletextPages([], Date.UTC(2026, 11, 12, 14), app).filter(page => page.number < 200 || page.number > 400));
+    const captions = (language: string, text: string) => ({ language, cues: teletextCues(`1\n00:00:02,000 --> 00:00:05,000\n${text}\n`, 30_000) });
+    const mux = service.forPiece(2_500, [captions('en', 'Good evening!'), captions('de', 'Schöne Grüße!'), captions('cs', 'Černý Ďábel, kůň a Ólaf')]);
     let count = 0, pmt = 0;
     for (let offset = 0; offset < input.length; offset += 188) {
       const packet = remuxed.subarray(offset, offset + 188);
@@ -31,7 +32,7 @@ test('DVB TS signals native teletext, preserves service/audio/video and decodes 
         const crcSection = packet.subarray(5, 8 + (packet.readUInt16BE(6) & 0x0fff));
         assert.equal(mpegSectionCrc(crcSection), 0);
         assert.ok(crcSection.includes(Buffer.from([0x56, 10, 0x64, 0x65, 0x75, 0x09, 0x00])));
-        assert.ok(!crcSection.includes(Buffer.from('mul')), 'page 888 is not offered as a subtitle language');
+        assert.ok(!crcSection.includes(Buffer.from('mul')), 'subtitle pages are not offered as a subtitle language');
         assert.notEqual(crcSection[5]! >> 1 & 31, 0);
         pmt++;
       } else if (oldPid !== 0x1fff) {
@@ -50,11 +51,30 @@ test('DVB TS signals native teletext, preserves service/audio/video and decodes 
     assert.equal(probe.streams.at(-1)?.id, '0x130');
     const codecs = execFileSync('ffmpeg', ['-hide_banner', '-decoders'], { encoding: 'utf8' });
     if (codecs.includes('libzvbi_teletextdec')) {
-      const text = (page: string) => execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-txt_page', page, '-txt_format', 'text',
+      const text = (page: string) => execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-txt_default_region', '0', '-txt_page', page, '-txt_format', 'text',
         '-i', output, '-map', '0:s:0', '-c:s', 'srt', '-f', 'srt', 'pipe:1'], { encoding: 'utf8' });
-      assert.match(text('888'), /Guten Abend!/);
-      assert.match(text('100'), /LUNDENBURG KIDS PREMIUM/);
+      const shown = { 881: /Černý Ďábel, kůň a Ólaf/, 882: /Schöne Grüße!/, 883: /Good evening!/, 888: /Černý Ďábel, kůň a Ólaf/ };
+      for (const [page, words] of Object.entries(shown)) {
+        const found = text(page);
+        assert.match(found, words);
+        for (const other of Object.values(shown)) if (String(other) !== String(words)) assert.doesNotMatch(found, other, `page ${page}`);
+      }
+      assert.equal(text('884').trim(), '', 'a language without captions has an empty page');
+      assert.match(text('100'), /K I D S   P R E M I U M[^]*Jetzt & gleich[^]*881/);
+      assert.match(text('415'), /JESCHISCHEK[^]*Der Igel/);
       assert.match(text('101'), /JETZT UND GLEICH/);
+    }
+  } finally { fs.rmSync(root, { force: true, recursive: true }); }
+});
+
+test('every teletext page fits the screen', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-teletext-'));
+  try {
+    const pages = teletextPages([], Date.UTC(2026, 11, 12, 14), config(root));
+    assert.equal(new Set(pages.map(page => page.number)).size, pages.length);
+    for (const { number, rows } of pages) {
+      assert.ok(rows.length <= 23, `${number}: ${rows.length} rows`);
+      rows.forEach((row, index) => assert.ok(Array.from(row).length <= 40, `${number}, row ${index + 1}: ${Array.from(row).length} cells`));
     }
   } finally { fs.rmSync(root, { force: true, recursive: true }); }
 });

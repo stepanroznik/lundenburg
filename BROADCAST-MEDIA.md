@@ -62,22 +62,28 @@ audio and video. Internet-only mode omits the teletext stream.
 | 200 | Seven-day guide index, with listings from 210, 220, through 270 |
 | 300 | Current published LKP forecast for the four weather cities |
 | 400–402 | Daily joke, cast, and channel information |
-| 888 | Subtitles |
+| 411–415 | One page for each character, with a picture |
+| 881, 882, 883, 884 | Subtitles in Czech, German, English and Slovak |
+| 888 | Subtitles in the first of these languages that the programme has |
 
-Page 888 is opened by its number. The program table doesn't announce it, because
-TVs would list it as one more subtitle language beside the bitmap subtitles.
+The subtitle pages are opened by their numbers. The program table doesn't announce
+them, because TVs would list them a second time beside the bitmap subtitles.
+Every subtitle page is always sent, empty when there is no text in its language.
 
 The guide refreshes from the authoritative SQLite schedule every ten seconds.
 Guide times use Prague civil time. Page 300 uses the latest valid published
 weather data and indicates when it is unavailable. The broadcaster makes no
 weather or subtitle provider requests.
 
-Page 888 uses cached text cues and selects German first, then the programme’s
-language when available, followed by Czech, English, or Slovak. Local bitmap DVB
+The subtitle pages use cached text cues. Bitmap DVB
 subtitle streams stay selectable separately. Caption timing follows the actual
-source seek and the content ranges in the playback plan. Page 888 clears at
+source seek and the content ranges in the playback plan. The pages clear at
 gaps and piece boundaries. Captions are wrapped to fit Level 1 teletext. Letters
-outside the available national character set are transliterated where possible.
+outside the national character set (ň, ď, ó, Č) are sent in packets X/26; a TV
+that doesn't read those shows the plain letter.
+
+The pictures are drawn in `scripts/teletext-art/pictures.ts`. After a change, run
+`npx tsx scripts/teletext-art/make.ts`, which writes `src/teletext-art.ts`.
 
 Prepare text cues with the normal subtitle workflow.
 
