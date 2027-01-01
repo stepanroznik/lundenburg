@@ -55,7 +55,7 @@ The broadcast system may add its own persistent channel bug, so avoid embedding 
 
 ## Build sound around the action
 
-Silent means no spoken language, not no audio. Use local, deterministic foley and ambience with no ElevenLabs call. Match material and action: water, leaves, wind, packed snow, rubber, soil, or wood should have distinct envelopes and textures.
+Silent means no spoken language, not no audio. Use the CC0 recordings in `assets/foley` through `foley.ts`, few and soft, with no ElevenLabs call. Steve rejected synthesized water, birds and tone-like effects; the closing kalimba melody is welcome. Match material and action: water, leaves, wind, packed snow, rubber, soil, or wood should have distinct envelopes and textures.
 
 Place the effect at visible contact, not near it. Use restrained ambience under longer scenes and stronger transients for impacts. Vary pitch, rhythm, duration, and texture so consecutive skits do not share the same generic swoosh or pop. A sound should help explain weight, surface, speed, or location.
 

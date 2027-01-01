@@ -12,12 +12,9 @@ const tune: Score = { foley: [], notes: [
 const scores: Record<string, [number, Score]> = {
   sting: [3, tune],
   outro: [3, { foley: [], notes: [...line('kalimba', [79, 76, 72, 74, 71, 67], .05, .22, .24), ...line('bass', [41, 43, 48], .05, .66, .28), ...line('kalimba', [60, 67, 72, 76], 1.4, .03, .22), ...line('celesta', [84, 79, 84], 1.6, .2, .09)] }],
-  'weather-period': [1.5, { foley: [], notes: line('marimba', [67, 74], 0, .11, .24) }],
-  'weather-handover': [1.5, { foley: [], notes: line('kalimba', [67, 71, 74, 79], 0, .1, .24) }],
-  'weather-rain': [3.5, { foley: [{ sound: 'rain', at: 0, length: 3.3, level: .3 }], notes: [] }],
-  'weather-thunder': [3.5, { foley: [{ sound: 'thunder', at: .2, level: .5 }, { sound: 'rain', at: 0, length: 3.3, level: .2 }], notes: [] }],
-  'weather-wind': [3.5, { foley: [{ sound: 'wind', at: 0, length: 3.3, level: .35 }], notes: [] }],
-  'weather-snow': [3.5, { foley: [], notes: line('celesta', [91, 86, 88, 83], .1, .42, .12) }],
-  'weather-sun': [3.5, { foley: [{ sound: 'birds', at: 0, length: 3.2, level: .16 }], notes: [] }],
+  'weather-handover': [1.5, { foley: [], notes: line('kalimba', [67, 72, 76], 0, .11, .13) }],
+  'weather-rain': [3.5, { foley: [{ sound: 'rain', at: 0, length: 3.4, level: .2 }], notes: [] }],
+  'weather-thunder': [3.5, { foley: [{ sound: 'thunder', at: 0, length: 3.4, level: .4 }], notes: [] }],
+  'weather-wind': [3.5, { foley: [{ sound: 'wind', at: -1.2, length: 4.6, level: .25 }], notes: [] }],
 };
-export function writeWeatherSounds(root: string): void { for (const [name, [seconds, score]] of Object.entries(scores)) writeFoley(name, seconds, score, path.join(root, `${name}.wav`)); }
+export function writeWeatherSounds(root: string): void { for (const [name, [seconds, score]] of Object.entries(scores)) writeFoley(seconds, score, path.join(root, `${name}.wav`)); }

@@ -6,6 +6,7 @@ import type { Episode } from '../model.js';
 import { Character } from './Character.js';
 import { WeatherIcon } from './WeatherIcon.js';
 import { conditionSound } from '../sounds-of.js';
+import { Backdrop } from './Backdrop.js';
 import { Landmark } from './Atlas.js';
 
 function Cloud({ x, y, scale = 1 }: { x: number; y: number; scale?: number }) {
@@ -27,23 +28,22 @@ export function WeatherShow({ episode, atlas }: ShowProps) {
   const active = presenter(beat.presenter);
   const fact = episode.forecast.cities[active.id].find(f => f.period === beat.period) ?? episode.forecast.cities[active.id][0]!;
   const theme = periodTheme[fact.period];
-  const previousTheme = periodTheme[episode.beats[Math.max(0, index - 1)]!.period];
+  const previous = episode.beats[index - 1];
+  // A new presenter is a camera cut to another place, so nothing fades there.
+  const previousTheme = previous?.presenter === beat.presenter ? periodTheme[previous.period] : theme;
   const transition = Math.min(1, Math.max(0, (frame - beat.from) / 12));
   const border = interpolateColors(transition, [0, 1], [previousTheme.color, theme.color]);
   const seconds = (frame - beat.from) / episode.fps;
   const mouth = beat.asset.cues.find(c => seconds >= c.start && seconds < c.end)?.value ?? 'rest';
-  // A presenter walks in to greet and walks off after handing over.
   const ease = (p: number) => { const c = Math.min(1, Math.max(0, p)); return c * c * (3 - 2 * c); };
-  const entering = beat.purpose === 'greeting' && index > 0 ? ease((frame - beat.from) / 20) : 1;
-  const leaving = beat.purpose === 'handoff' ? ease((frame - beat.from - beat.frames) / 19) : 0;
-  const offstage = (1 - entering + leaving) * 560;
-  const walking = entering < 1 || leaving > 0;
   const point = project(active.longitude, active.latitude);
-  // The arm swings up to the map once and then rests on the city.
-  const pointing = ['context', 'condition', 'temperature', 'handoff'].includes(beat.purpose) && !walking;
+  const pointing = ['context', 'condition', 'temperature', 'handoff'].includes(beat.purpose);
   const nod = mouth === 'rest' ? 0 : 1;
-  const pointFrom = episode.beats.slice(0, index + 1).reduce((from, b, i, all) => i > 0 && all[i - 1]!.purpose !== 'greeting' && all[i - 1]!.purpose !== 'reaction' ? from : b.from, 0);
-  const raise = ease((frame - pointFrom) / 14);
+  const target: [number, number] = [(696 + point[0] * 1.01 - 330) / 1.08, (244 + point[1] * .964 - 540) / 1.08];
+  // Each line has its arm pose; the arm glides from one to the next, but never across a cut.
+  const pose = (purpose: string) => purpose === 'greeting' || purpose === 'goodbye' ? wave(frame) : purpose === 'reaction' ? 58 + Math.sin(frame / 19) * 7 : Math.atan2(target[1] - 115, target[0] - 65) * 180 / Math.PI;
+  const before = episode.beats[index - 1], from = before?.presenter === beat.presenter ? pose(before.purpose) : pose(beat.purpose);
+  const arm = from + (pose(beat.purpose) - from) * ease((frame - beat.from) / 14);
   return <AbsoluteFill style={{ background: '#f9fbf4', fontFamily: 'Fredoka, DejaVu Sans, sans-serif' }}>
     <svg viewBox="0 0 1920 1080" width="100%" height="100%">
       <defs>
@@ -56,7 +56,8 @@ export function WeatherShow({ episode, atlas }: ShowProps) {
       <path d="M0 71Q243 15 431 92" fill="none" stroke="#004f4f" strokeWidth="5"/>
       {[0,1,2,3,4].map(i=><path key={i} d={`M${40+i*70} ${56-i*2}l15 30 17-34Z`} fill={['#fdbf11','#02aafd','#79c718','#fd6f04','#fb1143'][i]}/>)}
       <Cloud x={141} y={247} scale={1.1}/><HappySun x={478} y={235} frame={frame}/>
-      <path d="M0 848Q143 774 294 837T660 821V1080H0Z" fill="#d6e9ce"/>
+      <path d="M0 848Q143 774 294 837T690 821V1080H0Z" fill="#d6e9ce"/>
+      <Backdrop id={active.id}/>
       <path d="M0 965Q290 895 565 975T1920 1010V1080H0" fill="#c5dfba"/>
       <path d="M0 1070Q175 970 410 1040" fill="none" stroke="#8db873" strokeWidth="4"/>
       <g transform="translate(47 928)"><path d="M0 0v66m0-13q-38 1-37-31 34 1 37 31m0-19q28 3 28-26-25 3-28 26" fill="#79c718" stroke="#668d53" strokeWidth="3"/><g fill="#fd6f04">{[0,1,2,3,4].map(i=><ellipse key={i} cy="-17" rx="10" ry="17" transform={`rotate(${i*72})`}/>)}</g><circle r="11" fill="#fdbf11"/></g>
@@ -94,8 +95,8 @@ export function WeatherShow({ episode, atlas }: ShowProps) {
           })}
         </g>
       </svg>
-      <ellipse cx={330 - offstage} cy="854" rx="169" ry="18" fill="#004f4f" opacity=".10"/>
-      <g transform={`translate(${330 - offstage} 540) scale(1.08)`}><Character id={active.id} frame={frame} mouth={mouth} state={fact.state} pointing={pointing} walk={walking} tilt={(pointing ? 3 : -1) + Math.sin(frame / 29) * 1.4 + nod * Math.sin(frame / 8) * 1.6} {...(beat.purpose === 'greeting' || beat.purpose === 'goodbye' ? { arm: wave(frame) } : {})} raise={raise} target={[(696 + point[0] * 1.01 - 330) / 1.08, (244 + point[1] * .964 - 540) / 1.08]}/></g>
+      <ellipse cx="330" cy="854" rx="169" ry="18" fill="#004f4f" opacity=".10"/>
+      <g transform="translate(330 540) scale(1.08)"><Character id={active.id} frame={frame} mouth={mouth} state={fact.state} pointing={pointing} tilt={(pointing ? 3 : -1) + Math.sin(frame / 29) * 1.4 + nod * Math.sin(frame / 8) * 1.6} arm={arm} target={target}/></g>
       <path d="M139 897L540 887 562 962 151 977Z" fill="#ffe6a1" stroke="#debc72" strokeWidth="2"/>
       <circle cx="163" cy="912" r="7" fill="#fb1143"/>
       <text x="188" y="947" fontSize="37" fontWeight="600" fill="#004f4f">{active.name}</text>
@@ -118,11 +119,10 @@ export function WeatherShow({ episode, atlas }: ShowProps) {
     {episode.beats.filter(b => b.asset.audio).map(b => <Sequence key={b.id} from={b.from} durationInFrames={b.frames}><Audio src={staticFile(b.asset.audio)}/></Sequence>)}
     <Sequence durationInFrames={episode.fps * 3}><Audio src={staticFile('sting.wav')} volume={.5}/></Sequence>
     <Sequence from={episode.durationInFrames - episode.fps * 3} durationInFrames={episode.fps * 3}><Audio src={staticFile('outro.wav')} volume={.45}/></Sequence>
-    {episode.beats.map((b, i) => {
-      // Notes for a new city or time of day; quiet weather under the line about it.
-      const sound = b.purpose === 'condition' ? conditionSound(episode.forecast.cities[b.presenter].find(f => f.period === b.period)?.state) : b.purpose === 'handoff' ? 'handover' : b.purpose === 'context' && b.period !== episode.beats[i - 2]?.period && episode.beats[i - 1]?.purpose !== 'greeting' ? 'period' : undefined;
-      const from = b.purpose === 'handoff' ? b.from + b.frames : b.purpose === 'context' ? b.from - 7 : b.from;
-      return sound && <Sequence key={`sound-${b.id}`} from={from} durationInFrames={Math.round(episode.fps * (b.purpose === 'condition' ? 3.5 : 1.5))}><Audio src={staticFile(`weather-${sound}.wav`)} volume={b.purpose === 'condition' ? .3 : .4}/></Sequence>;
+    {episode.beats.map(b => {
+      // A short phrase on the cut to the next city; soft rain, wind or thunder under its line.
+      const sound = b.purpose === 'condition' ? conditionSound(episode.forecast.cities[b.presenter].find(f => f.period === b.period)?.state) : b.purpose === 'handoff' ? 'handover' : undefined;
+      return sound && <Sequence key={`sound-${b.id}`} from={b.purpose === 'handoff' ? b.from + b.frames : b.from} durationInFrames={Math.round(episode.fps * (b.purpose === 'condition' ? 3.5 : 1.5))}><Audio src={staticFile(`weather-${sound}.wav`)} volume={.3}/></Sequence>;
     })}
   </AbsoluteFill>;
 }

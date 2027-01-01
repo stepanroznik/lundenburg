@@ -53,7 +53,7 @@ export function writeEffects(film: Film, effects?: Effect[]): string {
   if (film.skit.kind === 'ident') return writeIdentMusic(path.join(publicRoot, film.sfx), film.durationInFrames / film.fps);
   const seconds = film.durationInFrames / film.fps, output = path.join(publicRoot, film.sfx);
   // Advertising bumpers pass their own effects and keep them.
-  if (!effects && hasSkitScore(film)) return writeFoley(film.skit.id, seconds, skitScore(film), output);
+  if (!effects && hasSkitScore(film)) return writeFoley(seconds, skitScore(film), output);
   return writeEffectTrack(film.skit.id, seconds, output, effects ?? effectsFor(film));
 }
 

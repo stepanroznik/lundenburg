@@ -29,8 +29,10 @@ export interface CharacterProps {
   rightPropAngle?: number; leftPropAngle?: number;
   foregroundHands?: boolean;
   foregroundRightHand?: boolean;
+  /** Arms and what they hold are drawn over clothes and head. The Christmas films keep the old order. */
+  layered?: boolean;
 }
-export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest', outfit = 'everyday', prop = 'none', pointing = false, target = [400, -100], ambient, look, tilt, arm, leftArm = 0, emotion = 'happy', rightProp, leftProp, walk = false, grounded = false, crouch = 0, bend = 0, stride, rightHand, leftHand, rightPropAngle = 0, leftPropAngle = 0, eyesClosed = false, foregroundHands = false, foregroundRightHand = false }: CharacterProps) {
+export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest', outfit = 'everyday', prop = 'none', pointing = false, target = [400, -100], ambient, look, tilt, arm, leftArm = 0, emotion = 'happy', rightProp, leftProp, walk = false, grounded = false, crouch = 0, bend = 0, stride, rightHand, leftHand, rightPropAngle = 0, leftPropAngle = 0, eyesClosed = false, foregroundHands = false, foregroundRightHand = false, layered = false }: CharacterProps) {
   if(id==='jeschischek') return <Hedgehog id={id} frame={frame} mouth={mouth} wingFlap={wingFlap} parcels={parcels} look={look??0} tilt={tilt??0} emotion={emotion} walk={walk} crouch={crouch} bend={bend} rightProp={rightProp} leftProp={leftProp} rightPropAngle={rightPropAngle} leftPropAngle={leftPropAngle} eyesClosed={eyesClosed} {...(rightHand?{rightHand}:{})} {...(leftHand?{leftHand}:{})} {...(stride===undefined?{}:{stride})}/>;
   const p = presenter(id);
   const style = { outfit, prop };
@@ -57,14 +59,7 @@ export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest'
       <g transform={`translate(${hand[0]} ${hand[1]}) rotate(${propAngle})`}>{held}<ellipse rx="17" ry="18" fill={fur}/><path d="M-10-4q10-6 20 0m-20 8q10-6 20 0" fill="none" strokeWidth="2"/></g></g>;
   };
 
-  return <g transform={`rotate(${sway} 0 283) translate(0 ${bob})`} stroke="#334c49" strokeWidth="4" strokeLinejoin="round">
-    {grounded && <g fill="none" strokeLinecap="round"><path d={`M-46 ${240+crouch*20}Q${-60-crouch*35} ${256-crouch*13} ${-47+step*22} ${283-Math.max(0,step)*12}M46 ${240+crouch*20}Q${60+crouch*35} ${256-crouch*13} ${49-step*22} ${283-Math.max(0,-step)*12}`} stroke={fur} strokeWidth="31"/></g>}
-    <ellipse cx={-47+(grounded?step*22:0)} cy={283-(grounded?Math.max(0,step)*12:-step*13)} rx="47" ry="22" fill={fur}/><ellipse cx={49-(grounded?step*22:0)} cy={283-(grounded?Math.max(0,-step)*12:step*13)} rx="47" ry="22" fill={fur}/>
-    <g transform={`translate(0 265) scale(1 ${1-crouch*.36}) rotate(${bend}) translate(0 -265)`}>
-    {id === 'knurpsi' && <BeaverTail frame={frame}/>}
-    {id === 'schalinka' && <g transform={`rotate(${Math.sin(frame / 16) * 5} -65 200)`}><path d="M-65 175Q-190 280-175 150Q-245 325-70 275" fill={fur}/></g>}
-    <path d="M-72 87Q-100 158-88 265Q0 299 91 265Q102 170 70 87Z" fill={style.outfit === 'bathing' ? fur : style.outfit === 'swimsuit' ? '#02aafd' : style.outfit === 'raincoat' ? '#f2c85b' : style.outfit === 'scarf' ? '#678fa1' : p.color}/>
-    {leftHand ? !foregroundHands && heldArm(-1, leftHand, leftProp, leftPropAngle) : <g transform={`rotate(${leftArm + (grounded?0:Math.sin(frame / 39) * 1.5)} -70 117)`}>
+  const leftLimb = leftHand ? !foregroundHands && heldArm(-1, leftHand, leftProp, leftPropAngle) : <g transform={`rotate(${leftArm + (grounded?0:Math.sin(frame / 39) * 1.5)} -70 117)`}>
       <path d={style.prop === 'umbrella' || style.prop === 'fan' ? `M-70 117Q-125 132 ${grip.x} ${grip.y}` : 'M-70 117Q-120 163-94 211'} stroke="#334c49" strokeWidth="38" fill="none" strokeLinecap="round"/>
       <path d={style.prop === 'umbrella' || style.prop === 'fan' ? `M-70 117Q-125 132 ${grip.x} ${grip.y}` : 'M-70 117Q-120 163-94 211'} stroke={fur} strokeWidth="32" fill="none" strokeLinecap="round"/>
       {style.prop === 'umbrella' && <g transform={`translate(${grip.x} ${grip.y})`}>
@@ -75,18 +70,28 @@ export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest'
       </g>}
       {leftProp && <g transform={`translate(${grip.x} ${grip.y})`}>{leftProp}</g>}
       {style.prop === 'fan' && <g transform={`translate(${grip.x} ${grip.y}) rotate(${Math.sin(frame/5)*9})`}><path d="M0 0l-36-63q40-24 71 0Z" fill="#fdbf11"/><path d="M0 0v-65m0 65l-20-63m20 63l20-63" stroke="#edac3b" strokeWidth="2"/><ellipse rx="13" ry="15" fill={fur}/></g>}
-    </g>}
-    {!['bathing', 'swimsuit'].includes(outfit) && id === 'sisi' && <><path d="M-72 160Q0 190 78 160M-86 252Q0 275 88 252" stroke="#faf0db" strokeWidth="9" fill="none"/><circle cy="99" r="12" fill="#f3d074"/></>}
-    {!['bathing', 'swimsuit'].includes(outfit) && id === 'knurpsi' && <><path d="M-40 100v113h80V100" fill="#5f8892"/><rect x="-27" y="156" width="54" height="43" rx="9" fill="#87b1ba"/></>}
-    {!['bathing', 'swimsuit'].includes(outfit) && id === 'schalinka' && <path d="M-26 107L8 147-4 163l34 43-4-44 17-11-30-47" fill="#ffe8ac" stroke="none"/>}
-    {!['bathing', 'swimsuit'].includes(outfit) && id === 'haluschka' && <path d="M-52 100Q0 145 56 100L72 147Q0 189-71 147Z" fill="#ded4ea"/>}
-    {rightHand ? !(foregroundHands || foregroundRightHand) && heldArm(1, rightHand, rightProp, rightPropAngle) : <g transform={`translate(67 115) rotate(${angle})`}>
+    </g>;
+  const rightLimb = rightHand ? !(foregroundHands || foregroundRightHand) && heldArm(1, rightHand, rightProp, rightPropAngle) : <g transform={`translate(67 115) rotate(${angle})`}>
       <path d="M0 0Q38-12 79 0" fill="none" stroke="#334c49" strokeWidth="38" strokeLinecap="round"/>
       <path d="M0 0Q38-12 79 0" fill="none" stroke={fur} strokeWidth="32" strokeLinecap="round"/>
       <ellipse cx="90" cy="0" rx="21" ry="19" fill={fur}/>
       {rightProp && <g transform="translate(90 0)">{rightProp}</g>}
       {pointing && <path d="M94 0h140" stroke="#40544c" strokeWidth="6" strokeLinecap="round"/>}
-    </g>}
+    </g>;
+
+  return <g transform={`rotate(${sway} 0 283) translate(0 ${bob})`} stroke="#334c49" strokeWidth="4" strokeLinejoin="round">
+    {grounded && <g fill="none" strokeLinecap="round"><path d={`M-46 ${240+crouch*20}Q${-60-crouch*35} ${256-crouch*13} ${-47+step*22} ${283-Math.max(0,step)*12}M46 ${240+crouch*20}Q${60+crouch*35} ${256-crouch*13} ${49-step*22} ${283-Math.max(0,-step)*12}`} stroke={fur} strokeWidth="31"/></g>}
+    <ellipse cx={-47+(grounded?step*22:0)} cy={283-(grounded?Math.max(0,step)*12:-step*13)} rx="47" ry="22" fill={fur}/><ellipse cx={49-(grounded?step*22:0)} cy={283-(grounded?Math.max(0,-step)*12:step*13)} rx="47" ry="22" fill={fur}/>
+    <g transform={`translate(0 265) scale(1 ${1-crouch*.36}) rotate(${bend}) translate(0 -265)`}>
+    {id === 'knurpsi' && <BeaverTail frame={frame}/>}
+    {id === 'schalinka' && <g transform={`rotate(${Math.sin(frame / 16) * 5} -65 200)`}><path d="M-65 175Q-190 280-175 150Q-245 325-70 275" fill={fur}/></g>}
+    <path d="M-72 87Q-100 158-88 265Q0 299 91 265Q102 170 70 87Z" fill={style.outfit === 'bathing' ? fur : style.outfit === 'swimsuit' ? '#02aafd' : style.outfit === 'raincoat' ? '#f2c85b' : style.outfit === 'scarf' ? '#678fa1' : p.color}/>
+    {!layered && leftLimb}
+    {!['bathing', 'swimsuit'].includes(outfit) && id === 'sisi' && <><path d="M-72 160Q0 190 78 160M-86 252Q0 275 88 252" stroke="#faf0db" strokeWidth="9" fill="none"/><circle cy="99" r="12" fill="#f3d074"/></>}
+    {!['bathing', 'swimsuit'].includes(outfit) && id === 'knurpsi' && <><path d="M-40 100v113h80V100" fill="#5f8892"/><rect x="-27" y="156" width="54" height="43" rx="9" fill="#87b1ba"/></>}
+    {!['bathing', 'swimsuit'].includes(outfit) && id === 'schalinka' && <path d="M-26 107L8 147-4 163l34 43-4-44 17-11-30-47" fill="#ffe8ac" stroke="none"/>}
+    {!['bathing', 'swimsuit'].includes(outfit) && id === 'haluschka' && <path d="M-52 100Q0 145 56 100L72 147Q0 189-71 147Z" fill="#ded4ea"/>}
+    {!layered && rightLimb}
     {style.outfit === 'scarf' && <><path d="M-72 83Q0 120 74 83l-9 29Q0 142-67 113Z" fill="#eaa178"/><path d="M40 114l-5 78 31 6 6-85" fill="#eaa178"/></>}
     <g transform={`rotate(${headTilt} 0 80)`}>
     {id === 'sisi' && <>
@@ -136,6 +141,7 @@ export function Character({ id, frame, wingFlap = 0, parcels = 3, mouth = 'rest'
     {id === 'sisi' && <path d="M-29-85l-5-25 21 11 14-20 13 20 21-11-5 25Z" fill="#edc86d"/>}
     {style.outfit === 'summer' && id !== 'sisi' && <><ellipse cy="-80" rx="106" ry="13" fill="#ecdca4"/><path d="M-63-84q4-74 65-57 54-16 61 57" fill="#f1e3b5"/></>}
     </g>
+    {layered && <>{leftLimb}{rightLimb}</>}
     {(foregroundHands || foregroundRightHand) && rightHand && heldArm(1, rightHand, rightProp, rightPropAngle)}
     {foregroundHands && leftHand && heldArm(-1, leftHand, leftProp, leftPropAngle)}
     </g>

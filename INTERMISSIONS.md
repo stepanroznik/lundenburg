@@ -13,14 +13,14 @@ Nineteen reusable 1080p30 shorts, including four Christmas films: the five-secon
 | 05 | Brněnský drak | All | Czech / Slovak |
 | 06 | Gerecht geteilt | All | German; the biscuit quality inspector |
 | 07 | Soutěž v tichu | All | Czech / Slovak; a very short silence contest |
-| 08 | Jarní kaluže | Spring | Foley and plucked notes (`foley.ts`) |
-| 09 | Malá zahrádka | Spring | Foley and plucked notes (`foley.ts`) |
-| 10 | Koupaliště Břeclav | Summer | Foley and plucked notes (`foley.ts`) |
-| 11 | Míč na útěku | Summer | Foley and plucked notes (`foley.ts`) |
-| 12 | Hromada listí | Autumn | Foley and plucked notes (`foley.ts`) |
-| 13 | Papírový drak | Autumn | Foley and plucked notes (`foley.ts`) |
-| 14 | Koulovačka | Winter | Foley and plucked notes (`foley.ts`) |
-| 15 | Sněhulák | Winter | Foley and plucked notes (`foley.ts`) |
+| 08 | Jarní kaluže | Spring | CC0 recordings and a closing melody (`foley.ts`) |
+| 09 | Malá zahrádka | Spring | CC0 recordings and a closing melody (`foley.ts`) |
+| 10 | Koupaliště Břeclav | Summer | CC0 recordings and a closing melody (`foley.ts`) |
+| 11 | Míč na útěku | Summer | CC0 recordings and a closing melody (`foley.ts`) |
+| 12 | Hromada listí | Autumn | CC0 recordings and a closing melody (`foley.ts`) |
+| 13 | Papírový drak | Autumn | CC0 recordings and a closing melody (`foley.ts`) |
+| 14 | Koulovačka | Winter | CC0 recordings and a closing melody (`foley.ts`) |
+| 15 | Sněhulák | Winter | CC0 recordings and a closing melody (`foley.ts`) |
 
 Dialogue timing comes from actual generated speech, including breathing room, comic pauses and the final logo hold. Longer dialogue therefore runs longer than the rough requested estimates. The soap lines are preserved verbatim in source, speech requests and subtitles. Silent films are 10–12 seconds and never instantiate a speech provider, even when preparing the entire set with `--audio tts`.
 

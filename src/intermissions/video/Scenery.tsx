@@ -40,7 +40,14 @@ export function Splash({ x, y, p, color = '#67bfce' }: { x: number; y: number; p
   })}</g>;
 }
 export function BeachBall({ x, y, r = 62, angle = 0 }: { x: number; y: number; r?: number; angle?: number }) {
-  return <g transform={`translate(${x} ${y}) rotate(${angle})`} stroke={ink} strokeWidth="4"><circle r={r} fill="#fffcf4"/><path d={`M0 ${-r}Q${r * 1.05} 0 0 ${r}A${r} ${r} 0 0 0 0 ${-r}`} fill="#fb1143"/><path d={`M0 ${-r}Q${-r * 1.1} 0 0 ${r}Q${-r * .1} 0 0 ${-r}`} fill="#02aafd"/><path d={`M0 ${-r}Q${r * .15} 0 0 ${r}Q${r * .65} 0 0 ${-r}`} fill="#fdbf11"/></g>;
+  // Six even panels that meet at a white cap, seen slightly from the side.
+  const cap = [-r * .26, -r * .3] as const, rim = (i: number) => { const a = (i * 60 - 20) * Math.PI / 180; return [Math.cos(a) * r, Math.sin(a) * r] as const; };
+  const seam = (i: number) => { const e = rim(i), mx = (cap[0] + e[0]) / 2, my = (cap[1] + e[1]) / 2; return [mx + mx * .35 - (e[1] - cap[1]) * .1, my + my * .35 + (e[0] - cap[0]) * .1] as const; };
+  return <g transform={`translate(${x} ${y}) rotate(${angle})`} stroke={ink} strokeWidth="2.5" strokeLinejoin="round">
+    {['#fb1143', '#fffcf4', '#02aafd', '#fffcf4', '#fdbf11', '#fffcf4'].map((fill, i) => { const e = rim(i), n = rim(i + 1), p = seam(i), q = seam(i + 1);
+      return <path key={i} d={`M${cap[0]} ${cap[1]}Q${p[0]} ${p[1]} ${e[0]} ${e[1]}A${r} ${r} 0 0 1 ${n[0]} ${n[1]}Q${q[0]} ${q[1]} ${cap[0]} ${cap[1]}Z`} fill={fill}/>; })}
+    <circle r={r} fill="none" strokeWidth="4"/><ellipse cx={cap[0]} cy={cap[1]} rx={r * .17} ry={r * .15} fill="#fffcf4"/>
+  </g>;
 }
 export function Bench() { return <g stroke={ink} strokeWidth="5"><path d="M1110 755v173m405-173v173" strokeWidth="17"/><rect x="1030" y="662" width="560" height="60" rx="16" fill="#bb8757"/><rect x="1030" y="735" width="560" height="42" rx="12" fill="#c79563"/></g>; }
 export function Biscuit({ x = 0, y = 0, s = 1 }: { x?: number; y?: number; s?: number }) { return <g transform={`translate(${x} ${y}) scale(${s})`}><circle r="32" fill="#dfac64" stroke="#9b7049" strokeWidth="4"/>{[[-12,-12],[10,-8],[-6,10],[15,15]].map(([cx,cy],i)=><circle key={i} cx={cx} cy={cy} r="4" fill="#72533e"/>)}</g>; }

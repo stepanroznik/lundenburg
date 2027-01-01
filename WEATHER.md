@@ -216,4 +216,4 @@ degree either way) or falling. Each presenter has a second handover line and one
 personal comment per weather state (`src/weather/comments.ts`); each episode picks
 at random, and a repeated state never gets the same line twice in a row.
 `npm run weather:record` records the lines that don't depend on numbers; cached
-ones cost nothing. Music and quiet weather sounds are in `src/weather/sounds.ts`.
+ones cost nothing. Each presenter stands in front of their own place (`video/Backdrop.tsx`), with a plain cut between them. Music and the soft rain, wind and thunder are in `src/weather/sounds.ts`.
