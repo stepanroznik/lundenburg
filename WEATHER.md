@@ -208,3 +208,12 @@ the CLI in `src/weather/cli.ts`, and SVG studio/characters in
 intermissions and Nacht branding.
 
 Christmas intermissions introduce Jeschischek, the Czech-speaking Christmas hedgehog. Four pre-rendered films join the existing preferred seasonal rotation each December 1–25 in Europe/Prague, without fixed Christmas clock slots. See [INTERMISSIONS.md](INTERMISSIONS.md#christmas-jeschischek) for the films, preview gallery, captions and production commands.
+
+## Variation and sounds
+
+The temperature line follows the value said just before it: rising, steady (one
+degree either way) or falling. Each presenter has a second handover line and one
+personal comment per weather state (`src/weather/comments.ts`); each episode picks
+at random, and a repeated state never gets the same line twice in a row.
+`npm run weather:record` records the lines that don't depend on numbers; cached
+ones cost nothing. Music and quiet weather sounds are in `src/weather/sounds.ts`.

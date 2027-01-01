@@ -1,3 +1,4 @@
+import type { Fact } from '../src/weather/model.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
@@ -5,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadWeatherConfig, presenter } from '../src/weather/config.js';
 import { mockForecast, normalizeWeather, periodsFor, editionWindow } from '../src/weather/forecast.js';
-import { conditionText, contextText, speechPlan, temperatureText } from '../src/weather/narration.js';
+import { conditionText, contextText, speechPlan, temperatureText, temperatureTrend } from '../src/weather/narration.js';
 import { forecastDate } from '../src/weather/display.js';
 import { acquireWeatherLock } from '../src/weather/lock.js';
 import { alignmentCues, cacheHash, speechParameters, SpeechCache, speechRoot } from '../src/weather/speech.js';
@@ -88,9 +89,9 @@ test('cache hit never calls provider; aligned mouth shapes follow actual timesta
 });
 test('copy failures cannot alter facts; edition assembles all presenters and exact subtitles', async () => {
   const forecast = mockForecast('mixed', at, 'morning');
-  const base = await speechPlan(forecast, 'morning');
-  const failed = await speechPlan(forecast, 'morning', { chooseReaction: async () => { throw new Error('offline'); } });
-  const invalid = await speechPlan(forecast, 'morning', { chooseReaction: async () => 'It will be 99 degrees' });
+  const base = await speechPlan(forecast, 'morning', undefined, () => 0);
+  const failed = await speechPlan(forecast, 'morning', { chooseReaction: async () => { throw new Error('offline'); } }, () => 0);
+  const invalid = await speechPlan(forecast, 'morning', { chooseReaction: async () => 'It will be 99 degrees' }, () => 0);
   assert.deepEqual(failed, base);
   assert.deepEqual(invalid, base);
   const episode = await assembleEpisode(forecast, 'morning', base, async () => ({ key: 'fixture', audio: '', duration: 1.25, cues: [] }));
@@ -125,4 +126,12 @@ test('publication inserts once at a future boundary, keeps programmes whole and 
     for (const e of after.slice(1)) assert.equal(e.epgEventId, identities.get(e.id));
     assert.throws(() => publishWeather(meta, db, cfg, start));
   } finally { db.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the spoken temperature trend follows the forecast', () => {
+  const at = (temperatureC: number) => ({ period: 'evening', state: 'clear', temperatureC }) as Fact;
+  const say = (language: 'de' | 'cs' | 'sk', now: number, before: number) => temperatureText(language, at(now), 'morning', temperatureTrend(at(now), at(before)));
+  assert.match(say('cs', 9, 4), /vystoupí/); assert.match(say('cs', -2, 4), /klesne přibližně na mínus 2 stupně/); assert.match(say('cs', 5, 4), /nezmění/);
+  assert.match(say('sk', 9, 4), /vystúpi/); assert.match(say('sk', 1, 4), /klesne približne na 1 stupeň/); assert.match(say('sk', 4, 4), /nezmení/);
+  assert.match(say('de', 9, 4), /erreichen/); assert.match(say('de', 1, 4), /sinken/); assert.match(say('de', 3, 4), /bleibt/);
 });

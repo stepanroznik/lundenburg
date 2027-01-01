@@ -1,6 +1,6 @@
 import { ChristmasScene } from './Christmas.js';
 import type { Film } from '../model.js';
-import { Actor } from './Actor.js';
+import { Actor } from './Live.js';
 import { Outdoor, Stick, Biscuit, Bench, clamp, smooth, lerp, ink } from './Scenery.js';
 
 function Bathroom() {

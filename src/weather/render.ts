@@ -6,6 +6,7 @@ import { renderMedia, renderStill, selectComposition } from '@remotion/renderer'
 import type { Episode } from './model.js';
 import type { RegionMap } from './geography.js';
 import type { WeatherConfig } from './config.js';
+import { writeWeatherSounds } from './sounds.js';
 import { prepareAtlas } from './atlas-cache.js';
 
 async function bundleWeather(outDir: string): Promise<string> {
@@ -32,21 +33,7 @@ export function prepareSting(): void {
   const root = 'runtime/weather/public';
   fs.mkdirSync(root, { recursive: true });
   fs.cpSync('assets/weather/fonts', path.join(root, 'fonts'), { recursive: true });
-  // Original, restrained three-second marimba-style ident; no external music licence.
-  const rate = 48000, samples = rate * 3;
-  const data = Buffer.alloc(44 + samples * 2);
-  data.write('RIFF'); data.writeUInt32LE(data.length - 8, 4); data.write('WAVEfmt ', 8);
-  data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22);
-  data.writeUInt32LE(rate, 24); data.writeUInt32LE(rate * 2, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34);
-  data.write('data', 36); data.writeUInt32LE(samples * 2, 40);
-  const notes = [523.25, 659.25, 783.99, 1046.5];
-  for (let i = 0; i < samples; i++) {
-    const t = i / rate;
-    let sum = 0;
-    notes.forEach((hz, j) => { const d = t - j * .38; if (d >= 0) sum += Math.sin(d * hz * 2 * Math.PI) * Math.exp(-d * 5) * Math.min(1, d * 100) * .15; });
-    data.writeInt16LE(Math.round(sum * 32767), 44 + i * 2);
-  }
-  fs.writeFileSync(path.join(root, 'sting.wav'), data);
+  writeWeatherSounds(root);
 }
 export async function renderEpisode(episode: Episode, output: string, c: WeatherConfig, options: { still?: number; scale?: number; frames?: [number, number] } = {}): Promise<void> {
   const started = Date.now();

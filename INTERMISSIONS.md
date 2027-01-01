@@ -13,14 +13,14 @@ Nineteen reusable 1080p30 shorts, including four Christmas films: the five-secon
 | 05 | Brněnský drak | All | Czech / Slovak |
 | 06 | Gerecht geteilt | All | German; the biscuit quality inspector |
 | 07 | Soutěž v tichu | All | Czech / Slovak; a very short silence contest |
-| 08 | Jarní kaluže | Spring | Original procedural Foley |
-| 09 | Malá zahrádka | Spring | Original procedural Foley |
-| 10 | Koupaliště Břeclav | Summer | Original procedural Foley |
-| 11 | Míč na útěku | Summer | Original procedural Foley |
-| 12 | Hromada listí | Autumn | Original procedural Foley |
-| 13 | Papírový drak | Autumn | Original procedural Foley |
-| 14 | Koulovačka | Winter | Original procedural Foley |
-| 15 | Sněhulák | Winter | Original procedural Foley |
+| 08 | Jarní kaluže | Spring | Foley and plucked notes (`foley.ts`) |
+| 09 | Malá zahrádka | Spring | Foley and plucked notes (`foley.ts`) |
+| 10 | Koupaliště Břeclav | Summer | Foley and plucked notes (`foley.ts`) |
+| 11 | Míč na útěku | Summer | Foley and plucked notes (`foley.ts`) |
+| 12 | Hromada listí | Autumn | Foley and plucked notes (`foley.ts`) |
+| 13 | Papírový drak | Autumn | Foley and plucked notes (`foley.ts`) |
+| 14 | Koulovačka | Winter | Foley and plucked notes (`foley.ts`) |
+| 15 | Sněhulák | Winter | Foley and plucked notes (`foley.ts`) |
 
 Dialogue timing comes from actual generated speech, including breathing room, comic pauses and the final logo hold. Longer dialogue therefore runs longer than the rough requested estimates. The soap lines are preserved verbatim in source, speech requests and subtitles. Silent films are 10–12 seconds and never instantiate a speech provider, even when preparing the entire set with `--audio tts`.
 
@@ -86,7 +86,7 @@ operation. Code synchronization does not render or publish films.
 
 `src/characters/registry.ts` is the common identity, personality, language and voice registry. `src/characters/Character.tsx` is the common SVG rig with outfits, gaze, expressions, walking, held props and independently controlled arms. The old `src/weather/video/Character.tsx` entry point is a compatibility wrapper, preserving weather-state outfit and prop selection.
 
-Add a typed entry to `src/intermissions/catalogue.ts`, animate its scene in `video/Silent.tsx` or `video/Voiced.tsx`, and define any Foley in `audio.ts`. The shared actor uses ElevenLabs character alignment for lip sync. Scene action follows the actual cue timestamps, so changing a line does not require hand-rebuilding all speech timing. Speech is cached using the established weather voice settings and cache keys; rendering and Foley never call ElevenLabs.
+Add a typed entry to `src/intermissions/catalogue.ts`, animate its scene in `video/Silent.tsx` or `video/Voiced.tsx`, and add its sounds to `skitScore` in `foley.ts` (the Christmas films keep theirs in `audio.ts`). The shared actor uses ElevenLabs character alignment for lip sync. Scene action follows the actual cue timestamps, so changing a line does not require hand-rebuilding all speech timing. Speech is cached using the established weather voice settings and cache keys; rendering and Foley never call ElevenLabs.
 
 The final film is rendered to a temporary `.partial.mp4` and renamed only when encoding completes. Missing speech, credentials, or API errors stop generation; there are no automatic paid retries. Preview manifests and movies are separately named and excluded from the gallery.
 

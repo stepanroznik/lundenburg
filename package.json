@@ -34,6 +34,7 @@
     "weather:render": "tsx src/weather/cli.ts render",
     "weather:publish": "tsx src/weather/cli.ts publish",
     "weather:auto": "tsx src/weather/cli.ts auto",
+    "weather:record": "tsx src/weather/cli.ts record",
     "weather:usage": "tsx src/weather/cli.ts usage",
     "intermissions:list": "tsx src/intermissions/cli.ts list",
     "intermissions:prepare": "tsx src/intermissions/cli.ts prepare",

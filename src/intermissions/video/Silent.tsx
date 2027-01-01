@@ -1,6 +1,6 @@
 import { ChristmasScene } from './Christmas.js';
 import type { Film } from '../model.js';
-import { Actor } from './Actor.js';
+import { Actor } from './Live.js';
 import { Outdoor, Tree, Splash, Leaf, BeachBall, Flower, Shadow, clamp, smooth, lerp, ink } from './Scenery.js';
 import { mix, worldPoint, localPoint, type Point } from './Motion.js';
 import { WateringCan, Umbrella, Rake, PoolSurroundings } from './Props.js';
@@ -8,6 +8,8 @@ import { WateringCan, Umbrella, Rake, PoolSurroundings } from './Props.js';
 const Snowball = ({ x=0, y=0, r=26 }: {x?:number;y?:number;r?:number}) => <g><circle cx={x} cy={y} r={r} fill="#fffefa" stroke="#adc9d1" strokeWidth="3"/><path d={`M${x-r*.55} ${y+r*.2}q${r*.3} ${r*.45} ${r*.85} ${r*.3}`} fill="none" stroke="#dcebee" strokeWidth="3"/></g>;
 const SnowEars = () => <g fill="#fffefa" stroke="#adc9d1" strokeWidth="4"><ellipse cx="-29" cy="-55" rx="24" ry="64" transform="rotate(-10 -29 -55)"/><ellipse cx="31" cy="-55" rx="24" ry="64" transform="rotate(12 31 -55)"/></g>;
 const arc = (a:Point,b:Point,p:number,height:number):Point => [lerp(a[0],b[0],p),lerp(a[1],b[1],p)-Math.sin(clamp(p)*Math.PI)*height];
+/** Up and back down once: a squash, a nod, a recoil. */
+const pulse = (t:number,start:number,duration:number) => Math.sin(clamp((t-start)/duration)*Math.PI);
 const at = (t:number,start:number,duration:number) => smooth((t-start)/duration);
 
 function WaterFlight({t,from,to,start,duration,lift}: {t:number;from:Point;to:Point;start:number;duration:number;lift:number}) {
@@ -30,7 +32,8 @@ export function SilentScene({film,frame}:{film:Film;frame:number}) {
     const impact:Point=[grip[0]-Math.sin(25*Math.PI/180)*268*1.05,grip[1]-Math.cos(25*Math.PI/180)*268*1.05];
     return <><Outdoor frame={frame}/><ellipse cx="760" cy="907" rx="290" ry="56" fill="#85cddd" stroke="#5daab8" strokeWidth="4"/>
       {[0,1,2].map(i=><ellipse key={i} cx="760" cy="903" rx={100+i*65+Math.sin(frame/16)*5} ry={12+i*9} fill="none" stroke="#caeff1" strokeWidth="3"/>)}
-      <Actor {...common} id="schalinka" x={t<1.8?lerp(410,535,run):lerp(535,730,smooth(jump))} y={595-lift*210} outfit="raincoat" walk={run>0&&run<1} stride={run*18} crouch={t<1.8?at(t,1.45,.25)*.35:at(t,3.05,.15)*(1-at(t,3.3,.4))*.4} rightHand={mix([115,200],[110,90],lift)} leftHand={mix([-100,208],[-115,90],lift)} look={7} emotion={t>4.3?'surprised':'happy'}/>
+      {t>3.05&&[0,.22,.44].map(d=>{const p=clamp((t-3.05-d)/1.3);return <ellipse key={d} cx="760" cy="905" rx={60+p*215} ry={10+p*40} fill="none" stroke="#f2fdfc" strokeWidth={6*(1-p)} opacity={p>0?1-p:0}/>;})}
+      <Actor {...common} id="schalinka" x={t<1.8?lerp(410,535,run):lerp(535,730,smooth(jump))} y={595-lift*210} outfit="raincoat" walk={run>0&&run<1} stride={run*18} crouch={t<1.8?at(t,1.45,.25)*.35:at(t,3.05,.15)*(1-at(t,3.3,.4))*.4} rightHand={mix([115,200],[110,90],lift)} leftHand={mix([-100,208],[-115,90],lift)} look={7} tilt={t>4.57?-7*pulse(t,4.57,.7)+4*at(t,5.5,.5):-5*lift} emotion={t>4.3&&t<5.6?'surprised':'happy'}/>
       <Actor {...common} id="haluschka" x={1280} flip outfit="raincoat" rightHand={hand} rightProp={<g transform="rotate(25)"><Umbrella/></g>} look={t>5.4?0:7} tilt={t>5.4?-4:0}/>
       <Splash x={760} y={885} p={(t-3.05)/.8}/><WaterFlight t={t} from={[775,880]} to={impact} start={3.07} duration={.85} lift={95}/>
       <Splash x={impact[0]} y={impact[1]} p={(t-3.92)/.32}/><WaterFlight t={t} from={impact} to={[730,610]} start={3.92} duration={.65} lift={85}/>
@@ -77,11 +80,12 @@ export function SilentScene({film,frame}:{film:Film;frame:number}) {
     const throwP=clamp((t-1.25)/1.6), back=clamp((t-5.3)/1.6);
     const held:Point=[668,720], perch:Point=[1300,288];
     const ball=t<1.25?held:t<2.85?arc(held,perch,throwP,100):t<5.3?perch:t<6.9?arc(perch,held,back,85):held;
+    const wind=pulse(t,.75,.5), inAir=Math.sin(throwP*Math.PI)+Math.sin(back*Math.PI), land=pulse(t,2.85,.35), rest:number=t>=2.85&&t<5.3?-Math.abs(Math.sin(clamp((t-2.95)/.5)*Math.PI))*16:0;
     const angle=t<1.25?0:t<2.85?throwP*300:t<5.3?300:t<6.9?300+back*320:620;
     return <><Outdoor season="summer" frame={frame}/><path d="M0 865Q680 725 1190 872T1920 890V1080H0Z" fill="#f3dda9"/>
-      <Actor {...common} id="knurpsi" x={510} outfit="summer" rightHand={t<1.25||t>6.9?localPoint([held[0]-53,held[1]+48],510):mix([165,90],[110,205],at(t,1.5,.5))} leftHand={t<1.25||t>6.9?[50,170]:[-100,200]} look={7}/>
-      <Actor {...common} id="sisi" x={1300} flip outfit="summer" tilt={t>5.1&&t<5.55?-10*Math.sin(clamp((t-5.1)/.45)*Math.PI):0} rightHand={[110,200]} leftHand={[-100,200]} emotion={t>2.85&&t<5.1?'thinking':'happy'} look={t>2.85&&t<5.1?-1:7}/>
-      <BeachBall x={ball[0]} y={ball[1]} r={95} angle={angle}/><Shadow x={ball[0]} y={929} r={55}/>
+      <Actor {...common} id="knurpsi" x={510} outfit="summer" tilt={-9*inAir} crouch={.22*wind+.2*pulse(t,6.9,.4)} rightHand={t<1.25||t>6.9?localPoint([held[0]-53,held[1]+48],510):mix([165,90],[110,205],at(t,1.5,.5))} leftHand={t<1.25||t>6.9?[50,170]:[-100,200]} look={7}/>
+      <Actor {...common} id="sisi" x={1300} flip outfit="summer" crouch={.13*land+.22*pulse(t,5,.3)} emotion={t>2.85&&t<5.1?'thinking':'happy'} tilt={t<2.85?-7*Math.sin(throwP*Math.PI):t>5.1&&t<5.55?-10*Math.sin(clamp((t-5.1)/.45)*Math.PI):0} rightHand={[110,200]} leftHand={[-100,200]} look={t>2.85&&t<5.1?-1:7}/>
+      <g transform={`translate(${ball[0]} ${ball[1]+95+rest+land*14}) scale(${1+.1*land} ${1-.13*land})`}><BeachBall x={0} y={-95} r={95} angle={angle}/></g><Shadow x={ball[0]} y={929} r={55}/>
     </>;
   }
   if(scene==='leaves') {
@@ -108,7 +112,7 @@ export function SilentScene({film,frame}:{film:Film;frame:number}) {
     const hand=mix([125,112],[105,50],wind), start=worldPoint([105,33],545), recover=at(t,2,.45),drop=clamp((t-3.35)/.65);
     return <><Outdoor season="winter" frame={frame}/><Tree x={1525} y={892} s={1.12} winter/>
       <Actor {...common} id="knurpsi" x={545} outfit="scarf" rightHand={t<release?hand:mix([175,85],[110,205],recover)} leftHand={[-100,205]} rightProp={t<release?<Snowball y={-17} r={27}/>:undefined} look={7} tilt={t>4.7?-5:0}/>
-      <Actor {...common} id="schalinka" x={1325} flip outfit="scarf" crouch={duck} bend={duck*12} rightHand={mix([110,200],[95,65],duck)} leftHand={mix([-100,200],[-95,65],duck)} look={t>4.6?0:7} emotion={t>4&&t<4.7?'surprised':'happy'}/>
+      <Actor {...common} id="schalinka" x={1325} flip outfit="scarf" crouch={duck+.28*pulse(t,4,.45)} bend={duck*12} tilt={6*Math.sin((t-4.9)*15)*pulse(t,4.9,.7)} rightHand={mix([110,200],[95,65],duck)} leftHand={mix([-100,200],[-95,65],duck)} look={t>4.6?0:7} emotion={t>4&&t<4.7?'surprised':'happy'}/>
       {t>=release&&t<2.6&&<Snowball x={arc(start,[1525,449],fly,150)[0]} y={arc(start,[1525,449],fly,150)[1]} r={28}/>}
       <Splash x={1525} y={460} p={(t-2.6)/.6} color="#fffefa"/>
       {t>=3.35&&<g transform={`translate(1325 ${lerp(325,515,drop)})`} fill="#fffefa" stroke="#adc9d1" strokeWidth="3"><path d="M-109 0Q-91-46-61-24Q-35-70 9-27Q51-57 69-20Q99-31 109 0Q82 28 45 9Q11 33-20 11Q-79 38-109 0Z"/></g>}
@@ -143,8 +147,8 @@ export function SilentScene({film,frame}:{film:Film;frame:number}) {
   const hand=t<2.05?[115,205] as Point:t<3.95?localPoint(mix(worldPoint([115,205],x,595,true,bend,crouch),[900,875],bendIn),x,595,true,bend,crouch):t<5.4?localPoint(grip,x,595,true,bend,crouch):[110,205] as Point;
   const spool=worldPoint([140,105],600);
   return <><Outdoor season="autumn" frame={frame}/>
-    <Actor {...common} id="sisi" x={600} look={7} rightHand={[140,105]} rightProp={<circle r="23" fill="#a97857" stroke={ink} strokeWidth="4"/>} leftHand={[-100,205]} tilt={flight>0?-7:4} emotion={flight>0?'happy':'thinking'}/>
-    <Actor {...common} id="haluschka" x={x} flip walk={walk>0&&walk<1||t>6&&t<6.9} stride={t*17} bend={bend} crouch={crouch} rightHand={hand} leftHand={[-100,205]} look={7} tilt={flight>0?-6:4}/>
+    <Actor {...common} id="sisi" x={600} look={7} rightHand={[140,105]} rightProp={<circle r="23" fill="#a97857" stroke={ink} strokeWidth="4"/>} leftHand={[-100,205]} tilt={4-15*at(t,5.4,1.2)} emotion={flight>0?'happy':'thinking'}/>
+    <Actor {...common} id="haluschka" x={x} flip walk={walk>0&&walk<1||t>6&&t<6.9} stride={t*17} bend={bend} crouch={crouch} rightHand={hand} leftHand={[-100,205]} look={7} tilt={4-14*at(t,5.5,1.2)}/>
     <path d={`M${spool[0]} ${spool[1]}Q${lerp(780,1000,flight)} ${lerp(910,610,flight)} ${kite[0]} ${kite[1]}`} fill="none" stroke="#826c51" strokeWidth="3"/>
     <path d={`M${kite[0]} ${kite[1]+93}Q${kite[0]-85} ${kite[1]+160} ${lerp(900,kite[0]+10,Math.max(free,flight))} ${lerp(897,kite[1]+242,flight)}`} fill="none" stroke="#e09265" strokeWidth="5"/>
     <path d="M897 916l5-57m-3 16l-15-10" stroke="#9e7952" strokeWidth="7" strokeLinecap="round"/>

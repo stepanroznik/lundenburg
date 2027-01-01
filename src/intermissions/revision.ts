@@ -10,7 +10,7 @@ export function filmRevision(film: Film): string {
   walk('src/characters');walk('src/intermissions/video');
   files.push('src/branding/flow/master.ts');
   if(film.skit.kind==='ident')files.push('src/branding/flow/pen.js','src/branding/flow/ident.js','src/intermissions/ident-music.ts');
-  files.push('src/intermissions/ident-timing.ts','src/intermissions/audio.ts','src/intermissions/christmas-timing.ts','assets/weather/fonts/Fredoka.ttf');
+  files.push('src/intermissions/ident-timing.ts','src/intermissions/audio.ts','src/intermissions/foley.ts','src/intermissions/christmas-timing.ts','assets/weather/fonts/Fredoka.ttf');
   for(const file of files.sort())hash.update(file).update(fs.readFileSync(file));
   return hash.update(JSON.stringify(film)).digest('hex');
 }
