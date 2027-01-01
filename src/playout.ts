@@ -33,7 +33,7 @@ import { cachedLoudness } from './loudness.js';
 import { SubtitleTracks, subtitleLanguages, subtitlePids } from './subtitle-track.js';
 import { TeletextService } from './teletext.js';
 import { refreshTeletextPages } from './teletext-pages.js';
-import { readTeletextSubtitle, type TeletextSubtitles } from './teletext-subtitles.js';
+import { readTeletextSubtitles, type TeletextSubtitles } from './teletext-subtitles.js';
 import { spliceSoughtFilters, type SpliceRange } from './playout-splice.js';
 import { spliceTeletextSubtitles } from './teletext-splice.js';
 
@@ -279,7 +279,7 @@ interface PreparedEncoder {
   done: Promise<number | null>;
   stderr: string;
   transport: PassThrough;
-  teletextSubtitles?: TeletextSubtitles | undefined;
+  teletextSubtitles: TeletextSubtitles[];
 }
 
 // Only one upcoming source is held. Its unread stdout and OS pipe provide
@@ -328,8 +328,8 @@ class EncoderQueue {
     const child = spawnLogged(command, args, { stdio: ['ignore', 'pipe', 'pipe'] }, this.verbose);
     const transport = new PassThrough({ highWaterMark: 188 * 64 });
     let teletextSubtitles = this.teletext && target.entry.listingVisibility !== 'hidden'
-      ? readTeletextSubtitle(target.entry, target.media, targetConfig) : undefined;
-    if (target.spliceRanges) teletextSubtitles = spliceTeletextSubtitles(teletextSubtitles, target.spliceRanges);
+      ? readTeletextSubtitles(target.entry, target.media, targetConfig) : [];
+    if (target.spliceRanges) teletextSubtitles = teletextSubtitles.map(captions => spliceTeletextSubtitles(captions, target.spliceRanges!));
     const source: PreparedEncoder = { target, requested: target, child, done: waitFor(child), stderr: '', transport, teletextSubtitles };
     // Preparation errors are reported when the scheduled item is acquired.
     void source.done.catch(() => {});

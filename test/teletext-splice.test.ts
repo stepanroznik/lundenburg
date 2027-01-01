@@ -19,8 +19,7 @@ test('teletext follows physical ranges across cuts and clips crossing cues', () 
   });
 });
 
-test('teletext handles nonzero resumed seek and unavailable captions', () => {
-  assert.equal(spliceTeletextSubtitles(undefined, [{ fromMs: 8000, toMs: 9000 }]), undefined);
+test('teletext handles nonzero resumed seek', () => {
   assert.deepEqual(spliceTeletextSubtitles({ language: 'cs', cues: [{ fromMs: 7500, toMs: 8500, text: 'cue' }] },
     [{ fromMs: 8000, toMs: 9000 }]), { language: 'cs', cues: [{ fromMs: 8000, toMs: 8500, text: 'cue' }] });
 });
