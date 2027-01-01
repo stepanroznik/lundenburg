@@ -42,7 +42,18 @@ function make(gesture: Gesture, random: Random, length: number): Float32Array {
     case 'kick': for (const at of [0, .17]) { bubble(out, at, (at ? 190 : 165) * v, .5, .045, 4); wash(out, random, at, .28, .8, 1100, 600, burst); } scatter(5, .1, .55, 450, 1000, .2); break;
     case 'settle': for (let i = 0; i < 3; i++) wash(out, random, i * length * .27, length * .42, 1 - i * .3, 380, 560, swell); scatter(5, .1, length * .8, 300, 700, .2); break;
     case 'pour': wash(out, random, 0, length, .5, 900, 1050, steady(length)); for (let t = .05; t < length - .15; t += .035 + random() * .06) bubble(out, t, 420 + random() ** 1.6 * 620 + 140 * t / length, .3 * (.4 + .6 * random()), .026); break;
-    case 'shower': wash(out, random, 0, length, .9, 1500, 1500, steady(length)); for (let t = .2; t < length - .3; t += .09 + random() * .3) bubble(out, t, 600 + random() * 700, .16 * (.3 + .7 * random()), .022); break;
+    case 'shower': { // Steady and dense like falling water. Any slow change in level would rustle like leaves.
+      let pink = 0, slow = 0, body = 0;
+      for (let i = 0; i < length * rate; i++) {
+        const white = random() * 2 - 1, edge = steady(length)(i / (length * rate));
+        pink += (white - pink) * .3; slow += (pink - slow) * .035; body += (white - body) * .05;
+        out[i]! += ((pink - slow) * .5 + body * .9) * edge;
+      }
+      // Hundreds of droplets a second on the tray, and now and then one that can be heard alone.
+      for (let t = 0; t < length - .1; t -= Math.log(1 - random()) / 420) bubble(out, t, 900 + random() ** 2 * 2600, .09 * (.3 + random()) * steady(length)(t / length), .004, 1);
+      for (let t = .3; t < length - .4; t += .25 + random() * .5) bubble(out, t, 420 + random() * 520, .12 * (.4 + .6 * random()), .03);
+      break;
+    }
   }
   return out;
 }

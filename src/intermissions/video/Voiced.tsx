@@ -1,6 +1,7 @@
 import { ChristmasScene } from './Christmas.js';
 import type { Film } from '../model.js';
 import { Actor } from './Live.js';
+import { localPoint, mix, worldPoint, type Point } from './Motion.js';
 import { Outdoor, Stick, Biscuit, Bench, clamp, smooth, lerp, ink } from './Scenery.js';
 
 function Bathroom() {
@@ -45,13 +46,15 @@ export function VoicedScene({ film, frame }: { film: Film; frame: number }) {
   const end = (i: number) => ((film.cues[i]?.from ?? film.logoFrom) + (film.cues[i]?.frames ?? 0)) / film.fps;
   const common = { film, frame };
   const scene = film.skit.scene;
+  // Arms and heads glide between poses: a raised-cosine average of the pose over the last 14 frames.
+  const soft = (pose: (t: number) => number) => { let sum = 0, weight = 0; for (let k = 0; k < 14; k++) { const w = 1 - Math.cos(2 * Math.PI * (k + 1) / 15); sum += w * pose((frame - k) / film.fps); weight += w; } return sum / weight; };
   if (scene === 'soap') {
     const enter = smooth(t/1.2), stare = t > end(2);
     return <><Bathroom/>
       <g stroke="#91c8d4" strokeWidth="5" strokeLinecap="round" opacity=".6">{Array.from({length:24},(_,i)=><path key={i} d={`M${563+i%5*20} ${222+(frame*8+i*37)%505}l-4 22`}/>)}</g>
-      <Actor {...common} id="haluschka" x={612} y={590} outfit="bathing" rightHand={stare?[35,177]:[35+Math.sin(frame/9)*12,152+Math.sin(frame/9)*13]} rightProp={soap} look={stare?6*(1-smooth((t-end(2))/.8)):t>start(0)?6:0} tilt={stare?3:-5} emotion={stare&&t<end(2)+.6?'thinking':'happy'}/>
+      <Actor {...common} id="haluschka" x={612} y={590} outfit="bathing" rightHand={stare?[35,177]:[35+Math.sin(frame/9)*12,152+Math.sin(frame/9)*13]} rightProp={soap} look={stare?6*(1-smooth((t-end(2))/.8)):t>start(0)?6:0} tilt={soft(t=>(t>end(2))?3:-5)} emotion={stare&&t<end(2)+.6?'thinking':'happy'}/>
       <g fill="#fffefa" stroke="#c4ddda" strokeWidth="2">{Array.from({length:17},(_,i)=><circle key={i} cx={510+(i%7)*34} cy={825+(i%3)*28+Math.sin(frame/19+i)*4} r={22+i%4*5}/>)}{Array.from({length:6},(_,i)=><circle key={i+30} cx={550+i*23} cy={769+(i%2)*15} r={13+i%3*4}/>)}</g>
-      <Actor {...common} id="schalinka" x={lerp(2160,1340,enter)} flip look={7} walk={enter<1} arm={t>start(2)&&t<end(2)?-20:54} tilt={t>start(2)?-5:5} emotion={t>end(1)&&t<start(2)?'thinking':'happy'}/>
+      <Actor {...common} id="schalinka" x={lerp(2160,1340,enter)} flip look={7} walk={enter<1} arm={soft(t=>t>start(2)&&t<end(2)?-20:54)} tilt={soft(t=>t>start(2)?-5:5)} emotion={t>end(1)&&t<start(2)?'thinking':'happy'}/>
       {stare && <g fill="#fffefa" stroke="#bdd7d3" strokeWidth="2"><circle cx="737" cy={490-(t-end(2))*48} r="18"/><circle cx="767" cy={472-(t-end(2))*57} r="9"/></g>}
     </>;
   }
@@ -59,26 +62,28 @@ export function VoicedScene({ film, frame }: { film: Film; frame: number }) {
     const permitIndex = film.cues.findIndex(c=>c.text==='Und eine Baugenehmigung?');
     const permitCue = film.cues[permitIndex]!;
     const reactionAt = start(permitIndex)+(permitCue.asset.cues[permitCue.text.indexOf('Baugenehmigung')]?.start ?? .65)+.12;
-    const permit = t >= reactionAt, twigIndex = permitIndex-1, finalTwig = smooth((t-start(twigIndex))/.9);
+    const permit = t >= reactionAt, twigIndex = permitIndex-1;
+    const kx = 525 + 125 * smooth((t-start(twigIndex)+.2)/.8), reach = smooth((t-start(twigIndex)-.1)/.7), letGo = t >= start(twigIndex)+.86, lean = 12 * reach * (1-smooth((t-start(twigIndex)-.95)/.5));
+    const twigAt: Point = [862, 742], carried = mix(worldPoint([140,120],525), twigAt, reach);
     const story = t >= start(2) && t < start(twigIndex);
     return <><Outdoor frame={frame}/><path d="M770 703Q875 748 1055 727Q1184 888 1012 1080H650Q870 905 770 703Z" fill="#91cdd5"/><path d="M811 802q55-18 140 0m-150 105q70-16 173 0m-227 82q68-15 148 0" fill="none" stroke="#d8f4f0" strokeWidth="6"/>
       {story && <g transform="translate(960 342)"><rect x="-330" y="-205" width="660" height="360" rx="35" fill="#fffdf5" stroke="#abc4b7" strokeWidth="4"/>
         <text y="-148" textAnchor="middle" fontSize="36" fill="#004f4f">BRDY · TSCHECHIEN</text>
         {t<start(5)?<><g transform="translate(-110 -23) rotate(-8)"><rect x="-66" y="-74" width="132" height="158" rx="5" fill="#e2f0f1" stroke={ink} strokeWidth="3"/><path d="M-41-46H41m-82 30H41m-82 30H20m-61 30H32" stroke="#7faeaf" strokeWidth="6"/></g><text x="100" y="-20" textAnchor="middle" fontSize="29" fill={ink}>Pläne …</text><text x="100" y="30" textAnchor="middle" fontSize="29" fill={ink}>Grundstücke …</text></>:<><ellipse cy="-10" rx="225" ry="69" fill="#9dd5d6"/><path d="M-167-2l330 28m-315 3l289-41m-296-1l311 57" stroke="#956545" strokeWidth="13" strokeLinecap="round"/>{[-240,-192,198,243].map(x=><path key={x} d={`M${x} 42v-83m0 39l-16-18m16 4l16-23`} stroke="#69994e" strokeWidth="6" fill="none"/>)}<text y="117" textAnchor="middle" fontSize={t>=start(7)?37:28} fill="#004f4f">{t>=start(7)?'≈ 30.000.000 Kč gespart!':'Biberdämme → Feuchtgebiet'}</text></>}
       </g>}
-      <Actor {...common} id="knurpsi" x={525} look={permit?0:7} arm={permit?60:t<start(twigIndex)?12+Math.sin(frame/20)*12:45} emotion={permit?'surprised':'happy'} freeze={permit?Math.round(reactionAt*30):undefined} tilt={permit?0:-5} rightProp={t<start(twigIndex)?<Stick length={155} angle={-20}/>:undefined}/>
-      <Actor {...common} id="sisi" x={1390} flip look={7} emotion={permit?'thinking':'happy'} tilt={permit?8:-3} arm={permit?5:54}/>
+      <Actor {...common} id="knurpsi" x={kx} look={permit?0:7} bend={lean} walk={kx>525&&kx<650} stride={(kx-525)/14} rightHand={letGo?mix(localPoint(twigAt,650,595,false,lean),[108,205],smooth((t-start(twigIndex)-.9)/.5)):localPoint(t<start(twigIndex)-.2?worldPoint([140,120+Math.sin(frame/20)*10*(1-smooth((t-start(twigIndex)+1)/.7))],525):carried,kx,595,false,lean)} emotion={permit?'surprised':'happy'} freeze={permit?Math.round(reactionAt*30):undefined} tilt={soft(t=>(t>=reactionAt)?0:-5)} rightProp={!letGo?<Stick length={165} angle={-20+30*reach}/>:undefined}/>
+      <Actor {...common} id="sisi" x={1390} flip look={7} emotion={permit?'thinking':'happy'} tilt={soft(t=>(t>=reactionAt)?8:-3)} arm={soft(t=>(t>=reactionAt)?5:54)}/>
       <g transform="translate(924 883)">{Array.from({length:14},(_,i)=><Stick key={i} x={(i%3-1)*50} y={-Math.floor(i/3)*24} angle={i%2?18:-15} length={230-i%3*20}/>)}</g>
-      {t >= start(twigIndex) && <Stick x={lerp(704,926,finalTwig)} y={lerp(743,742,finalTwig)-Math.sin(finalTwig*Math.PI)*60} angle={lerp(-25,10,finalTwig)} length={180}/>}
-      {permit && t<start(permitIndex+1) && <g stroke={ink} strokeWidth="5" strokeLinecap="round"><path d="M390 478l-21-21m218-3l24-20"/></g>}
+      {letGo && <Stick x={twigAt[0]+34*smooth((t-start(twigIndex)-.86)/.25)} y={twigAt[1]+12*smooth((t-start(twigIndex)-.86)/.25)} angle={10} length={165}/>}
+      {permit && t<start(permitIndex+1) && <g stroke={ink} strokeWidth="5" strokeLinecap="round"><path d="M515 478l-21-21m218-3l24-20"/></g>}
     </>;
   }
   if (scene === 'vienna') {
     const back = smooth((t-start(8))/(end(8)-start(8)+.8));
     return <><Outdoor frame={frame}/><Bench/>
       <TrainCard opacity={smooth((t-start(4))/.5)*(1-smooth((t-start(7))/.7))} frame={frame}/>
-      <Actor {...common} id="knurpsi" x={590-back*1000} look={7} tilt={t>start(5)&&t<end(5)?-9:3} walk={back>0} arm={back>0?-12:52}/>
-      <Actor {...common} id="sisi" x={1325} flip look={t>start(7)?9:7} emotion={t>start(7)?'unimpressed':t>start(1)&&t<start(3)?'thinking':'happy'} tilt={t>start(7)?7:-7} arm={t>start(3)&&t<start(4)?-45:t>start(8)?0:52}/>
+      <Actor {...common} id="knurpsi" x={590-back*1000} look={7} tilt={soft(t=>t>start(5)&&t<end(5)?-9:3)} flip={back>0} walk={back>0&&back<1} arm={52}/>
+      <Actor {...common} id="sisi" x={1325} flip look={t>start(7)?9:7} emotion={t>start(7)?'unimpressed':t>start(1)&&t<start(3)?'thinking':'happy'} tilt={soft(t=>t>start(7)?7:-7)} arm={soft(t=>t>start(3)&&t<start(4)?-45:t>start(8)?0:52)}/>
       {t>start(3)&&t<start(4) && <g stroke="#02aafd" strokeWidth="4" strokeLinecap="round"><path d="M1192 556l-24-8m273 5l23-14"/></g>}
       <g stroke={ink} strokeWidth="5"><ellipse cx="958" cy="812" rx="180" ry="40" fill="#e9c48d"/><path d="M958 851v112m-82 0h164" fill="none" strokeWidth="15"/></g>
     </>;
@@ -87,25 +92,31 @@ export function VoicedScene({ film, frame }: { film: Film; frame: number }) {
     const reveal = smooth((t-start(8))/.85), secret=t>start(5)&&t<start(8);
     return <><rect width="1920" height="1080" fill="#f8f3e7"/><path d="M0 915Q890 817 1920 904V1080H0Z" fill="#e8dfc8"/>
       <TownHall opacity={reveal}/>
-      <Actor {...common} id="haluschka" x={510} look={t>start(11)?0:7} tilt={t>start(4)&&t<start(6)?-8:4} emotion={t>start(4)&&t<start(6)?'thinking':'happy'} arm={t>start(9)&&t<end(9)?-5:52}/>
-      <Actor {...common} id="schalinka" x={1390-(secret?45:0)} flip look={secret?Math.sin(frame/14)*10:7} emotion={t>start(4)&&t<start(6)?'surprised':'happy'} arm={secret?-70:t>start(8)&&t<end(8)?-20:48} tilt={secret?8:-5}/>
+      <Actor {...common} id="haluschka" x={510} look={t>start(11)?0:7} tilt={soft(t=>t>start(4)&&t<start(6)?-8:4)} emotion={t>start(4)&&t<start(6)?'thinking':'happy'} arm={soft(t=>t>start(9)&&t<end(9)?-5:52)}/>
+      <Actor {...common} id="schalinka" x={1390-(secret?45:0)} flip look={secret?Math.sin(frame/14)*10:7} emotion={t>start(4)&&t<start(6)?'surprised':'happy'} arm={soft(t=>t>start(5)&&t<start(8)?-70:t>start(8)&&t<end(8)?-20:48)} tilt={soft(t=>(t>start(5)&&t<start(8))?8:-5)}/>
       {t>start(5)&&t<end(5) && <g stroke={ink} strokeWidth="5" strokeLinecap="round"><path d="M1260 469l-22-20m227 30l23-20"/></g>}
     </>;
   }
   if (scene === 'biscuits') {
-    const claim = smooth((t-start(2))/(end(2)-start(2))), reclaim = smooth((t-start(5))/(end(5)-start(5)));
+    // Knurpsi takes the third biscuit, puts it back, and Sisi inspects it. It only ever moves in a hand.
+    const claim = clamp((t-start(2))/Math.min(2,end(2)-start(2))), back = clamp((t-start(5))/Math.min(2.2,end(5)-start(5)));
+    const plate: Point = [960,772], kGrip: Point = [954,796], sGrip: Point = [966,796], kx = 650, sx = 1270, kRest = worldPoint([110,205],kx), sRest = worldPoint([110,205],sx,595,true), kHold: Point = [812,690], sHold: Point = [1108,690];
+    const part = (p: number, from: number, to: number) => smooth((p-from)/(to-from));
+    const kHand = back > 0 ? mix(mix(kHold,kGrip,part(back,0,.35)),kRest,part(back,.38,.62)) : mix(mix(kRest,kGrip,part(claim,0,.45)),kHold,part(claim,.5,1));
+    const sHand = mix(mix(sRest,sGrip,part(back,.42,.68)),sHold,part(back,.72,1));
+    const kLean = 15*(back>0?1-part(back,.36,.6):part(claim,0,.45))*(back>0?.4+.6*part(back,0,.35):1-.6*part(claim,.5,1)), sLean = 15*part(back,.42,.68)*(1-.6*part(back,.72,1));
+    const kHas = claim >= .46 && back < .37, sHas = back >= .7;
     return <><Outdoor frame={frame}/>
-      <Actor {...common} id="knurpsi" x={560} look={t>start(4)?0:7} arm={t>start(2)?-10:25} emotion={t>end(5)?'surprised':'happy'} tilt={t>end(5)?0:-5}/>
-      <Actor {...common} id="sisi" x={1360} flip look={7} arm={t>start(5)?-10:52} emotion={t>start(2)&&t<start(5)?'unimpressed':'happy'} tilt={t>start(5)?-9:4}/>
-      <g stroke={ink} strokeWidth="5"><path d="M750 813l-40 166m459-166l40 166" strokeWidth="19"/><ellipse cx="960" cy="795" rx="300" ry="68" fill="#e8c694"/><ellipse cx="960" cy="788" rx="190" ry="40" fill="#fffcf4"/></g>
-      <Biscuit x={843} y={773}/><Biscuit x={1080} y={773}/>
-      <Biscuit x={lerp(lerp(960,745,claim),1175,reclaim)} y={lerp(lerp(781,698,claim),698,reclaim)-Math.sin(reclaim*Math.PI)*48}/>
+      <g stroke={ink} strokeWidth="5"><path d="M760 813l-24 74m424-74l24 74" strokeWidth="19"/><ellipse cx="960" cy="795" rx="300" ry="68" fill="#e8c694"/><ellipse cx="960" cy="788" rx="190" ry="40" fill="#fffcf4"/></g>
+      <Biscuit x={850} y={776}/><Biscuit x={1070} y={776}/>{!kHas&&!sHas&&<Biscuit x={plate[0]} y={plate[1]}/>}
+      <Actor {...common} id="knurpsi" x={kx} bend={kLean} look={t>start(4)&&t<start(5)?0:7} rightHand={localPoint(kHand,kx,595,false,kLean)} leftHand={[-100,205]} rightProp={kHas?<Biscuit x={6} y={-22}/>:undefined} emotion={t>end(5)?'surprised':'happy'} tilt={soft(t=>t>end(5)?0:-5)}/>
+      <Actor {...common} id="sisi" x={sx} flip bend={sLean} look={7} rightHand={localPoint(sHand,sx,595,true,sLean)} leftHand={[-100,205]} rightProp={sHas?<Biscuit x={6} y={-22}/>:undefined} emotion={t>start(2)&&t<start(5)?'unimpressed':'happy'} tilt={soft(t=>t>start(5)?-9:4)}/>
     </>;
   }
   const silence = t>end(1)&&t<start(2), announce=t>=start(2)&&t<end(2), lost=t>start(3);
   return <><Outdoor frame={frame}/><Bench/>
-    <Actor {...common} id="schalinka" x={560} look={silence?Math.sin(frame/35)*8:7} rightHand={announce?[108,125]:[110,205]} leftHand={announce?[-110,135]:[-100,208]} tilt={announce?-5:lost?6:0} emotion={lost?'thinking':'happy'}/>
-    <Actor {...common} id="haluschka" x={1370} flip look={lost?0:7} tilt={lost?-5:0} arm={52} freeze={silence?100:undefined}/>
+    <Actor {...common} id="schalinka" x={560} look={silence?Math.sin(frame/35)*8:7} rightHand={[110,soft(t=>t>=start(2)&&t<end(2)?125:205)]} leftHand={[-104,soft(t=>t>=start(2)&&t<end(2)?135:208)]} tilt={soft(t=>(t>=start(2)&&t<end(2))?-5:(t>start(3))?6:0)} emotion={lost?'thinking':'happy'}/>
+    <Actor {...common} id="haluschka" x={1370} flip look={lost?0:7} tilt={soft(t=>(t>start(3))?-5:0)} arm={52} freeze={silence?100:undefined}/>
     {silence && <g transform="translate(955 732) scale(1.7)" stroke={ink} strokeWidth="4">
       <path d="M-39-82V82M39-82V82" stroke="#b18b58" strokeWidth="7"/>
       <path d="M-30-74C-30-30-5-20-5 0C-5 20-30 30-30 74H30C30 30 5 20 5 0C5-20 30-30 30-74Z" fill="#b7e7e8" fillOpacity=".15"/>

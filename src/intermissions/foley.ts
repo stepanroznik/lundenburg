@@ -92,13 +92,15 @@ export function skitScore(f: Film): Score {
       steps('snow', footfalls(.25, .7, 12.6, false), .1, -.5, -.3); for (const at of [1.3, 1.9, 2.5]) s('snow', at, .16, -.1); s('thud', 2.8, .15);
       for (const at of [3.8, 4.4]) s('snow', at, .15, .1); s('snow', 5, .2); s('snow', 9.08, .2); pluck(9.25, [72, 76, 79, 84]); break;
     // Under speech only what the picture shows.
-    case 'soap': s('shower', .1, .035, -.4, Math.max(1, over - .3)); break;
+    case 'soap': s('shower', 0, .075, -.25, over); break;
     case 'dam': { const i = f.cues.findIndex(c => c.text === 'Und eine Baugenehmigung?'); s('wood', cue(i - 1) + .86, .18, -.1); break; }
     case 'vienna': steps('grass', footfalls(cue(8), Math.max(.5, over - cue(8)), 10 * (over - cue(8)), false).filter((_, i) => i % 2 === 0), .07, -.3, -.9); break;
     case 'dragon': pluck(cue(8) + .1, [60, 67, 72], .17, .05); break;
     case 'biscuits': s('wood', cue(5) + .25, .06, -.1); break;
     case 'quiet': break;
   }
+  // The spoken skits close on the same short melody, over the logo.
+  if (f.skit.kind === 'voiced') pluck(over + .05, [67, 72, 76, 79]);
   return { foley, notes };
 }
 export const hasSkitScore = (f: Film) => f.skit.kind !== 'ident' && !f.skit.scene.startsWith('christmas-');
