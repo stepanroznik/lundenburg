@@ -94,7 +94,7 @@ export function skitScore(f: Film): Score {
     // Under speech only what the picture shows.
     case 'soap': s('shower', 0, .075, -.25, over); break;
     case 'dam': { const i = f.cues.findIndex(c => c.text === 'Und eine Baugenehmigung?'); s('wood', cue(i - 1) + .86, .18, -.1); break; }
-    case 'vienna': steps('grass', footfalls(cue(8), Math.max(.5, over - cue(8)), 10 * (over - cue(8)), false).filter((_, i) => i % 2 === 0), .07, -.3, -.9); break;
+    case 'vienna': steps('grass', Array.from({ length: 6 }, (_, i) => cue(8) + .4 + (i + 1) * (over - cue(8) - .4) / 11), .07, -.3, -.9); break;
     case 'dragon': pluck(cue(8) + .1, [60, 67, 72], .17, .05); break;
     case 'biscuits': s('wood', cue(5) + .25, .06, -.1); break;
     case 'quiet': break;

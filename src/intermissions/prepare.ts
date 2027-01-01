@@ -43,7 +43,7 @@ export async function prepareFilm(skit: Skit, mode: 'tts' | 'cache' | 'silent' =
     }
   }
   const logoFrom = skit.kind === 'ident' ? identFrame(identSync.duration, fps) - 30 : skit.kind === 'silent' ? Math.round((skit.seconds! - 1) * fps) : cursor + Math.round((skit.tail ?? .6) * fps);
-  const durationInFrames = skit.kind === 'ident' ? logoFrom + 30 : logoFrom + (skit.fact ? 90 : 30);
+  const durationInFrames = skit.kind === 'ident' ? logoFrom + 30 : logoFrom + (skit.logoSeconds ? skit.logoSeconds * 30 : skit.fact ? 90 : 30);
   return { skit, fps, cues, logoFrom, durationInFrames, sfx: `intermissions/sfx/${skit.id}.wav`, preview: skit.kind !== 'silent' && mode === 'silent' };
 }
 

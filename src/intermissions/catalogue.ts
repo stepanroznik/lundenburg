@@ -28,7 +28,7 @@ export const catalogue: Skit[] = [
       line('knurpsi', 'Genau. Damit sparten sie dem Staat rund dreißig Millionen tschechische Kronen!', .4),
       line('sisi', 'Dreißig Millionen?'), line('knurpsi', 'Und bezahlt wurden wir in Zweigen.', .7),
       line('sisi', 'Und eine Baugenehmigung?', 1.25), line('knurpsi', 'Was ist das?', .02)],
-    fact: 'Biberdämme in Brdy: rund 30 Millionen Kč gespart.',
+    logoSeconds: 3,
     sources: ['https://brdy.aopk.gov.cz/web/en/-/beavers-save-governments-money?redirect=/web/en', 'https://ct24.ceskatelevize.cz/clanek/regiony/bobr-v-brdech-vytvoril-mokrad-usetril-statu-miliony-357585', 'https://www.idnes.cz/plzen/zpravy/brdy-padrtsky-rybnik-bobr-hraz-projekt.A250305_841392_plzen-zpravy_vb'] },
   { id: '04-eine-echte-wienerin', title: 'Eine echte Wienerin', scene: 'vienna', kind: 'voiced', cast: ['knurpsi', 'sisi'], lead: .5, tail: .9,
     synopsis: 'Sisi erklärt ihr weißes Fell, ihre blauen Augen und die Eisenbahngeschichte ihrer Rasse. Knurpsi weicht vorsichtig zurück.',

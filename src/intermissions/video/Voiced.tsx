@@ -79,10 +79,11 @@ export function VoicedScene({ film, frame }: { film: Film; frame: number }) {
     </>;
   }
   if (scene === 'vienna') {
-    const back = smooth((t-start(8))/(end(8)-start(8)+.8));
+    // Sisi is offended: he starts, lifts his hands and tiptoes backwards out of sight, eyes on her.
+    const fright = smooth((t-start(8)-.1)/.3), pace = clamp((t-start(8)-.4)/(end(8)-start(8)+.4))*11, back = (Math.floor(pace)+smooth(pace%1))/11;
     return <><Outdoor frame={frame}/><Bench/>
       <TrainCard opacity={smooth((t-start(4))/.5)*(1-smooth((t-start(7))/.7))} frame={frame}/>
-      <Actor {...common} id="knurpsi" x={590-back*1000} look={7} tilt={soft(t=>t>start(5)&&t<end(5)?-9:3)} flip={back>0} walk={back>0&&back<1} arm={52}/>
+      <Actor {...common} id="knurpsi" x={590-back*1000} look={7} tilt={soft(t=>t>start(5)&&t<end(5)?-9:3)-9*fright} bend={-5*fright} emotion={fright>.3?'stunned':'happy'} walk={back>0&&back<1} stride={pace*Math.PI} rightHand={mix([108,205],[112,118],fright)} leftHand={mix([-100,205],[-112,128],fright)}/>
       <Actor {...common} id="sisi" x={1325} flip look={t>start(7)?9:7} emotion={t>start(7)?'unimpressed':t>start(1)&&t<start(3)?'thinking':'happy'} tilt={soft(t=>t>start(7)?7:-7)} arm={soft(t=>t>start(3)&&t<start(4)?-45:t>start(8)?0:52)}/>
       {t>start(3)&&t<start(4) && <g stroke="#02aafd" strokeWidth="4" strokeLinecap="round"><path d="M1192 556l-24-8m273 5l23-14"/></g>}
       <g stroke={ink} strokeWidth="5"><ellipse cx="958" cy="812" rx="180" ry="40" fill="#e9c48d"/><path d="M958 851v112m-82 0h164" fill="none" strokeWidth="15"/></g>
