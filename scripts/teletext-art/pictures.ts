@@ -80,15 +80,19 @@ function knurpsi(): Picture {
   return new Canvas(48, 54)
     .add(R, ellipse(24, 58, 21, 14))
     .add(K, box(12, 44, 36, 54)).add(B, box(14, 45, 34, 54)).add(C, box(20, 48, 28, 54))
-    .add(R, ellipse(8, 9, 5, 6), ellipse(40, 9, 5, 6))
-    .add(Y, ellipse(8, 9, 2, 3), ellipse(40, 9, 2, 3))
-    .add(R, ellipse(24, 22.5, 20, 20.5))
-    .stamp(12, 12, eye).stamp(28, 12, eye)
-    .add(K, ellipse(24, 32, 14.5, 8.5))
-    .add(Y, ellipse(24, 31.5, 13, 7.5))
-    .add(K, ellipse(24, 25, 4.5, 2.8))
-    .stamp(16, 29, smile)
-    .add(K, box(18, 33, 30, 40)).add(W, box(20, 33, 28, 39)).add(K, box(23.5, 33, 24.5, 39))
+    .add(R, ellipse(9, 8, 5, 6), ellipse(39, 8, 5, 6))
+    .add(Y, box(8, 6, 12, 12), box(36, 6, 40, 12))
+    .add(R, ellipse(24, 23, 20, 20))
+    // One colour for the whole face, as on the others: a light muzzle needs a thick black frame.
+    .stamp(10, 15, eye).stamp(30, 15, eye)
+    .stamp(20, 24, [' KKKKKK ', 'KKKKKKKK', ' KKKKKK ', '   KK   '])
+    .stamp(15, 30, [
+      'KK              KK',
+      ' KKK          KKK ',
+      '   KKKKKKKKKKKK   ',
+    ])
+    // A small tooth under the smile.
+    .add(K, box(20, 33, 28, 37)).add(W, box(22, 33, 26, 36))
     .picture();
 }
 
