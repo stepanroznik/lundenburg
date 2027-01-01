@@ -8,9 +8,9 @@ supply the variety.
 ## Design language
 
 The original LN monogram is drawn as vector paths, so the on-air logo does not
-depend on an installed typeface. An open crescent balances the straight letters;
-two small stars provide a recognizable secondary detail. The crescent is a true
-transparent cutout, suitable over light and dark programme pictures.
+depend on an installed typeface. The letters sit inside one large open crescent,
+so nothing follows the N and the mark reads only as LN. It has no small details
+that would look like specks on a television. The crescent is a true transparent cutout, suitable over light and dark programme pictures.
 
 | Role | Colour | Use |
 | --- | --- | --- |
@@ -32,8 +32,8 @@ they are abstract, not a purported map or invented local skyline. Public text is
 German, with original place names preserved. Technical classifications and
 internal workflow labels never appear in the films.
 
-The standard programme bug is static and transparent. Initial proposed width is
-180–220 pixels at 1080p, positioned using the existing broadcaster's safe margins
+The standard programme bug is static and transparent. It is 140 pixels wide
+at 1080p, positioned using the existing broadcaster's safe margins
 and opacity. Fullscreen idents and bumpers carry their own identity and must
 suppress the live bug. LKP uses the selected 01 rainbow L with transparent crossings and its occasional unwrap. LN stays static.
 
@@ -46,7 +46,7 @@ The switching boundary will mean the **first frame of the handover ident**.
 
 | Film | Duration | Choreography |
 | --- | --- | --- |
-| Evening handover | 10 s | LKP contracts; coloured arcs gather and warm to gold; the orbit fills, a crescent emerges, and moves into the LN lockup. The finished identity holds. |
+| Evening handover | 10 s | LKP contracts; coloured arcs gather and warm to gold; the orbit fills, a crescent emerges, and the LN letters settle inside it. The finished identity holds. |
 | Morning handover | 10 s | The LN lettering withdraws; the moon sinks behind the horizon; dawn spreads, the sun rises and rainbow arcs open; the established LKP logo assembles. |
 | Station ident | 6 s | A single golden orbit resolves into the complete LN identity, followed by a quiet hold. |
 | Programme intro | 4 s | A programme-specific line motif draws on; the title and subtitle arrive with a short gold rule. |
@@ -78,7 +78,7 @@ npm run branding:masters
 ```
 
 Review images and small preview videos go to ignored `runtime/ln-brand`.
-Masters default to `.generated/ln-brand/nacht-orbit-v1` on the configured media
+Masters default to `.generated/ln-brand/nacht-crescent-v2` on the configured media
 drive. `--output PATH` selects another artifact directory. Rendering uses one
 Remotion worker and validates the completed H.264/yuv420p, frame rate, duration
 and 48 kHz stereo AAC output before renaming the temporary file. Neither command

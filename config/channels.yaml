@@ -45,7 +45,7 @@ profiles:
     name: Lundenburg Nacht
     abbreviation: LN
     logo: assets/logo/ln-logo.svg
-    logoWidth: 180
+    logoWidth: 140
     animateProgrammeLogo: false
     advertising: false
     languages:

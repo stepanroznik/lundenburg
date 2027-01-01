@@ -1,11 +1,11 @@
 /** Shared vector identity. The on-air bug and the films use this same geometry. */
 export const nacht = {
-  name: 'Lundenburg Nacht', abbreviation: 'LN', revision: 'nacht-orbit-v1',
+  name: 'Lundenburg Nacht', abbreviation: 'LN', revision: 'nacht-crescent-v2',
   colors: { ink: '#101F2C', midnight: '#172C3E', horizon: '#284657', gold: '#DDB477', ivory: '#F3F0E7', dawn: '#F5E6CE' },
   fonts: { sans: 'LN Sans', serif: 'LN Serif' },
-  mark: { width: 440, height: 180,
-    letters: 'M8 18H38V142H101V172H8Z M121 18H151L227 124V18H257V172H227L151 66V172H121Z',
-    moon: { x: 352, y: 83, radius: 73, cutX: 383, cutY: 54, cutRadius: 71 },
+  mark: { width: 300, height: 300,
+    letters: 'M93.4 76.2H113.8V160.6H156.7V181H93.4Z M170.3 76.2H190.7L242.4 148.3V76.2H262.8V181H242.4L190.7 108.9V181H170.3Z',
+    moon: { x: 150, y: 150, radius: 142, cutX: 178, cutY: 118, cutRadius: 130 },
   },
 } as const;
 
