@@ -2,11 +2,12 @@ import { AbsoluteFill, Audio, Img, Sequence, staticFile, useCurrentFrame, interp
 import { presenters, presenter } from '../characters.js';
 import { project } from '../geography.js';
 import { forecastDate, periodTheme } from '../display.js';
-import type { Episode } from '../model.js';
+import type { Episode, WeatherState } from '../model.js';
 import { Character } from './Character.js';
 import { WeatherIcon } from './WeatherIcon.js';
 import { conditionSound } from '../sounds-of.js';
 import { Backdrop } from './Backdrop.js';
+import { Air, Sky } from './Sky.js';
 import { Landmark } from './Atlas.js';
 
 function Cloud({ x, y, scale = 1 }: { x: number; y: number; scale?: number }) {
@@ -39,6 +40,9 @@ export function WeatherShow({ episode, atlas }: ShowProps) {
   const point = project(active.longitude, active.latitude);
   const pointing = ['context', 'condition', 'temperature', 'handoff'].includes(beat.purpose);
   const nod = mouth === 'rest' ? 0 : 1;
+  // The weather around the presenter is the one being talked about; it fades with the time of day.
+  const was = previous?.presenter === beat.presenter ? episode.forecast.cities[active.id].find(f => f.period === previous.period)?.state ?? fact.state : fact.state;
+  const skies: [WeatherState, number][] = was === fact.state || transition === 1 ? [[fact.state, 1]] : [[was, 1 - transition], [fact.state, transition]];
   const target: [number, number] = [(696 + point[0] * 1.01 - 330) / 1.08, (244 + point[1] * .964 - 540) / 1.08];
   // Each line has its arm pose; the arm glides from one to the next, but never across a cut.
   const pose = (purpose: string) => purpose === 'greeting' || purpose === 'goodbye' ? wave(frame) : purpose === 'reaction' ? 58 + Math.sin(frame / 19) * 7 : Math.atan2(target[1] - 115, target[0] - 65) * 180 / Math.PI;
@@ -48,16 +52,18 @@ export function WeatherShow({ episode, atlas }: ShowProps) {
     <svg viewBox="0 0 1920 1080" width="100%" height="100%">
       <defs>
         <clipPath id="panel-clip"><rect x="678" y="140" width="1148" height="856" rx="24"/></clipPath>
+        <clipPath id="place-clip"><rect y="118" width="678" height="890"/></clipPath>
         <clipPath id="map-clip"><rect width="1100" height="760" rx="20"/></clipPath>
       </defs>
       {(!intro || frame > 3 * episode.fps - 15) && !outro && <>
       <rect width="1920" height="1080" fill="#eff8f2"/>
+      {skies.map(([state, opacity]) => <g key={state} opacity={opacity}><Sky state={state} frame={frame}/></g>)}
       <path d="M0 0H1920V115Q1380 25 860 127T0 87Z" fill="#cfeee9"/>
       <path d="M0 71Q243 15 431 92" fill="none" stroke="#004f4f" strokeWidth="5"/>
       {[0,1,2,3,4].map(i=><path key={i} d={`M${40+i*70} ${56-i*2}l15 30 17-34Z`} fill={['#fdbf11','#02aafd','#79c718','#fd6f04','#fb1143'][i]}/>)}
-      <Cloud x={141} y={247} scale={1.1}/><HappySun x={478} y={235} frame={frame}/>
       <path d="M0 848Q143 774 294 837T690 821V1080H0Z" fill="#d6e9ce"/>
       <Backdrop id={active.id}/>
+      {skies.map(([state, opacity]) => <g key={state} opacity={opacity}><Air state={state} frame={frame}/></g>)}
       <path d="M0 965Q290 895 565 975T1920 1010V1080H0" fill="#c5dfba"/>
       <path d="M0 1070Q175 970 410 1040" fill="none" stroke="#8db873" strokeWidth="4"/>
       <g transform="translate(47 928)"><path d="M0 0v66m0-13q-38 1-37-31 34 1 37 31m0-19q28 3 28-26-25 3-28 26" fill="#79c718" stroke="#668d53" strokeWidth="3"/><g fill="#fd6f04">{[0,1,2,3,4].map(i=><ellipse key={i} cy="-17" rx="10" ry="17" transform={`rotate(${i*72})`}/>)}</g><circle r="11" fill="#fdbf11"/></g>
