@@ -4,11 +4,12 @@ import { DateTime } from 'luxon';
 import type { LkpDatabase } from './database.js';
 import { publicSchedule } from './listing.js';
 import type { AppConfig, ScheduleEntry } from './types.js';
-import { friends, nameplate, portraits } from './teletext-art.js';
+import { friends, nameplate, night, nightNameplate, portraits } from './teletext-art.js';
 import { presenters } from './weather/characters.js';
 import type { Forecast, ProgrammeMetadata } from './weather/model.js';
 
-export interface TeletextPage { number: number; rows: string[] }
+/** The station's name stands at the top of each page. */
+export interface TeletextPage { number: number; station: string; rows: string[] }
 
 /** Level 1 colours. A coloured word costs one cell for its control code. */
 const red = '\x01', green = '\x02', yellow = '\x03', cyan = '\x06', white = '\x07';
@@ -21,6 +22,7 @@ const line = (time: string, text: string) => `${cyan}${time} ${white}${text}`;
 const rainbow = ['\x11', '\x13', '\x12', '\x16', '\x15'].map(colour => colour + '\ue02c'.repeat(7)).join('');
 const friendNames = ` ${red}Knurpsi    ${white}Sisi  ${green}Schalinka${yellow}Haluschka`;
 const at = (text: string, column: number) => text.padEnd(column).slice(0, column);
+const nightRule = '\x16' + '\ue02c'.repeat(39);
 /** Text to the right of a picture, whose last colours it puts back to white on black. */
 const beside = (picture: string[], texts: Record<number, string>, column: number) => picture.map((row, index) =>
   at(row, column) + '\x1c' + (texts[index] ?? ''));
@@ -69,10 +71,16 @@ export function teletextPages(entries: ScheduleEntry[], nowMs: number, config: A
   const current = publicEntries.find(e => e.startsAtMs <= nowMs && e.endsAtMs > nowMs);
   const next = publicEntries.find(e => e.startsAtMs > nowMs);
   const joke = jokes[Math.floor(now.startOf('day').toSeconds() / 86_400) % jokes.length]!;
-  const pages: TeletextPage[] = [
-    { number: 100, rows: [...nameplate, `${white}         K I D S   P R E M I U M`, ...friends,
-      friendNames, rainbow,
-      `${cyan}Jetzt ${white}${current ? `${hhmm(current.startsAtMs)} ${current.showTitle}` : 'Derzeit keine Programmdaten.'}`,
+  // Idents and gaps belong to a station too, so this looks at every entry, not only the listed ones.
+  const atNight = entries.reduce<ScheduleEntry | undefined>((last, entry) => entry.startsAtMs <= nowMs && entry.startsAtMs >= (last?.startsAtMs ?? 0) ? entry : last, undefined)
+    ?.presentation?.profile === 'ln';
+  const station = atNight ? 'LUNDENBURG NACHT' : 'LUNDENBURG KIDS PREMIUM';
+  const onAir = `${cyan}Jetzt  ${white}${current ? `${hhmm(current.startsAtMs)} ${current.showTitle}` : 'Derzeit keine Programmdaten.'}`.slice(0, width);
+  const pages: Array<Omit<TeletextPage, 'station'>> = [
+    { number: 100, rows: [...(atNight
+      ? [...nightNameplate, `${yellow}               N A C H T`, ...night, nightRule, onAir,
+        `${cyan}Gleich ${white}${next ? `${hhmm(next.startsAtMs)} ${next.showTitle}` : ''}`.slice(0, width)]
+      : [...nameplate, `${white}         K I D S   P R E M I U M`, ...friends, friendNames, rainbow, onAir]),
       ...[['101', 'Jetzt & gleich', '200', 'Programm'], ['300', 'Wetterfreunde', '400', 'Witz des Tages'], ['401', 'Unsere Figuren', '402', 'Über den Sender']]
         .map(([a, left, b, right]) => `${yellow}${a}${white}${left!.padEnd(15)}${yellow}${b}${white}${right}`),
       bar('Untertitel'), ...subtitleMenu] },
@@ -123,8 +131,8 @@ export function teletextPages(entries: ScheduleEntry[], nowMs: number, config: A
       ] });
     }
   }
-  return [pages[0]!, pages[1]!, { number: 200, rows: [bar('PROGRAMMÜBERSICHT'), 'Ortszeit Europe/Prague',
-    ...beside(portraits.knurpsi!, days, 25), '', '100  Inhalt'] }, ...pages.slice(2)];
+  return ([pages[0]!, pages[1]!, { number: 200, rows: [bar('PROGRAMMÜBERSICHT'), 'Ortszeit Europe/Prague',
+    ...beside(portraits.knurpsi!, days, 25), '', '100  Inhalt'] }, ...pages.slice(2)]).map(page => ({ ...page, station }));
 }
 
 function currentForecast(entries: ScheduleEntry[], at: number): Forecast | undefined {

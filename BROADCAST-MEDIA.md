@@ -57,7 +57,7 @@ audio and video. Internet-only mode omits the teletext stream.
 
 | Page | Contents |
 | --- | --- |
-| 100 | Index |
+| 100 | Index, with a front of its own while Lundenburg Nacht is on |
 | 101 | Now and next |
 | 200 | Seven-day guide index, with listings from 210, 220, through 270 |
 | 300 | Current published LKP forecast for the four weather cities |

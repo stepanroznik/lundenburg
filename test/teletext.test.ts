@@ -79,9 +79,26 @@ test('every teletext page fits the screen', () => {
   } finally { fs.rmSync(root, { force: true, recursive: true }); }
 });
 
+test('Lundenburg Nacht has its own front page while it broadcasts', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-teletext-'));
+  try {
+    const now = Date.UTC(2026, 11, 12, 22), app = config(root);
+    const entry = (profile: string, startsAtMs: number, kind: string) => ({ showId: profile, showTitle: profile, startsAtMs, endsAtMs: startsAtMs + 600_000, episodeTitle: '',
+      listingVisibility: kind === 'gap' ? 'hidden' : 'public', presentation: { profile, kind } }) as never;
+    const front = (...entries: never[]) => teletextPages(entries, now, app)[0]!;
+    const day = front(entry('lkp', now - 60_000, 'programme'), entry('ln', now + 540_000, 'programme'));
+    const night = front(entry('lkp', now - 660_000, 'programme'), entry('ln', now - 60_000, 'gap'));
+    assert.equal(day.station, 'LUNDENBURG KIDS PREMIUM');
+    assert.ok(day.rows.some(row => row.includes('K I D S')));
+    assert.equal(night.station, 'LUNDENBURG NACHT');
+    assert.ok(night.rows.some(row => row.includes('N A C H T')) && !night.rows.some(row => row.includes('K I D S')));
+    assert.ok(night.rows.length <= 23 && night.rows.every(row => Array.from(row).length <= 40));
+  } finally { fs.rmSync(root, { force: true, recursive: true }); }
+});
+
 test('the whole carousel comes round quickly and page 100 often', () => {
   const service = new TeletextService(4097);
-  service.update(Array.from({ length: 45 }, (_, index) => ({ number: 100 + index, rows: Array<string>(23).fill('x') })));
+  service.update(Array.from({ length: 45 }, (_, index) => ({ number: 100 + index, station: 'LKP', rows: Array<string>(23).fill('x') })));
   const next = () => (service as unknown as { nextPage(): { number: number } }).nextPage().number;
   const sent = Array.from({ length: 60 }, next);
   assert.equal(new Set(sent).size, 45);
