@@ -9,7 +9,7 @@ export function BrandBoard() {
     <g fontFamily="DejaVu Sans" fill={c.ivory}>
       <text x="100" y="86" fontSize="20" letterSpacing="6" fill={c.gold}>LUNDENBURG · NACH EINBRUCH DER DUNKELHEIT</text>
       <path d="M100 120H1820" stroke={c.gold} opacity=".35"/>
-      <g transform="translate(150 243) scale(1.9)"><NachtMark id="board"/></g>
+      <g transform="translate(345 140) scale(1.5)"><NachtMark id="board"/></g>
       <text x="570" y="678" textAnchor="middle" fontSize="29" letterSpacing="8">LUNDENBURG NACHT</text>
       <path d="M166 614H976" stroke={c.gold} strokeWidth="2"/>
       <text x="1180" y="276" fontSize="18" letterSpacing="5" fill={c.gold}>DIE HALTUNG</text>
@@ -25,7 +25,7 @@ export function BrandBoard() {
       <g transform="translate(1180 852)">
         <rect width="640" height="212" fill={c.horizon}/>
         <path d="M0 168Q170 80 340 150T640 130V212H0Z" fill={c.ink} opacity=".6"/>
-        <g transform="translate(28 25) scale(.42)" opacity=".88"><NachtMark id="bug"/></g>
+        <g transform="translate(28 14) scale(.47)" opacity=".88"><NachtMark id="bug"/></g>
         <text x="28" y="183" fontSize="17">Klein. Statisch. Ohne Animation im Programm.</text>
       </g>
       <path d="M100 1110H1820" stroke={c.gold} opacity=".35"/>

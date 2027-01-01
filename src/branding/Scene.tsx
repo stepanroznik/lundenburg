@@ -24,10 +24,13 @@ export function NightField({ t = 0, opacity = 1 }: { t?: number; opacity?: numbe
   </g>;
 }
 
+/** Full-screen placement of the mark: the moon is centred above the rule. */
+const hero = { x: 757.5, y: 225, scale: 1.35, moonY: 427.5, radius: 191.7 };
+
 function Lockup({ t, start = 0, includeMoon = true, label = 'LUNDENBURG NACHT' }: { t: number; start?: number; includeMoon?: boolean; label?: string }) {
   const p = ramp(t, start, start + 1.3);
   return <g>
-    <g transform={`translate(630 ${345 + (1 - p) * 28}) scale(1.5)`}>
+    <g transform={`translate(${hero.x} ${hero.y + (1 - p) * 28}) scale(${hero.scale})`}>
       <NachtMark id="hero" letters={p} moon={includeMoon ? p : 0}/>
     </g>
     <path d={`M642 665H${642 + 636 * ramp(t, start + .2, start + 1.7)}`} stroke={c.gold} strokeWidth="2" opacity={p}/>
@@ -37,25 +40,24 @@ function Lockup({ t, start = 0, includeMoon = true, label = 'LUNDENBURG NACHT' }
 
 function Evening({ t }: { t: number }) {
   const fold = ramp(t, .7, 3.2), orbit = ramp(t, 1.5, 4.8), settle = ramp(t, 4.8, 6.4);
-  const orbitX = lerp(960, 1158, settle), orbitY = lerp(490, 469.5, settle);
+  const orbitY = lerp(490, hero.moonY, settle);
   return <>
     <rect width="1920" height="1080" fill="#fffcf4"/>
     <NightField t={t} opacity={ramp(t, 1.3, 4.5)}/>
     <g opacity={1 - ramp(t, 1.4, 3.0)} transform={`translate(${960 * fold * .78} ${490 * fold * .78}) scale(${1 - fold * .78})`}>
       <Logo frame={999} background={false}/>
     </g>
-    <g transform={`translate(${orbitX} ${orbitY})`} opacity={ramp(t, 1.15, 2.6) * (1 - ramp(t, 4.4, 5.35))}>
+    <g transform={`translate(960 ${orbitY})`} opacity={ramp(t, 1.15, 2.6) * (1 - ramp(t, 4.4, 5.35))}>
       {brandColors.map((v, i) => {
-        const r = lerp(315 - i * 28, 109.5, orbit);
+        const r = lerp(315 - i * 28, hero.radius, orbit);
         const span = lerp(2.7, 5.85, orbit);
         return <circle key={v} r={r} fill="none" stroke={color(v, c.gold, ramp(t, 2.45, 4.2))}
           strokeWidth={lerp(19, 2, orbit)} strokeLinecap="round" strokeDasharray={`${r * span} ${r * Math.PI * 2}`}
           transform={`rotate(${i * 48 + 220 * orbit})`} opacity={1 - orbit * i * .12}/>;
       })}
     </g>
-    <g transform={`translate(${orbitX - 528} ${orbitY - 124.5}) scale(1.5)`} opacity={ramp(t, 4.1, 5.1)}>
+    <g transform={`translate(${hero.x} ${orbitY - hero.moonY + hero.y}) scale(${hero.scale})`} opacity={ramp(t, 4.1, 5.1)}>
       <Moon phase={ramp(t, 4.6, 6.0)} id="evening-moon"/>
-      <g fill={c.gold} opacity={ramp(t, 6.1, 7.1)}><circle cx="421" cy="18" r="3.6"/><circle cx="429" cy="134" r="2.2"/></g>
     </g>
     <Lockup t={t} start={5.9} includeMoon={false}/>
     <text x="960" y="841" textAnchor="middle" fontFamily={nacht.fonts.serif} fontSize="35" fill={c.gold} opacity={ramp(t, 7.1, 8.3)}>Der Abend gehört den Entdeckern.</text>
@@ -71,7 +73,7 @@ function Morning({ t }: { t: number }) {
       <radialGradient id="daybreak" cx="50%" cy="66%" r="75%"><stop stopColor={c.dawn}/><stop offset="1" stopColor="#fffcf4"/></radialGradient>
     </defs>
     <g clipPath="url(#horizon-clip)">
-      <g transform={`translate(${lerp(630, 432, descend)} ${345 + descend * 410}) scale(1.5)`}><Moon id="morning-moon"/></g>
+      <g transform={`translate(${hero.x} ${hero.y + descend * 510}) scale(${hero.scale})`}><Moon id="morning-moon"/></g>
     </g>
     <rect width="1920" height="1080" fill="url(#daybreak)" opacity={sunrise}/>
     <path d={`M${960 - 880 * ramp(t, 1.4, 4.0)} 720H${960 + 880 * ramp(t, 1.4, 4.0)}`} stroke={c.gold} strokeWidth="2" opacity={1 - unfold}/>
@@ -100,7 +102,7 @@ function Bumper({ t, block, outro }: { t: number; block: ProgrammeBlock; outro: 
   const p = ramp(t, .2, 1.25), b = programmeBlocks[block];
   return <>
     <NightField t={t}/><ProgrammeMotif block={block} t={t}/>
-    <g transform="translate(140 135) scale(.53)"><NachtMark id="bumper"/></g>
+    <g transform="translate(136 100) scale(.66)"><NachtMark id="bumper"/></g>
     <g transform={`translate(${(1 - p) * -32} 0)`} opacity={p}>
       <text x="145" y="371" fontFamily={nacht.fonts.sans} fontSize="23" letterSpacing="6" fill={c.gold}>{outro ? 'LUNDENBURG NACHT' : 'JETZT'}</text>
       <text x="140" y="493" fontFamily={nacht.fonts.serif} fontSize={block === 'geschichte' ? 66 : 84} fill={c.ivory}>{outro ? 'Die Nacht geht weiter.' : b.title}</text>
@@ -119,7 +121,7 @@ export function BrandScene({ film, frame, fps = 30, block = 'heimat' }: { film: 
       <text x="960" y="850" textAnchor="middle" fontFamily={nacht.fonts.serif} fontSize="35" fill={c.gold}>Zeit zum Weitersehen.</text>
     </> : <>
       <NightField t={t}/>
-      <g opacity={1 - ramp(t, 1.8, 3.2)} transform="translate(960 485)"><circle r={200 - 90 * ramp(t, 0, 2)} fill="none" stroke={c.gold} strokeWidth="2" pathLength="1" strokeDasharray=".7 .3" transform={`rotate(${-80 + 150 * ramp(t, 0, 2.6)})`}/></g>
+      <g opacity={1 - ramp(t, 1.8, 3.2)} transform={`translate(960 ${hero.moonY})`}><circle r={270 - (270 - hero.radius) * ramp(t, 0, 2)} fill="none" stroke={c.gold} strokeWidth="2" pathLength="1" strokeDasharray=".7 .3" transform={`rotate(${-80 + 150 * ramp(t, 0, 2.6)})`}/></g>
       <Lockup t={t} start={1.4}/>
     </>}
   </svg>;
