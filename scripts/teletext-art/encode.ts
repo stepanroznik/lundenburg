@@ -10,7 +10,7 @@ const distance = (a: number, b: number) => {
   if (a === b) return 0;
   const shared = [1, 2, 4].filter(bit => (a & bit) !== (b & bit)).length;
   // A stray dot on black is worse than a missing one.
-  return .45 + shared * .15 + Math.abs(luma[a]! - luma[b]!) * .6 + (a === 0 ? .2 : 0);
+  return .45 + shared * .15 + Math.abs(luma[a]! - luma[b]!) * .6 + (a === 0 ? .35 : 0);
 };
 const table = Array.from({ length: 64 }, (_, at) => distance(at >> 3, at & 7));
 const mosaic = (pattern: number) => String.fromCharCode(0xe000 + 0x20 + (pattern & 31) + (pattern & 32 ? 64 : 0));
@@ -20,6 +20,8 @@ interface State { fg: number; bg: number; held: number; hold: boolean; cost: num
 /** Encodes one character row, from the given column on. Starts as the TV does: white text on black. */
 export function encodeRow(picture: Picture, row: number, cells: number): string {
   let states = new Map<string, State>([['', { fg: -1, bg: 0, held: 0, hold: false, cost: 0, text: '' }]]);
+  // Another colour would only stand in for one that is missing, as a stray dot.
+  const used = new Set(picture.pixels.subarray(row * 3 * picture.width, (row * 3 + 3) * picture.width));
   for (let cell = 0; cell < cells; cell++) {
     const wanted = Array.from({ length: 6 }, (_, at) => picture.pixels[(row * 3 + (at >> 1)) * picture.width + cell * 2 + (at & 1)]!);
     const cost = (pattern: number, fg: number, bg: number) => wanted.reduce((sum, colour, at) => sum + table[colour * 8 + (pattern >> at & 1 ? fg : bg)]!, 0);
@@ -32,7 +34,7 @@ export function encodeRow(picture: Picture, row: number, cells: number): string 
       const { fg, bg, held, hold, text } = state;
       // What a control code's own cell shows: the last mosaic when held, else the background.
       const shown = (background: number, holding: boolean) => state.cost + cost(holding ? held : 0, Math.max(0, fg), background) + .02;
-      for (let colour = 1; colour < 8; colour++) if (colour !== fg) add({ ...state, fg: colour, cost: shown(bg, hold), text: text + String.fromCharCode(0x10 + colour) });
+      for (let colour = 1; colour < 8; colour++) if (colour !== fg && used.has(colour)) add({ ...state, fg: colour, cost: shown(bg, hold), text: text + String.fromCharCode(0x10 + colour) });
       if (fg >= 0) {
         let pattern = 0;
         wanted.forEach((colour, at) => { if (table[colour * 8 + fg]! < table[colour * 8 + bg]!) pattern |= 1 << at; });
@@ -45,6 +47,7 @@ export function encodeRow(picture: Picture, row: number, cells: number): string 
     // The cheapest few hundred are plenty; the rest never catch up.
     states = new Map([...next].sort((a, b) => a[1].cost - b[1].cost).slice(0, 700));
   }
+  if (!states.size) return ' '.repeat(cells);
   return [...states.values()].reduce((best, state) => state.cost < best.cost ? state : best).text;
 }
 

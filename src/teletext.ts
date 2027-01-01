@@ -99,7 +99,7 @@ interface DataLine { magazine: number; row: number; bytes: Buffer; isSubtitle?: 
 function pageLines(page: TeletextPage): DataLine[] {
   const magazine = Math.floor(page.number / 100) & 7;
   return [
-    { magazine, row: 0, bytes: header(page.number, 'LUNDENBURG KIDS PREMIUM', 'de') },
+    { magazine, row: 0, bytes: header(page.number, page.station, 'de') },
     ...accentLines(magazine, page.rows.slice(0, 23).map((text, index) => ({ row: index + 1, text })), 'de'),
     ...page.rows.slice(0, 23).map((text, index) => ({ magazine, row: index + 1, bytes: Buffer.from(characterData(text, 40, 'de')) })),
     // A parallel-mode page closes on the next header of its own magazine.
