@@ -17,7 +17,7 @@ function settings():Settings {
 }
 function date(value:string):string {if(!/T.*(?:Z|[+-]\d\d:\d\d)$/.test(value)||!Number.isFinite(Date.parse(value)))throw new Error('Use an ISO date with timezone');return new Date(value).toISOString();}
 program.command('setup').description('create private topic/config without sending a message').action(()=>{
-  if(!fs.existsSync(settingsFile))savePrivate(settingsFile,{topic:`lkp-${crypto.randomBytes(16).toString('hex')}`,vpnExpiresAt:'2026-11-06T15:29:00Z',mutedUntil:'',reserveBytes:100*1024**3});
+  if(!fs.existsSync(settingsFile))savePrivate(settingsFile,{topic:`lkp-${crypto.randomBytes(16).toString('hex')}`,vpnExpiresAt:'2026-11-06T15:29:00Z',mutedUntil:'',reserveBytes:40*1024**3});
   console.log('Private settings ready. On the Pi open runtime/notifications/settings.json in nano, and subscribe to its topic in the ntfy phone app (server https://ntfy.sh). No message sent.');
 });
 program.command('check').action(async()=>{
