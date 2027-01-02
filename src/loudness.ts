@@ -11,7 +11,7 @@ export const programmeTruePeak = -2; // Headroom for the final MP2/AAC encodes.
 const revision = 1;
 const target = `I=${programmeLufs}:TP=${programmeTruePeak}:LRA=20`;
 const stereo = 'aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo';
-const minimumReserve = 100 * 1024 ** 3;
+const minimumReserve = 40 * 1024 ** 3;
 
 interface Measurement {
   integratedLufs: number | null;

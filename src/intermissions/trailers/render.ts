@@ -17,7 +17,7 @@ import type { TrailerProps } from './Show.js';
 const publicSpeech = path.resolve('runtime/weather/public');
 const leadFrames = 7;
 const logoFrames = 32;
-const stationReserveBytes = 100 * 1024 ** 3;
+const stationReserveBytes = 40 * 1024 ** 3;
 
 export function fitTrailerSpeech(trailer: TrailerSpec, speech: TrailerSpeech) {
   const logoFrom = trailer.frames - logoFrames;
