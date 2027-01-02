@@ -16,7 +16,9 @@ import { childrenState, type ChildrenState } from './children-state.js';
 import { adAvailableAt } from './advertising/availability.js';
 import { retainedTimeline, sourceWindow, type TimelineCut } from './sponsor-timeline.js';
 
-export interface ChildrenFillers { clips: RotationClip[]; ads: AdAsset[]; bumpers: AdBumper[]; state?: ChildrenState; history?: RotationRecord[] }
+export interface ChildrenFillers { clips: RotationClip[]; ads: AdAsset[]; bumpers: AdBumper[]; state?: ChildrenState; history?: RotationRecord[];
+  /** Plan as if no show came before, where a break straight after the weather leaves time that nothing fills. */
+  noBreakAfterWeather?: boolean }
 interface Source { media: MediaItem; fromMs: number; toMs: number; part?: number; parts?: number }
 const partsRevisions=new WeakMap<object,Map<string,string>>();
 // Scheduling uses a compressed logical clock; playout segments retain the file's physical clock.
@@ -422,6 +424,8 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
     previousShow=result.at(-1)?.showId ?? previous.at(-1)?.showId;
     return true;
   };
+  // The weather has no library sources, but breaks follow it as they follow any show.
+  const isShow=(e:ScheduleEntry|undefined)=>Boolean(e?.playoutPlan?.assembly?.sources.length) || e?.showId==='lkp-weather' && !fillers?.noBreakAfterWeather;
   const fill = (until:number,slot:string,date:string,showId?:string,hard=false) => {
     const limit=Math.min(endMs,until+(hard?0:toleranceMs));
     let closing=false;
@@ -463,16 +467,16 @@ export function buildChildrenSchedule(catalogue: MediaItem[], seed: string, star
       if(!hard && until-cursor<=toleranceMs) return;
       const before=cursor;
       const last=result.at(-1) ?? previous.at(-1);
-      const due=Boolean(c.adBreakEveryMinutes && cursor-state.lastAdEnd>=c.adBreakEveryMinutes*60_000 && last?.playoutPlan?.assembly?.sources.length);
+      const due=Boolean(c.adBreakEveryMinutes && cursor-state.lastAdEnd>=c.adBreakEveryMinutes*60_000 && isShow(last));
       // Two programmes would touch here: no break is due and time is not short.
-      if(joinIdent && joinPhase(cursor) && !closing && !due && last?.playoutPlan?.assembly?.sources.length && until-cursor>=10*60_000) {
+      if(joinIdent && joinPhase(cursor) && !closing && !due && isShow(last) && until-cursor>=10*60_000) {
         const id=stableId(seed,'join-ident',joinIdent.id,cursor), joinMs=joinIdent.durationMs;
         push({id,sequence,mediaId:`intermission-${joinIdent.id}`,showId:'lkp-intermissions',showTitle:'Lundenburg Kids Premium',episodeTitle:joinIdent.title,description:joinIdent.synopsis,
           startsAtMs:cursor,endsAtMs:cursor+joinMs,durationMs:joinMs,mediaPath:joinIdent.mediaPath,audioLanguage:joinIdent.languages.length===1?joinIdent.languages[0]!:'mul',subtitleLanguages:[],listingVisibility:'hidden',presentation:{profile:'lkp',kind:'programme'},
           playoutPlan:{version:1,programmeEventId:id,sourceDurationMs:joinMs,durationMs:joinMs,segments:[{type:'intermission',mediaPath:joinIdent.mediaPath,durationMs:joinMs,intermissionId:joinIdent.id}],warnings:[],assembly:{slot,premiereDate:date,sources:[]}}});
         continue;
       }
-      const holiday=Boolean(!closing && last?.playoutPlan?.assembly?.sources.length && interstitial(until,slot,date,hard,true));
+      const holiday=Boolean(!closing && isShow(last) && interstitial(until,slot,date,hard,true));
       const played=holiday || due && advertisement(until,slot,date,hard,false,true) || (closing
         ? (c.adBreakEveryMinutes && make(undefined,until,slot,date,true)) || interstitial(until,slot,date,hard) || advertisement(until,slot,date,hard,true)
         : make(undefined,Math.min(limit,cursor+30*60_000),slot,date) || make(undefined,limit,slot,date) || advertisement(until,slot,date,hard) || interstitial(until,slot,date,hard));

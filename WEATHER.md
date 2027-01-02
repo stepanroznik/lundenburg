@@ -134,6 +134,16 @@ it leaves an edition alone that is scheduled or still being made. A failed
 forecast request is tried again for several minutes. `Persistent=true` checks a missed activation
 after reboot. No weather is inserted until the entire render succeeds.
 
+## Listed like any other show
+
+The TV guide, teletext, weekly guide, "coming up" strip and web page name "Die
+Wetterfreunde" in all three daily slots from the start (`announceWeather` in
+`src/listing.ts`), as five minutes until the edition is made. The schedule itself
+holds stand-in programmes there. If an edition isn't ready a minute before its
+slot, the listings name the stand-ins, which then air. Idents and ad breaks follow
+the weather by the same rules as any show. It gets no trailers and is never the
+weekly guide's "Tagestipp".
+
 ## Independent Pi service
 
 Full weather renders prepare broadcast loudness and release their temporary
