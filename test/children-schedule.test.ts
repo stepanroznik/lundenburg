@@ -418,6 +418,7 @@ test('weather replaces normal content in its reserved window, preserving fixed c
     const subtitles=path.join(f.root,'weather.srt');fs.writeFileSync(subtitles,'');
     const entry=publishWeather({id:'weather-test',title:'Test weather',edition:'morning',generatedAt:new Date(from).toISOString(),validFrom:new Date(from).toISOString(),validUntil:new Date(ms('2099-10-26T12:00')).toISOString(),durationMs:90_000,mediaPath:f.media[0]!.mediaPath,subtitlePath:subtitles,preview:false},f.db,f.app,from);
     assert.equal(entry.startsAtMs,window.startsAtMs);
+    assert.deepEqual([entry.showTitle,entry.episodeTitle],['Die Wetterfreunde','Am Morgen']);
     assert.deepEqual(validateTimeline(f.db.listSchedule(from,until)),[]);
     assert.deepEqual(f.db.listSchedule(windowEnd,until).map(({sequence,...e})=>e),old.filter(e=>e.startsAtMs>=windowEnd).map(({sequence,...e})=>e));
     assert.throws(()=>publishWeather({id:'too-long',title:'Too long',edition:'morning',generatedAt:new Date(from).toISOString(),validFrom:new Date(from).toISOString(),validUntil:new Date(ms('2099-10-26T12:00')).toISOString(),durationMs:6*60_000,mediaPath:f.media[0]!.mediaPath,subtitlePath:subtitles,preview:false},f.db,f.app,from));
@@ -425,6 +426,40 @@ test('weather replaces normal content in its reserved window, preserving fixed c
     const {sequence:_sequence,...edition}=f.db.currentAt(entry.startsAtMs)!;f.app.schedule.seed='later';
     rebuildFutureSchedule(f.db,f.app,from);
     const {sequence:_later,...kept}=f.db.currentAt(entry.startsAtMs)!;assert.deepEqual(kept,edition);
+  }finally{f.close();}
+});
+test('a due ad break follows the weather as it follows any show',()=>{
+  const f=fixture();try{
+    f.app.children!.slots=[];f.app.children!.adBreakEveryMinutes=30;
+    f.app.advertising={enabled:true,root:f.root,programmeInterval:2,minEditorialMinutes:16,targetSeconds:{min:0,max:60},searchWindowMinutes:2,minimumBreakpointScore:50,bumperManifest:path.join(f.root,'bumpers.json')};
+    f.app.station!.profiles.lkp.advertising=true;
+    const m=f.media.find(m=>m.showId==='bluey')!,start=ms('2099-10-26T15:02');
+    const ad={id:'ad',title:'Ad',sourceUrl:'https://example.test',language:'de',durationMs:20_000,mediaPath:m.mediaPath,enabled:true,tags:[],ageSuitability:'all-ages',sourceMetadata:{}};
+    const weather:ScheduleEntry={id:'w',sequence:0,mediaId:'weather-1',showId:'lkp-weather',showTitle:'Die Wetterfreunde',episodeTitle:'Am Nachmittag',description:'',startsAtMs:start-120_000,endsAtMs:start,durationMs:120_000,mediaPath:m.mediaPath,subtitleLanguages:[],listingVisibility:'public',presentation:{profile:'lkp',kind:'programme',block:'weather'}};
+    const plan=(noBreakAfterWeather:boolean)=>buildChildrenSchedule(f.media,'after-weather',start,start+30*60_000,1,[weather],f.app,{ads:[ad],clips:readRotationLibrary(f.app),bumpers:[{character:'sisi' as const,mediaPath:m.mediaPath,durationMs:5000}],noBreakAfterWeather});
+    assert.equal(plan(false)[0]!.showId,'lkp-advertising');
+    assert.notEqual(plan(true)[0]!.showId,'lkp-advertising');
+  }finally{f.close();}
+});
+test('a break after the weather never meets an ident that was already planned there',async()=>{
+  const {publishWeather}=await import('../src/weather/publish.js');
+  const f=fixture();try{
+    const from=ms('2099-10-26T06:00'),until=ms('2099-10-28T06:00');
+    const planned=buildScheduleEntries(f.media,'weather',from,until,0,[],schedulePlanning(f.db,f.app));
+    const first=planned.findIndex(e=>e.presentation?.block==='weather'),after=planned.findIndex((e,i)=>i>first && e.presentation?.block!=='weather');
+    const at=planned[after]!.startsAtMs,clip=readRotationLibrary(f.app)[0]!;
+    const ident:ScheduleEntry={id:'planned-ident',sequence:after,mediaId:'intermission-ident',showId:'lkp-intermissions',showTitle:'LKP',episodeTitle:clip.title,description:'',
+      startsAtMs:at,endsAtMs:at+5000,durationMs:5000,mediaPath:clip.mediaPath,audioLanguage:'zxx',subtitleLanguages:[],listingVisibility:'hidden',presentation:{profile:'lkp',kind:'programme'}};
+    const before=[...planned.slice(0,after),ident];
+    f.db.insertSchedule([...before,...buildScheduleEntries(f.media,'weather',at+5000,until,after+1,before,schedulePlanning(f.db,f.app))]);
+    const subtitles=path.join(f.root,'weather.srt');fs.writeFileSync(subtitles,'');
+    // Leaves exactly the eleven seconds of the short film before the planned ident.
+    const entry=publishWeather({id:'weather-test',title:'Test weather',edition:'morning',generatedAt:new Date(from).toISOString(),validFrom:new Date(from).toISOString(),validUntil:new Date(ms('2099-10-26T12:00')).toISOString(),
+      durationMs:at-planned[first]!.startsAtMs-11_000,mediaPath:f.media[0]!.mediaPath,subtitlePath:subtitles,preview:false},f.db,f.app,from);
+    const rows=f.db.listSchedule(entry.startsAtMs,until);
+    assert.deepEqual(validateTimeline(rows),[]);
+    assert.ok(rows.some(e=>e.startsAtMs===at+5000));
+    assert.ok(!rows.slice(0,6).some((e,i,all)=>e.showId==='lkp-intermissions' && all[i+1]?.showId==='lkp-intermissions'),JSON.stringify(rows.slice(0,6).map(e=>[e.mediaId,e.durationMs])));
   }finally{f.close();}
 });
 test('completed assemblies account for every source once and retain source history after a restart',()=>{

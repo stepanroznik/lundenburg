@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import type { AdAsset, MediaItem, PlaybackEvent, ScheduleEntry } from './types.js';
 import { normalizeCatalogue } from './catalogue.js';
 import { validateMediaPolicy } from './channels.js';
+import { announceWeather, isPublicScheduleEntry } from './listing.js';
 
 type Db = InstanceType<typeof Database>;
 
@@ -355,10 +356,11 @@ export class LkpDatabase {
     return row ? this.mapSchedule(row) : undefined;
   }
 
-  nextPublicEntries(afterMs: number, count = 4): ScheduleEntry[] {
-    return (this.db.prepare(`SELECT * FROM schedule_entries WHERE starts_at_ms >= ? AND
-      (show_id = 'lkp-weather' OR (listing_visibility != 'hidden' AND substr(show_id, 1, 4) != 'lkp-'))
-      ORDER BY starts_at_ms LIMIT ?`).all(afterMs, count) as Array<Record<string, unknown>>).map(r => this.mapSchedule(r));
+  nextPublicEntries(afterMs: number, count = 4, now = Date.now()): ScheduleEntry[] {
+    const rows = (this.db.prepare(`SELECT * FROM schedule_entries WHERE starts_at_ms >= ? AND
+      (show_id = 'lkp-weather' OR (listing_visibility != 'hidden' AND substr(show_id, 1, 4) != 'lkp-') OR presentation_json LIKE '%"block":"weather"%')
+      ORDER BY starts_at_ms LIMIT ?`).all(afterMs, count + 24) as Array<Record<string, unknown>>).map(r => this.mapSchedule(r));
+    return announceWeather(rows, now).filter(entry => entry.showId !== 'lkp-intermissions' && isPublicScheduleEntry(entry)).slice(0, count);
   }
 
   listSchedule(fromMs: number, toMs: number): ScheduleEntry[] {

@@ -151,21 +151,24 @@ export function bookedTrailerTimes(config: AppConfig, db: Pick<LkpDatabase, 'cur
 }
 
 /**
- * Idents for the rest of a replaced advertisement: one clip of that length, else a
- * five-second ident repeated, the break's own first. Nothing if neither exists.
+ * The segments that air instead of an advertisement: the trailer and something for
+ * the rest. Two idents never touch. One film covers the rest and the closing
+ * ident together; else the filler airs before the trailer. Nothing if neither fits.
  */
-function adRemainder(segments: readonly PlayoutSegment[], restMs: number, clips: readonly RotationClip[], atMs: number): PlayoutSegment[] {
+function trailerInstead(segments: readonly PlayoutSegment[], index: number, trailer: PlayoutSegment, clips: readonly RotationClip[],
+  atMs: number): { removed: number; segments: PlayoutSegment[] } | undefined {
+  const restMs = segments[index]!.durationMs - trailer.durationMs;
   const eligible = clips.filter(clip => rotationClipAt(clip, atMs));
-  const segment = (clip: RotationClip): PlayoutSegment =>
-    ({ type: 'intermission', mediaPath: clip.mediaPath, durationMs: clip.durationMs, intermissionId: clip.id });
-  const exact = eligible.find(clip => Math.abs(clip.durationMs - restMs) <= 600);
-  if (exact) return [{ ...segment(exact), durationMs: restMs }];
-  const short = eligible.find(clip => Math.abs(clip.durationMs - 5_000) <= 600);
-  const ident = segments.find(candidate => candidate.type === 'intermission') ?? (short && segment(short));
-  if (!ident) return [];
-  const count = Math.max(1, Math.round(restMs / ident.durationMs));
-  return Array.from({ length: count }, (_, index) => ({ ...ident,
-    durationMs: Math.floor(restMs / count) + (index ? 0 : restMs % count) }));
+  const filler = (durationMs: number): PlayoutSegment | undefined => {
+    const clip = eligible.find(candidate => Math.abs(candidate.durationMs - durationMs) <= 600);
+    return clip && { type: 'intermission', mediaPath: clip.mediaPath, durationMs, intermissionId: clip.id };
+  };
+  const closing = segments[index + 1];
+  const film = closing?.type === 'intermission' && !closing.availability ? filler(restMs + closing.durationMs) : undefined;
+  if (film) return { removed: 2, segments: [trailer, film] };
+  const ident = segments.find(candidate => candidate.type === 'intermission' && Math.abs(candidate.durationMs - restMs) <= 600);
+  const before = filler(restMs) ?? (ident && { ...ident, durationMs: restMs });
+  return before && { removed: 1, segments: [before, trailer] };
 }
 
 /**
@@ -209,13 +212,14 @@ export function liveTrailers(config: AppConfig, db: Pick<LkpDatabase, 'currentAt
         const index = published.placement.segment!, ad = segments[index]!;
         const trailerMs = Math.round(published.placement.trailer.frames * 1_000 / trailerFps);
         const rest = ad.durationMs - trailerMs;
-        const idents = rest >= 4_000 ? adRemainder(plan.segments, rest, fillers(), published.placement.slotStartMs) : [];
-        // With nothing to fill the rest, keep the advertisement rather than leave a hole.
-        if (rest >= 4_000 && !idents.length) continue;
         // Stays an advertisement to playout: no corner logo and no replacement by another ident.
-        segments.splice(index, 1, { type: 'ad', adId: `trailer-${published.asset.id}`,
+        const trailer: PlayoutSegment = { type: 'ad', adId: `trailer-${published.asset.id}`,
           mediaPath: assetPath(root, published.asset.id, published.asset.sha256),
-          durationMs: idents.length ? trailerMs : ad.durationMs }, ...idents);
+          durationMs: rest >= 4_000 ? trailerMs : ad.durationMs };
+        const instead = rest >= 4_000 ? trailerInstead(segments, index, trailer, fillers(), published.placement.slotStartMs)
+          : { removed: 1, segments: [trailer] };
+        // With nothing to fill the rest, keep the advertisement rather than leave a hole.
+        if (instead) segments.splice(index, instead.removed, ...instead.segments);
       }
       return { ...entry, playoutPlan: { ...plan, segments } };
     } catch { return entry; }

@@ -268,8 +268,13 @@ test('a short advertisement gives way to a trailer and keeps the break length', 
     const db = { currentAt: (ms: number) => ms < pod.endsAtMs ? pod : ms === targetStart ? target : undefined };
     assert.equal(publishTrailers(app, db, plan, slotStart - 1000), 1);
     const aired = liveTrailers(app, db)(pod, slotStart).playoutPlan!.segments;
-    assert.deepEqual(aired.map(s => [s.type, s.durationMs]), [['ad-ident', 5000], ['ad', 30_000], ['ad', 10_067], ['intermission', 4933], ['intermission', 5000]]);
-    assert.equal(aired[2]!.mediaPath, mediaPath);
+    assert.deepEqual(aired.map(s => [s.type, s.durationMs]), [['ad-ident', 5000], ['ad', 30_000], ['intermission', 4933], ['ad', 10_067], ['intermission', 5000]]);
+    assert.equal(aired[3]!.mediaPath, mediaPath);
+    // A film of the right length takes the place of the rest and the closing ident.
+    const film = { id: 'film', title: 'Film', kind: 'silent' as const, mediaPath: '/film.mp4', durationMs: 10_000, languages: [], synopsis: '' };
+    const merged = liveTrailers(app, db, undefined, () => [film])(pod, slotStart).playoutPlan!.segments;
+    assert.deepEqual(merged.map(s => [s.type, s.durationMs]), [['ad-ident', 5000], ['ad', 30_000], ['ad', 10_067], ['intermission', 9933]]);
+    assert.equal(merged[3]!.mediaPath, '/film.mp4');
     const bare = { ...pod, playoutPlan: { ...pod.playoutPlan!, segments: segments.slice(0, -1) } };
     assert.deepEqual(liveTrailers(app, db)(bare, slotStart).playoutPlan!.segments, bare.playoutPlan.segments);
     // Aired trailers stay on record, so a later refresh still counts them towards the day.

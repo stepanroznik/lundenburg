@@ -67,7 +67,7 @@ export function teletextPages(entries: ScheduleEntry[], nowMs: number, config: A
   const time = (ms: number) => DateTime.fromMillis(ms, { zone: config.channel.timezone, locale: 'de' });
   const now = time(nowMs);
   const hhmm = (ms: number) => time(ms).toFormat('HH:mm');
-  const publicEntries = publicSchedule(entries);
+  const publicEntries = publicSchedule(entries, nowMs);
   const current = publicEntries.find(e => e.startsAtMs <= nowMs && e.endsAtMs > nowMs);
   const next = publicEntries.find(e => e.startsAtMs > nowMs);
   const joke = jokes[Math.floor(now.startOf('day').toSeconds() / 86_400) % jokes.length]!;

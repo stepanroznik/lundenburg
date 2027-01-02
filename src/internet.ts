@@ -6,6 +6,7 @@ import { timingSafeEqual } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { readPlayoutStatus } from './playout-status.js';
 import { loadConfig } from './config.js';
+import { LkpDatabase } from './database.js';
 import { createPlaybackHealthHandler } from './internet-health.js';
 import { serveHlsFile } from './internet-hls.js';
 import { createCastHandler } from './internet-cast.js';
@@ -46,13 +47,22 @@ const database = new Database(config.storage.database, { readonly: true, fileMus
 const queryCurrent = database.prepare(`SELECT s.show_title showTitle, s.episode_title episodeTitle, s.starts_at_ms startsAtMs,
   COALESCE((SELECT MIN(n.starts_at_ms) FROM schedule_entries n WHERE n.starts_at_ms>s.starts_at_ms AND (n.show_id='lkp-weather' OR (n.listing_visibility!='hidden' AND n.show_id NOT LIKE 'lkp-%'))),s.ends_at_ms) endsAtMs
   FROM schedule_entries s WHERE s.starts_at_ms<=? AND (s.show_id='lkp-weather' OR (s.listing_visibility!='hidden' AND s.show_id NOT LIKE 'lkp-%')) ORDER BY s.starts_at_ms DESC LIMIT 1`);
-const queryNext = database.prepare(`SELECT show_title showTitle,episode_title episodeTitle,starts_at_ms startsAtMs,ends_at_ms endsAtMs FROM schedule_entries
-  WHERE starts_at_ms>=? AND (show_id='lkp-weather' OR (listing_visibility!='hidden' AND show_id NOT LIKE 'lkp-%')) ORDER BY starts_at_ms LIMIT 1`);
 const queryCatalog = database.prepare(`SELECT id,show_id showId,show_title showTitle,season,episode,episode_title episodeTitle,description,media_path mediaPath,duration_ms durationMs,
   effective_editorial_duration_ms effectiveEditorialDurationMs,external_ids_json externalIds,editorial_markers_json editorialMarkers,credits_policy creditsPolicy,breakpoints_json breakpoints,
   subtitles_json subtitles,ingest_state ingestState,qc_warnings_json qcWarnings FROM media_items WHERE enabled=1 ORDER BY show_title,season,episode,episode_title`);
+// The weather isn't in the library: every edition is new. Its latest one stands for the show.
+const queryWeather = database.prepare(`SELECT media_id id,show_id showId,show_title showTitle,NULL season,NULL episode,episode_title episodeTitle,description,media_path mediaPath,duration_ms durationMs,
+  duration_ms effectiveEditorialDurationMs,'{}' externalIds,'[]' editorialMarkers,NULL creditsPolicy,'[]' breakpoints,
+  '[]' subtitles,'ready' ingestState,'[]' qcWarnings FROM schedule_entries WHERE show_id='lkp-weather' AND starts_at_ms<=? ORDER BY starts_at_ms DESC LIMIT 1`);
 const queryPlans = database.prepare(`SELECT id,media_id mediaId,show_title showTitle,episode_title episodeTitle,starts_at_ms startsAtMs,ends_at_ms endsAtMs,playout_plan_json playoutPlan
   FROM schedule_entries WHERE starts_at_ms>=? AND playout_plan_json IS NOT NULL ORDER BY starts_at_ms LIMIT 20`);
+const schedule = new LkpDatabase(config.storage.database, { readonly: true });
+function programme(now: number) {
+  const current = queryCurrent.get(now) as { endsAtMs: number } | undefined;
+  const [next] = schedule.nextPublicEntries(now + 1, 1, now);
+  return { now: current ? { ...current, endsAtMs: next?.startsAtMs ?? current.endsAtMs } : null,
+    next: next ? { showTitle: next.showTitle, episodeTitle: next.episodeTitle, startsAtMs: next.startsAtMs, endsAtMs: next.endsAtMs } : null };
+}
 const hlsPattern = /^\/(hls)\/((?:master|stream)\.m3u8|segment-\d+\.ts)$/;
 
 const handleHealth = createPlaybackHealthHandler({ authorized, security });
@@ -77,11 +87,11 @@ const server = http.createServer(guardRequestHandler((request, response) => {
   if (url.pathname === '/api/playout') return send(response, 200, 'application/json; charset=utf-8', JSON.stringify(readPlayoutStatus(path.join(config.storage.runtimeDirectory, 'playout-status.json'))));
   if (url.pathname === '/api/programme') {
     const now = Date.now();
-    return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ now: queryCurrent.get(now) ?? null, next: queryNext.get(now + 1) ?? null, serverTime: now }));
+    return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ ...programme(now), serverTime: now }));
   }
   if (url.pathname === '/api/catalog') {
     const decode = (value: unknown): unknown => JSON.parse(String(value));
-    const items = (queryCatalog.all() as Array<Record<string, unknown>>).map((row) => ({
+    const items = ([...queryCatalog.all(), ...queryWeather.all(Date.now())] as Array<Record<string, unknown>>).map((row) => ({
       ...row, externalIds: decode(row.externalIds), editorialMarkers: decode(row.editorialMarkers),
       breakpoints: decode(row.breakpoints), subtitles: decode(row.subtitles), qcWarnings: decode(row.qcWarnings),
     }));
@@ -104,5 +114,5 @@ server.on('clientError', (_error, socket) => {
   if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); else socket.destroy();
 });
 server.listen(config.internet.port, config.internet.bind, () => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), level: 'info', message: 'Authenticated LKP player listening', bind: config.internet.bind, port: config.internet.port })}\n`));
-const stop = () => server.close(() => { database.close(); process.exit(0); });
+const stop = () => server.close(() => { schedule.close(); database.close(); process.exit(0); });
 process.once('SIGTERM', stop); process.once('SIGINT', stop);

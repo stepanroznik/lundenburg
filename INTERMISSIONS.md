@@ -169,8 +169,10 @@ proposes at most one placement per scheduled regular LKP show and spoken
 language, and at most four approved trailers in all. A placement is a whole,
 hidden intermission of nine to twelve seconds or, when none fits, the last
 advertisement of a break if it runs about 10, 15 or 20 seconds (10 before 15
-before 20). The trailer takes that advertisement's place and idents fill what is
-left, so the break keeps its length and programme times do not move. Placements
+before 20). The trailer takes that advertisement's place. What is left never airs as a second ident
+next to the closing one: a silent film of about ten seconds replaces both,
+else the filler airs before the trailer. If neither fits, the advertisement
+stays. The break keeps its length and programme times do not move. Placements
 are at least 30 minutes apart and land between five minutes and three hours
 before the announced same-day programme. The report lists shows without eligible airings
 or slots. Each variant is keyed by the programme, title, language, presenter,

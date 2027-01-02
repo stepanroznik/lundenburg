@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import {
   buildPlayoutPlan, chooseAds, chooseBreakpoints, creditAwareRanges, desiredBreakCount,
   deterministicCharacter, locatePlayoutPosition, scoreBreakSignal,
 } from '../src/editorial.js';
+import { LkpDatabase } from '../src/database.js';
 import { runEnrichers } from '../src/ingest.js';
 import { publicSchedule } from '../src/listing.js';
 import { item } from './helpers.js';
@@ -112,6 +116,27 @@ test('missing advertisement asset omits the entire WERBUNG block', () => {
   assert.ok(plan.segments.every((segment) => segment.type === 'content'));
 });
 
+
+test('listings name the weather in its slot before the edition exists, and the truth once it is due', () => {
+  const at = Date.parse('2099-10-26T15:00:00+01:00'), minute = 60_000;
+  const row = (id: string, from: number, to: number, weather: boolean, extra = {}) => ({ id, sequence: from, mediaId: id, showId: id, showTitle: id, episodeTitle: id, description: '',
+    startsAtMs: at + from * minute, endsAtMs: at + to * minute, durationMs: (to - from) * minute, mediaPath: `/${id}.mp4`, subtitleLanguages: [],
+    presentation: { profile: 'lkp' as const, kind: 'programme' as const, ...(weather ? { block: 'weather' } : {}) }, ...extra });
+  const rows = [row('before', -30, 0, false), { ...row('ad', 0, 1, true), listingVisibility: 'hidden' as const }, row('stand-in', 1, 5, true, { season: 2, episode: 3 }), row('after', 5, 30, false)];
+  const visible = publicSchedule(rows, at - 60 * minute);
+  assert.deepEqual(visible.map(e => [e.showTitle, e.episodeTitle, e.startsAtMs - at, e.endsAtMs - at]), [['before', 'before', -30 * minute, 0],
+    ['Die Wetterfreunde', 'Am Nachmittag', 0, 5 * minute], ['after', 'after', 5 * minute, 30 * minute]]);
+  assert.equal(visible[1]!.season, undefined);
+  assert.deepEqual(publicSchedule(rows, at).map(e => e.id), ['before', 'stand-in', 'after']);
+  const late = rows.map(e => e.id === 'stand-in' ? { ...e, showId: 'lkp-weather', showTitle: 'Die Wetterfreunde' } : e);
+  assert.deepEqual(publicSchedule(late, at - 60 * minute).map(e => e.id), ['before', 'stand-in', 'after']);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-weather-listing-')), db = new LkpDatabase(path.join(root, 'db.sqlite'));
+  try {
+    db.insertSchedule(rows);
+    assert.deepEqual(db.nextPublicEntries(at, 4, at - 60 * minute).map(e => e.showTitle), ['Die Wetterfreunde', 'after']);
+    assert.deepEqual(db.nextPublicEntries(at, 4, at).map(e => e.showTitle), ['stand-in', 'after']);
+  } finally { db.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 test('public listings hide LKP continuity but preserve visible weather and timeline coverage', () => {
   const ordinary = { id: 'show', sequence: 1, mediaId: 'show', showId: 'show', showTitle: 'Show', episodeTitle: 'Episode', description: '', startsAtMs: 0, endsAtMs: 10_000, durationMs: 10_000, mediaPath: '/show.mp4', subtitleLanguages: [] };
