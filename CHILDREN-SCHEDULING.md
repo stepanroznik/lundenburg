@@ -8,6 +8,8 @@ Full station repairs use `node scripts/rebuild-station.mjs` after building sourc
 This is a read-only preview unless `--apply` is supplied. Apply mode backs up
 SQLite, preserves the airing programme/history and published weather, validates
 the replacement, rejects concurrent edits, commits atomically and exports EPG.
+The replacement starts at least an hour ahead, because planning a full year
+takes about 25 minutes on the Pi and the commit is refused once its start is near.
 It rebuilds Nacht as well as daytime, correcting inherited clock drift. Use a new
 `LKP_REBUILD_REPORT` filename for each run. Its JSON reports phase, processed
 dates, event count, elapsed time, validation and backup paths. Run long checks
