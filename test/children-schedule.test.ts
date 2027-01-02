@@ -427,6 +427,27 @@ test('weather replaces normal content in its reserved window, preserving fixed c
     const {sequence:_later,...kept}=f.db.currentAt(entry.startsAtMs)!;assert.deepEqual(kept,edition);
   }finally{f.close();}
 });
+test('a break after the weather never meets an ident that was already planned there',async()=>{
+  const {publishWeather}=await import('../src/weather/publish.js');
+  const f=fixture();try{
+    const from=ms('2099-10-26T06:00'),until=ms('2099-10-28T06:00');
+    const planned=buildScheduleEntries(f.media,'weather',from,until,0,[],schedulePlanning(f.db,f.app));
+    const first=planned.findIndex(e=>e.presentation?.block==='weather'),after=planned.findIndex((e,i)=>i>first && e.presentation?.block!=='weather');
+    const at=planned[after]!.startsAtMs,clip=readRotationLibrary(f.app)[0]!;
+    const ident:ScheduleEntry={id:'planned-ident',sequence:after,mediaId:'intermission-ident',showId:'lkp-intermissions',showTitle:'LKP',episodeTitle:clip.title,description:'',
+      startsAtMs:at,endsAtMs:at+5000,durationMs:5000,mediaPath:clip.mediaPath,audioLanguage:'zxx',subtitleLanguages:[],listingVisibility:'hidden',presentation:{profile:'lkp',kind:'programme'}};
+    const before=[...planned.slice(0,after),ident];
+    f.db.insertSchedule([...before,...buildScheduleEntries(f.media,'weather',at+5000,until,after+1,before,schedulePlanning(f.db,f.app))]);
+    const subtitles=path.join(f.root,'weather.srt');fs.writeFileSync(subtitles,'');
+    // Leaves exactly the eleven seconds of the short film before the planned ident.
+    const entry=publishWeather({id:'weather-test',title:'Test weather',edition:'morning',generatedAt:new Date(from).toISOString(),validFrom:new Date(from).toISOString(),validUntil:new Date(ms('2099-10-26T12:00')).toISOString(),
+      durationMs:at-planned[first]!.startsAtMs-11_000,mediaPath:f.media[0]!.mediaPath,subtitlePath:subtitles,preview:false},f.db,f.app,from);
+    const rows=f.db.listSchedule(entry.startsAtMs,until);
+    assert.deepEqual(validateTimeline(rows),[]);
+    assert.ok(rows.some(e=>e.startsAtMs===at+5000));
+    assert.ok(!rows.slice(0,6).some((e,i,all)=>e.showId==='lkp-intermissions' && all[i+1]?.showId==='lkp-intermissions'),JSON.stringify(rows.slice(0,6).map(e=>[e.mediaId,e.durationMs])));
+  }finally{f.close();}
+});
 test('completed assemblies account for every source once and retain source history after a restart',()=>{
   const f=fixture();try{
     const rows=buildChildrenSchedule(f.media,'history',ms('2026-10-26T09:30'),ms('2026-10-26T10:00'),0,[],f.app);

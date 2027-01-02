@@ -28,12 +28,23 @@ export function publishWeather(meta: ProgrammeMetadata, db: LkpDatabase, config:
     const bounds=db.scheduleBounds()!;
     const future=db.listSchedule(boundary.startsAtMs,bounds.lastMs+1);
     const stop=future.findIndex(e=>e.presentation?.block!=='weather');
-    const window=stop<0?future:future.slice(0,stop);
-    const windowEnd=window.at(-1)!.endsAtMs;
-    const retained=future.slice(window.length);
+    let window=stop<0?future:future.slice(0,stop);
+    let windowEnd=window.at(-1)!.endsAtMs;
+    let retained=future.slice(window.length);
     const weather={...entry,presentation:{profile:'lkp' as const,kind:'programme' as const,block:'weather'}};
     const prefix=db.listSchedule(bounds.firstMs,boundary.startsAtMs);
-    const remainder=buildChildrenSchedule(spliceReadyCatalogue(db.listMedia(),config),config.schedule.seed,entry.endsAtMs,windowEnd,entry.sequence+1,[...prefix,weather],config,schedulePlanning(db,config));
+    const catalogue=spliceReadyCatalogue(db.listMedia(),config);
+    const plan=(endMs:number)=>buildChildrenSchedule(catalogue,config.schedule.seed,entry.endsAtMs,endMs,entry.sequence+1,[...prefix,weather],config,schedulePlanning(db,config));
+    let remainder=plan(windowEnd);
+    // The new rows may close with an ident where the kept ones open with one.
+    // Plan over the kept ident then, so that the two do not air back to back.
+    const ident=retained[0], closing=remainder.at(-1)?.playoutPlan?.segments.at(-1);
+    if(ident?.showId==='lkp-intermissions' && ident.listingVisibility==='hidden' && closing?.type==='intermission' && retained.length>1) {
+      try {
+        remainder=plan(ident.endsAtMs);
+        window=future.slice(0,window.length+1);windowEnd=ident.endsAtMs;retained=retained.slice(1);
+      } catch { /* nothing fits that end exactly: a second ident is better than no weather */ }
+    }
     const rows:ScheduleEntry[]=[weather,...remainder];
     preserveEpgIdentities(rows,retained,prefix);
     const errors=validateTimeline([...rows,...retained.slice(0,1)]);
